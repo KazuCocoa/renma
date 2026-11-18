@@ -6,6 +6,14 @@ This project follows the spirit of [Keep a Changelog](https://keepachangelog.com
 
 ## [Unreleased]
 
+## [0.44.1] - 2026-11-29
+
+### Changed
+
+- Streamlined agent-facing Skill authoring and handoff guidance, including clarification and evidence reuse.
+- Clarified repair guidance for unresolved references and release approval instructions.
+- Updated dependency lockfile resolutions for hast-util-to-html, mdast-util-to-hast, parse5, and tldts, and updated the ESLint development dependency.
+
 ## [0.44.0] - 2026-11-11
 
 ### Added
@@ -2970,7 +2978,8 @@ Tag-only release. No GitHub Release entry was published for this version.
 - Added metadata governance, advisory diagnostics, local path checks, and semantic split suggestions.
 - Added the initial project documentation, architecture notes, package metadata, tests, and license.
 
-[Unreleased]: https://github.com/KazuCocoa/renma/compare/v0.44.0...HEAD
+[Unreleased]: https://github.com/KazuCocoa/renma/compare/v0.44.1...HEAD
+[0.44.1]: https://github.com/KazuCocoa/renma/compare/v0.44.0...v0.44.1
 [0.44.0]: https://github.com/KazuCocoa/renma/compare/v0.43.0...v0.44.0
 [0.43.0]: https://github.com/KazuCocoa/renma/compare/v0.42.0...v0.43.0
 [0.42.0]: https://github.com/KazuCocoa/renma/compare/v0.41.2...v0.42.0
