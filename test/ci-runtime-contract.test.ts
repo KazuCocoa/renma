@@ -17,7 +17,6 @@ type WorkflowStep = {
 };
 
 type WorkflowJob = {
-  with?: Record<string, unknown>;
   environment?: string | { name?: string };
   name?: string;
   needs?: string | string[];
@@ -252,7 +251,7 @@ test("dedicated Renma report remains PR-only", () => {
   assert.match(source, /node dist\/index\.js scan \. --fail-on high --strict/);
 });
 
-test("supported-platform CI keeps focused macOS and Windows evidence", () => {
+test("supported-platform CI keeps focused Ubuntu and Windows evidence", () => {
   const primaryWorkflow = readWorkflow(".github/workflows/ci.yml");
   const workflow = readWorkflow(
     ".github/workflows/supported-platform-validation.yml",
@@ -264,19 +263,13 @@ test("supported-platform CI keeps focused macOS and Windows evidence", () => {
     "./.github/workflows/supported-platform-validation.yml",
   );
   assert.deepEqual(primaryPlatform?.permissions, { contents: "read" });
-  assert.equal(primaryPlatform?.with?.posix_runner, undefined);
-  const trigger = workflow.on?.workflow_call;
-  assert.ok(trigger && "inputs" in trigger);
-  assert.partialDeepStrictEqual(trigger.inputs, {
-    posix_runner: { type: "string", default: "macos-latest" },
-  });
   assert.ok(workflow.on && "workflow_call" in workflow.on);
   assert.deepEqual(workflow.permissions, { contents: "read" });
 
   const platform = workflow.jobs?.validate;
   const platformSteps = steps(platform);
   assert.deepEqual(platform?.strategy?.matrix, {
-    os: ["${{ inputs.posix_runner }}", "windows-latest"],
+    os: ["ubuntu-latest", "windows-latest"],
   });
   assert.equal(
     actionStep(platform, "actions/checkout")?.with?.["fetch-depth"],
@@ -485,9 +478,6 @@ test("npm publishing verifies the exact release ref before OIDC publication", ()
     "./.github/workflows/supported-platform-validation.yml",
   );
   assert.deepEqual(platformValidation?.permissions, { contents: "read" });
-  assert.deepEqual(platformValidation?.with, {
-    posix_runner: "ubuntu-latest",
-  });
 
   const publish = workflow.jobs?.publish;
   assert.deepEqual(publish?.needs, [

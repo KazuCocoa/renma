@@ -79,8 +79,6 @@ jobs:
     permissions:
       contents: read
     uses: ./.github/workflows/supported-platform-validation.yml
-    with:
-      posix_runner: ubuntu-latest
 
   publish:
     name: Publish to npm

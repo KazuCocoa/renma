@@ -35,8 +35,7 @@ Agent Skills, error diagnostics, incomplete inspection coverage, and incomplete
 applicable security-analysis coverage publication-blocking conditions in
 addition to high-severity findings. It also
 depends on focused platform validation on Ubuntu and Windows at the exact
-tagged revision. Pull-request and main CI run the same checks on macOS and
-Windows to cover macOS-specific behavior. A separate
+tagged revision. Pull-request and main CI use the same validation matrix. A separate
 `typecheck:node-min` gate checks production source against Node 22.17 type
 definitions while the normal `typecheck` continues to use the current
 development definitions. This catches accidental use of newer Node APIs
