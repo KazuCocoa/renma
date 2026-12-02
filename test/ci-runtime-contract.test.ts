@@ -251,7 +251,7 @@ test("dedicated Renma report remains PR-only", () => {
   assert.match(source, /node dist\/index\.js scan \. --fail-on high --strict/);
 });
 
-test("supported-platform CI keeps focused macOS and Windows evidence", () => {
+test("supported-platform CI keeps focused Ubuntu and Windows evidence", () => {
   const primaryWorkflow = readWorkflow(".github/workflows/ci.yml");
   const workflow = readWorkflow(
     ".github/workflows/supported-platform-validation.yml",
@@ -269,7 +269,7 @@ test("supported-platform CI keeps focused macOS and Windows evidence", () => {
   const platform = workflow.jobs?.validate;
   const platformSteps = steps(platform);
   assert.deepEqual(platform?.strategy?.matrix, {
-    os: ["macos-latest", "windows-latest"],
+    os: ["ubuntu-latest", "windows-latest"],
   });
   assert.equal(
     actionStep(platform, "actions/checkout")?.with?.["fetch-depth"],

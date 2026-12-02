@@ -34,8 +34,8 @@ the built package on the LTS matrix leg with
 Agent Skills, error diagnostics, incomplete inspection coverage, and incomplete
 applicable security-analysis coverage publication-blocking conditions in
 addition to high-severity findings. It also
-depends on the same focused macOS and Windows validation used by pull-request
-and main CI, checked out at the exact triggering revision. A separate
+depends on focused platform validation on Ubuntu and Windows at the exact
+tagged revision. Pull-request and main CI use the same validation matrix. A separate
 `typecheck:node-min` gate checks production source against Node 22.17 type
 definitions while the normal `typecheck` continues to use the current
 development definitions. This catches accidental use of newer Node APIs
@@ -143,7 +143,7 @@ that exact artifact. Adding a parallel `npm pack`, mutable artifact selection,
 or an unverified handoff would weaken clarity rather than harden publication.
 The current repeated validation is therefore acceptable for 1.0 and is not a
 release blocker. Exact annotated-tag/main/package identity, the deterministic
-release metadata contract, minimum plus LTS validation, exact-ref macOS and
+release metadata contract, minimum plus LTS validation, exact-ref Ubuntu and
 Windows validation, strict Renma self-validation, package content verification,
 the `npm-publish` environment, and OIDC Trusted Publishing remain mandatory.
 

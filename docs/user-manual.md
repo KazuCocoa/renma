@@ -93,7 +93,7 @@ not independently prove that the authoring creation gate passed.
 Renma supports the declared Node.js engine range on Linux, macOS, and Windows.
 CI keeps the full quality gate on Linux and separately verifies installation,
 build, path/filesystem behavior, packaged consumer CLI startup, and a
-representative machine-readable scan on macOS and Windows. Static evidence for
+representative machine-readable scan on Ubuntu and Windows. Static evidence for
 POSIX shell, PowerShell, and Windows batch is supported on every host; Renma
 parses those bounded forms without executing them or requiring the matching
 interpreter.
