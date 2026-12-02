@@ -2,6 +2,11 @@ name: Supported platform validation
 
 on:
   workflow_call:
+    inputs:
+      posix_runner:
+        description: Runner for the POSIX checks alongside Windows.
+        type: string
+        default: macos-latest
 
 permissions:
   contents: read
@@ -12,7 +17,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest]
+        os:
+          - ${{ inputs.posix_runner }}
+          - windows-latest
     runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout code at exact caller revision
