@@ -6,6 +6,13 @@ This project follows the spirit of [Keep a Changelog](https://keepachangelog.com
 
 ## [Unreleased]
 
+## [0.44.2] - 2026-12-02
+
+### Changed
+
+- Use Ubuntu and Windows for platform checks in pull requests, main CI, and npm releases.
+- This release also delivers the changes listed under 0.44.1, which was tagged but never published to npm.
+
 ## [0.44.1] - 2026-11-29
 
 ### Changed
@@ -2978,7 +2985,8 @@ Tag-only release. No GitHub Release entry was published for this version.
 - Added metadata governance, advisory diagnostics, local path checks, and semantic split suggestions.
 - Added the initial project documentation, architecture notes, package metadata, tests, and license.
 
-[Unreleased]: https://github.com/KazuCocoa/renma/compare/v0.44.1...HEAD
+[Unreleased]: https://github.com/KazuCocoa/renma/compare/v0.44.2...HEAD
+[0.44.2]: https://github.com/KazuCocoa/renma/compare/v0.44.1...v0.44.2
 [0.44.1]: https://github.com/KazuCocoa/renma/compare/v0.44.0...v0.44.1
 [0.44.0]: https://github.com/KazuCocoa/renma/compare/v0.43.0...v0.44.0
 [0.43.0]: https://github.com/KazuCocoa/renma/compare/v0.42.0...v0.43.0
