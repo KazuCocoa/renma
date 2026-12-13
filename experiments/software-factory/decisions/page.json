@@ -1,0 +1,10 @@
+{
+  "operation": "list-page",
+  "description": "Return items in input order, starting at a zero-based offset, up to the requested limit. The decision covers nonnegative integer inputs.",
+  "examples": [
+    {"items": ["a", "b", "c"], "offset": 1, "limit": 1, "expected": ["b"]},
+    {"items": ["a", "b", "c"], "offset": 2, "limit": 5, "expected": ["c"]},
+    {"items": ["a"], "offset": 1, "limit": 1, "expected": []},
+    {"items": ["a"], "offset": 0, "limit": 0, "expected": []}
+  ]
+}
