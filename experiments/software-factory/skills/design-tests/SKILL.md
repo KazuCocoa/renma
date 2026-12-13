@@ -20,3 +20,15 @@ Consult the [pagination Context](renma-asset:page).
 ## Completion criteria
 
 Report the number of decision examples executed and any failing case.
+
+## Required inputs
+
+Use the decision examples and the public list function.
+
+## Do not use for
+
+Do not use for selecting behavior outside the decision.
+
+## Verification
+
+Compare every actual list with its expected list from the same example.

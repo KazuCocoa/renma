@@ -31,7 +31,7 @@ def one(items, description):
     return values[0]
 
 
-def run():
+def run(handoff=False):
     revision = output("git", "rev-parse", "HEAD").decode().strip()
     if output("git", "status", "--porcelain", "--untracked-files=all", "--", HERE):
         raise ValueError("commit the experiment before replay")
@@ -44,6 +44,7 @@ def run():
                 for tag in ("test-design", "review")]
     edges = catalog["catalog"]["dependencies"]
     loaded = {}
+    documents = {}
 
     def read(path, identity, expected=None):
         local = (HERE / path).resolve()
@@ -55,6 +56,8 @@ def run():
         if expected is not None and actual != expected:
             raise ValueError(f"catalog digest mismatch for {relative}")
         loaded[identity] = {"path": relative, "sha256": actual}
+        if handoff:
+            documents[identity] = data.decode()
         return data
 
     targets = set()
@@ -74,6 +77,8 @@ def run():
     link = one(re.findall(r"\[authoritative decision\]\(([^)]+)\)", pointer), "decision link")
     source = Path(context["sourcePath"]).parent / link
     decision = read(source, "decision")
+    if handoff:
+        return {"revision": revision, "adapterReads": loaded, "documents": documents}
     result = json.loads(output(sys.executable, "-B", HERE / "verify.py", input=decision))
     proposal = None
     if result["missingNegativeOffsetExample"]:
@@ -94,4 +99,8 @@ def run():
 
 
 if __name__ == "__main__":
-    print(json.dumps(run(), indent=2))
+    import argparse
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--handoff", action="store_true", help="print verified documents for an interactive agent")
+    print(json.dumps(run(parser.parse_args().handoff), indent=2))

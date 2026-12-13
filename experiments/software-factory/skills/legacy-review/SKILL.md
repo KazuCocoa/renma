@@ -20,3 +20,15 @@ Consult the [pagination Context](renma-asset:page).
 ## Completion criteria
 
 Verify that discovery excludes this archived procedure before selection.
+
+## Required inputs
+
+Inspect the historical entry only when auditing catalog inventory.
+
+## Do not use for
+
+Do not use for current pagination review.
+
+## Example
+
+An audit can list this ID alongside the stable review Skill to verify lifecycle exclusion.

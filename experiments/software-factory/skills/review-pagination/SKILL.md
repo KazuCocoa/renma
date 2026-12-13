@@ -20,3 +20,15 @@ Consult the [pagination Context](renma-asset:page).
 ## Completion criteria
 
 Attach the observed probe, the decision path and the owner question to the review.
+
+## Required inputs
+
+Use the pinned decision, implementation and passing example results.
+
+## Do not use for
+
+Do not use for signing off API changes.
+
+## Verification
+
+Capture the exact probe input and return value so the owner can repeat the observation.
