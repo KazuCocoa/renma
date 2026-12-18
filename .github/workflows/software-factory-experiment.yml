@@ -1,0 +1,24 @@
+name: Software Factory experiment
+on:
+  pull_request:
+    paths:
+      - 'experiments/software-factory/**'
+      - '.github/workflows/software-factory-experiment.yml'
+permissions:
+  contents: read
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 'lts/*'
+      - run: npm ci && npm run build
+      - run: node dist/index.js scan experiments/software-factory --fail-on high
+      - name: Replay twice and publish the observed receipt in the job log
+        run: |
+          python3 -B experiments/software-factory/factory.py > "$RUNNER_TEMP/first.json"
+          python3 -B experiments/software-factory/factory.py > "$RUNNER_TEMP/second.json"
+          cmp "$RUNNER_TEMP/first.json" "$RUNNER_TEMP/second.json"
+          cat "$RUNNER_TEMP/first.json"
