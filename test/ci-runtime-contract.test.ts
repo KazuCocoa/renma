@@ -79,6 +79,10 @@ const EXPECTED_ACTIONS_BY_FILE: Record<string, string[]> = {
     "actions/setup-node#v7",
     "actions/setup-node#v7",
   ],
+  ".github/workflows/software-factory-experiment.yml": [
+    "actions/checkout#v7",
+    "actions/setup-node#v7",
+  ],
   ".github/workflows/supported-platform-validation.yml": [
     "actions/checkout#v7",
     "actions/setup-node#v7",

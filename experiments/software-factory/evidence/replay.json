@@ -1,0 +1,76 @@
+{
+  "revision": "843f665ddcf596a07cfc3a39ac3866626a49e7f1",
+  "availableSkills": [
+    "skill.design-tests",
+    "skill.legacy-review",
+    "skill.review-pagination"
+  ],
+  "excluded": [
+    {
+      "id": "skill.legacy-review",
+      "status": "archived"
+    }
+  ],
+  "declared": [
+    [
+      "skill.design-tests",
+      "requires_context",
+      "context.page"
+    ],
+    [
+      "skill.legacy-review",
+      "requires_context",
+      "context.page"
+    ],
+    [
+      "skill.review-pagination",
+      "requires_context",
+      "context.page"
+    ]
+  ],
+  "selected": [
+    "skill.design-tests",
+    "skill.review-pagination"
+  ],
+  "adapterReads": {
+    "skill.design-tests": {
+      "path": "skills/design-tests/SKILL.md",
+      "sha256": "sha256:dfbcea8721b9547cd75b91110129757364f6c7bbc0eb3241e656fed9d0960b0d"
+    },
+    "skill.review-pagination": {
+      "path": "skills/review-pagination/SKILL.md",
+      "sha256": "sha256:b605ff1e2a3d6d2bcc9d09765436ee49ebc9ea301e7a5464928f01939ecee1bc"
+    },
+    "context.page": {
+      "path": "contexts/page.md",
+      "sha256": "sha256:5fecf85c4ec18716d28ac80705a93490e51ec825c562a01f13a827fe1069ae16"
+    },
+    "decision": {
+      "path": "decisions/page.json",
+      "sha256": "sha256:4726a16055af6492157c9215361d8aed30789c39479fbd47634b7764ce1eac1b"
+    }
+  },
+  "observedVerifier": "verify.py (Python unittest)",
+  "verification": {
+    "acceptanceExamplesPassed": 4,
+    "reviewProbe": {
+      "input": {
+        "items": [
+          "a",
+          "b"
+        ],
+        "offset": -1,
+        "limit": 1
+      },
+      "observed": []
+    },
+    "missingNegativeOffsetExample": true
+  },
+  "proposal": {
+    "owner": "api-maintainers",
+    "target": "decisions/page.json",
+    "question": "Should a negative offset be rejected or normalized to zero?",
+    "requestedChange": "Specify the behavior and add a negative-offset example."
+  },
+  "humanApproval": "pending"
+}
