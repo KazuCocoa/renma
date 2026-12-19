@@ -1695,6 +1695,19 @@ test("diff resolves the git repository from an absolute target path", async () =
   }
 });
 
+test("comparison treats an option-shaped tag as a revision at either endpoint", async () => {
+  const repo = await createGitRepo();
+  try {
+    await git(repo, ["update-ref", "refs/tags/--list", "base"]);
+    const forward = await diff(repo, { fromRef: "--list", toRef: "HEAD" });
+    const reverse = await ciReport(repo, { fromRef: "HEAD", toRef: "--list" });
+    assert.equal(forward.summary.totalAssetsDelta, 1);
+    assert.equal(reverse.diff.summary.totalAssetsDelta, -1);
+  } finally {
+    await rm(repo, { force: true, recursive: true });
+  }
+});
+
 test("diff reports invalid refs with git context", async () => {
   const repo = await createGitRepo();
   try {

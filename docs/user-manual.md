@@ -2588,6 +2588,20 @@ Explicit `--to` still selects another target ref. Renma compares the requested
 refs directly and does not substitute a merge base. Invalid baseline or target
 refs exit `2`, with no generated comparison report.
 
+Both `diff` and `ci-report` use the caller's Git installation to locate the
+checkout and archive each requested revision. They extract those archives with
+the system tar into separate temporary directories. Compare PR commits in a
+checkout whose Git directory (including linked worktree metadata), configuration,
+object stores, tools, and process environment the runner controls. Git's
+`safe.directory` check concerns ownership and configured exceptions. It cannot
+establish the provenance of a repository supplied on disk.
+
+Git archive attributes can change the evidence in a snapshot. For example, a
+committed `export-ignore` rule omits matching entries. In a partial clone, Git
+may fetch missing objects from a configured promisor while creating the archive.
+For offline comparisons, provision the required objects before running Renma and
+enforce network restrictions in the runner.
+
 Output includes readiness deltas, changed assets, graph edge changes, check
 changes, added or removed findings, and an additive
 `renma.skill-discovery-diff.v1` section. It also includes an

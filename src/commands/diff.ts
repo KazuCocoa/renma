@@ -1222,7 +1222,7 @@ async function prepareComparisonRef(
   await mkdir(archiveRoot, { recursive: true });
   await gitInputOutput(
     repoRoot,
-    ["archive", "--format=tar", "--output", archivePath, ref],
+    ["archive", "--format=tar", "--output", archivePath, "--", ref],
     `Could not resolve Git comparison ref "${ref}"`,
   );
   await execFile("tar", ["-xf", archivePath, "-C", archiveRoot]);
