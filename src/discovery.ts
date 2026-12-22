@@ -334,6 +334,19 @@ export function repositoryClassificationPath(
   };
 }
 
+/** Data files can supply literal paths without being parsed as Markdown. */
+export function isDataAssetPath(candidate: string): boolean {
+  return /\.(?:jsonc?|jsonl|txt|ya?ml|toml|csv|tsv|xml)$/iu.test(candidate);
+}
+
+export function isRepositoryAssetPath(candidate: string): boolean {
+  return (
+    /^(?:contexts|lenses)\//u.test(candidate) &&
+    (isDataAssetPath(candidate) || isOpaqueArtifactPath(candidate)) &&
+    !isGovernedRepositoryScriptPath(candidate)
+  );
+}
+
 /**
  * Classify one normalized repository path using the documented precedence.
  * Metadata may refine a Context Asset to Context Lens without changing the
@@ -446,6 +459,20 @@ export function classifyAssetPath(
         "repository-script",
         "governed-repository-script",
         "The executable file is under a Context or Lens root; declared owners of directly linking Contexts/Lenses are resolved separately from classification and security policy.",
+      ),
+      recognizedRoot: root,
+    };
+  }
+  if (isRepositoryAssetPath(currentPath)) {
+    return {
+      ...classification(
+        "asset",
+        "repository-support",
+        root === "contexts" ? "context-root" : "lens-root",
+        root === "contexts"
+          ? "under-recognized-context-root"
+          : "under-recognized-lens-root",
+        "The file is a supporting asset under a Context or Lens root.",
       ),
       recognizedRoot: root,
     };
@@ -960,6 +987,18 @@ export async function inspectExplicitRepositoryArtifacts(
       blockedPath?: string;
     }> => {
       if (isExcluded(relativePath, config.exclude)) {
+        // A prose path may match an exclusion even when its directory does
+        // not exist. Check only up to the first exclusion, never inside it.
+        if (isRepositoryAssetPath(relativePath)) {
+          let boundary = "";
+          for (const segment of relativePath.split("/")) {
+            boundary = boundary ? `${boundary}/${segment}` : segment;
+            if (isExcluded(boundary, config.exclude)) break;
+          }
+          if ((await safeRepositoryPath(root, boundary)).state === "absent") {
+            return { state: "absent" };
+          }
+        }
         return { state: "excluded" };
       }
       if (repositoryPathDepth(relativePath) > config.maxDepth) {

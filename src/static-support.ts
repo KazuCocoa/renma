@@ -5,6 +5,9 @@ import { isGovernedRepositoryScriptPath } from "./executable-path-contract.js";
 import {
   classifyRepositorySkillPath,
   logicalSkillDirectory,
+  isDataAssetPath,
+  isOpaqueArtifactPath,
+  isRepositoryAssetPath,
 } from "./discovery.js";
 import { markdownBodyStartLineForArtifact } from "./frontmatter-envelope.js";
 import {
@@ -713,12 +716,12 @@ export function buildStaticSupportDependencies(
     }
   }
 
-  // Contexts and other Markdown assets can reference support in another
+  // Markdown and text data assets can reference support in another
   // distribution. This supplies dependency evidence only: it never transfers
   // Skill ownership or changes the security inspection boundary.
   for (const source of documents) {
     const sourceEntry = entriesByPath.get(source.artifact.path);
-    if (!sourceEntry || !source.artifact.markdownParserEligible) continue;
+    if (!sourceEntry || !canReferenceRepositorySupport(source)) continue;
     for (const reference of repositorySupportReferences(source)) {
       const target = entriesByPath.get(reference.targetPath);
       if (
@@ -755,14 +758,25 @@ export function buildStaticSupportDependencies(
   return dedupeDependencies(result);
 }
 
-/** Exact script uses shared by discovery, path states, and inspection coverage. */
-export function repositoryScriptReferences(
+function canReferenceRepositorySupport({ artifact }: ParsedDocument): boolean {
+  return (
+    artifact.markdownParserEligible ||
+    (artifact.contentClassification === "text" &&
+      ["asset", "reference", "profile", "example"].includes(artifact.kind) &&
+      isDataAssetPath(artifact.path))
+  );
+}
+
+/** Exact support uses shared by discovery, path states, and inspection coverage. */
+export function explicitRepositorySupportReferences(
   documents: readonly ParsedDocument[],
 ): StaticSupportReference[] {
   return documents.flatMap((document) =>
-    document.artifact.markdownParserEligible
-      ? repositorySupportReferences(document).filter((reference) =>
-          isGovernedRepositoryScriptPath(reference.targetPath),
+    canReferenceRepositorySupport(document)
+      ? repositorySupportReferences(document).filter(
+          (reference) =>
+            isGovernedRepositoryScriptPath(reference.targetPath) ||
+            isRepositoryAssetPath(reference.targetPath),
         )
       : [],
   );
@@ -774,10 +788,10 @@ export function repositorySupportReferences(
   directLinksOnly = false,
 ): StaticSupportReference[] {
   const syntax = ensureMarkdownSyntaxForDocument(document);
-  const bodyStart = markdownBodyStartLineForArtifact(
-    document.artifact,
-    document.lines,
-  );
+  const dataSource = !document.artifact.markdownParserEligible;
+  const bodyStart = dataSource
+    ? 1
+    : markdownBodyStartLineForArtifact(document.artifact, document.lines);
   const references: StaticSupportReference[] = [];
   for (let index = bodyStart - 1; index < document.lines.length; index += 1) {
     const values = (syntax?.linkTargets ?? [])
@@ -798,14 +812,25 @@ export function repositorySupportReferences(
         !value.startsWith("../")
       )
         continue;
-      if (!value.includes("/")) continue;
+      if (
+        !value.includes("/") &&
+        !isDataAssetPath(value) &&
+        !isOpaqueArtifactPath(value)
+      )
+        continue;
+      // A JSON object key is not a file reference.
+      if (
+        dataSource &&
+        /^\s*:/u.test(line.slice(match.index + match[0].length))
+      )
+        continue;
       values.push({ value, raw: match[0] });
     }
-    // File-based Contexts and Lenses also accept the explicit path tokens used
-    // by Skills. No basename guessing or directory expansion establishes use.
+    // Bare paths require a directory component. Never search by basename.
     if (
       !directLinksOnly &&
-      (document.artifact.kind === "context" ||
+      (dataSource ||
+        document.artifact.kind === "context" ||
         document.artifact.kind === "context_lens")
     ) {
       const unquoted = line.replace(/([`'"])[^`'"\r\n]+\1/g, " ");
@@ -816,6 +841,7 @@ export function repositorySupportReferences(
       }
     }
     for (const { value, raw } of values) {
+      if (dataSource && /[?*]/u.test(value)) continue;
       const cleaned = decodePath(stripUriSuffix(value.trim())).replace(
         /^<|>$/g,
         "",
@@ -850,7 +876,7 @@ export function repositorySupportReferences(
       });
     }
   }
-  for (const command of directLinksOnly
+  for (const command of dataSource || directLinksOnly
     ? []
     : collectHelperCommandEvidence([document])) {
     if (command.line < bodyStart || command.pathResolution.kind !== "candidate")

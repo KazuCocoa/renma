@@ -515,3 +515,45 @@ test("Context/Lens discovery preserves safety limits and recognizes the existing
     },
   );
 });
+
+test("strict coverage distinguishes absent asset paths from existing exclusions", async (t) => {
+  const fixture = await RepositoryFixture.create({ testContext: t });
+  await fixture.write(
+    "contexts/release/prep.md",
+    context(
+      "release.prep",
+      "See `examples/report.yml`, `.github/workflows/publish.yml` and `assets/data.json`.",
+    ),
+  );
+  await fixture.writeConfig({
+    globs: ["contexts/**/*.md"],
+    exclude: ["examples", ".github", "contexts/release/assets/data.json"],
+  });
+  const missing = await collectRepositorySnapshot(fixture.root);
+  for (const path of [
+    "examples/report.yml",
+    ".github/workflows/publish.yml",
+    "assets/data.json",
+  ]) {
+    assert.equal(
+      missing.repositoryPathStates.get("contexts/release/" + path),
+      "absent",
+    );
+  }
+  assert.deepEqual(
+    scanFromRepositorySnapshot(missing).inspectionCoverage.blockingIssues,
+    [],
+  );
+  await fixture.write("contexts/release/assets/data.json", "{}");
+  await fixture.write("contexts/release/examples/report.yml", "name: report");
+  const excluded = await collectRepositorySnapshot(fixture.root);
+  assert.deepEqual(
+    scanFromRepositorySnapshot(excluded).inspectionCoverage.blockingIssues.map(
+      (issue) => [issue.path, issue.state],
+    ),
+    [
+      ["contexts/release/assets/data.json", "excluded"],
+      ["contexts/release/examples/report.yml", "excluded"],
+    ],
+  );
+});

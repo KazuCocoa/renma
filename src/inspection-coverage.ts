@@ -146,7 +146,7 @@ export function buildInspectionCoverage(
     ScanConfig,
     "globs" | "exclude" | "maxDepth" | "maxFileSizeBytes"
   >,
-  expectedRepositoryScriptPaths: readonly string[] = [],
+  expectedRepositorySupportPaths: readonly string[] = [],
 ): InspectionCoverage {
   const firstClassPathEvidence = [...pathStates].flatMap(
     ([candidate, state]): InspectionCoveragePathEvidence[] => {
@@ -284,8 +284,8 @@ export function buildInspectionCoverage(
       },
     }),
   );
-  const scriptPathEvidence = [
-    ...new Set(expectedRepositoryScriptPaths),
+  const repositorySupportEvidence = [
+    ...new Set(expectedRepositorySupportPaths),
   ].flatMap((candidate): InspectionCoveragePathEvidence[] => {
     const observedState = pathStates.get(candidate);
     if (observedState === undefined || observedState === "absent") return [];
@@ -296,13 +296,14 @@ export function buildInspectionCoverage(
       supportBoundaryConfig,
       false,
     );
+    const classification = classifyAssetPath(candidate);
     return [
       {
         path: candidate,
         state,
         scope: "exact",
-        reason: `An exact static script reference requires inspection. ${inspectionCoverageReason(state, "exact")}`,
-        classification: classifyAssetPath(candidate),
+        reason: `An exact static ${classification.kind} reference requires inspection. ${inspectionCoverageReason(state, "exact")}`,
+        classification,
         strictBlocking: state !== "parsed",
       },
     ];
@@ -310,7 +311,7 @@ export function buildInspectionCoverage(
   const pathEvidence = dedupeCoverageEvidence([
     ...firstClassPathEvidence,
     ...supportPathEvidence,
-    ...scriptPathEvidence,
+    ...repositorySupportEvidence,
     ...incompleteSupportBoundaryEvidence,
   ]).sort((left, right) => compareUtf16CodeUnits(left.path, right.path));
   const blockingIssues = pathEvidence.filter(
