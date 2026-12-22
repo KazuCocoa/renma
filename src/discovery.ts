@@ -987,6 +987,18 @@ export async function inspectExplicitRepositoryArtifacts(
       blockedPath?: string;
     }> => {
       if (isExcluded(relativePath, config.exclude)) {
+        // A prose path may match an exclusion even when its directory does
+        // not exist. Check only up to the first exclusion, never inside it.
+        if (isRepositoryAssetPath(relativePath)) {
+          let boundary = "";
+          for (const segment of relativePath.split("/")) {
+            boundary = boundary ? `${boundary}/${segment}` : segment;
+            if (isExcluded(boundary, config.exclude)) break;
+          }
+          if ((await safeRepositoryPath(root, boundary)).state === "absent") {
+            return { state: "absent" };
+          }
+        }
         return { state: "excluded" };
       }
       if (repositoryPathDepth(relativePath) > config.maxDepth) {
