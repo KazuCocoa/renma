@@ -6,6 +6,21 @@ This project follows the spirit of [Keep a Changelog](https://keepachangelog.com
 
 ## [Unreleased]
 
+## [0.45.0] - 2026-12-21
+
+### Added
+
+- Trace references through data assets in dependency graphs.
+- Demonstrate governed Skill reuse in an external Software Factory.
+
+### Fixed
+
+- Prevent Git archive from interpreting comparison refs as options.
+
+### Changed
+
+- Update development and CI dependencies.
+
 ## [0.44.2] - 2026-12-02
 
 ### Changed
@@ -2985,7 +3000,8 @@ Tag-only release. No GitHub Release entry was published for this version.
 - Added metadata governance, advisory diagnostics, local path checks, and semantic split suggestions.
 - Added the initial project documentation, architecture notes, package metadata, tests, and license.
 
-[Unreleased]: https://github.com/KazuCocoa/renma/compare/v0.44.2...HEAD
+[Unreleased]: https://github.com/KazuCocoa/renma/compare/v0.45.0...HEAD
+[0.45.0]: https://github.com/KazuCocoa/renma/compare/v0.44.2...v0.45.0
 [0.44.2]: https://github.com/KazuCocoa/renma/compare/v0.44.1...v0.44.2
 [0.44.1]: https://github.com/KazuCocoa/renma/compare/v0.44.0...v0.44.1
 [0.44.0]: https://github.com/KazuCocoa/renma/compare/v0.43.0...v0.44.0
