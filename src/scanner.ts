@@ -19,7 +19,7 @@ import { analyzeSecurityDiagnostics } from "./security-diagnostics.js";
 import {
   plainTextSupportSecurityReachability,
   staticallyExpectedSupportInspection,
-  repositoryScriptReferences,
+  explicitRepositorySupportReferences,
 } from "./static-support.js";
 import { summarizeSecurityPolicyAssetEvidence } from "./security-policy-inventory.js";
 import { applySuppressions } from "./suppressions.js";
@@ -190,7 +190,7 @@ export function scanFromRepositorySnapshot(
       expectedSupport.incompleteBoundaries,
       snapshot.artifacts,
       snapshot.config,
-      repositoryScriptReferences(snapshot.documents).map(
+      explicitRepositorySupportReferences(snapshot.documents).map(
         (reference) => reference.targetPath,
       ),
     ),

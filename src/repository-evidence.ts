@@ -61,7 +61,7 @@ import {
 } from "./scan-boundary.js";
 import {
   staticallyExpectedSupportInspection,
-  repositoryScriptReferences,
+  explicitRepositorySupportReferences,
 } from "./static-support.js";
 
 export interface RepositorySnapshotCore {
@@ -256,13 +256,13 @@ async function collectRepositorySnapshotCore(
           [...discovery.excludedSupportDirectoryPathsBySource[sourceIndex]!],
         );
         const attemptedPaths = attemptedExplicitPathsBySource[sourceIndex]!;
-        const exactScriptPaths = repositoryScriptReferences(localDocuments).map(
-          (reference) => reference.targetPath,
-        );
+        const exactSupportPaths = explicitRepositorySupportReferences(
+          localDocuments,
+        ).map((reference) => reference.targetPath);
         return [
           ...new Set([
             ...expected.paths.map((expectation) => expectation.targetPath),
-            ...exactScriptPaths,
+            ...exactSupportPaths,
           ]),
         ].filter(
           (candidate) =>

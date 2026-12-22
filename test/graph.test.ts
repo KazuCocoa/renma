@@ -1619,3 +1619,109 @@ function mermaidNodeId(mermaid: string, label: string): string {
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
+
+test("exact references discover Context and Lens data transitively in both graph directions", async () => {
+  const root = await fixture();
+  await writeContext(root, "testing", "policy", { owner: "qa" });
+  const policy = "contexts/testing/policy.md";
+  const manifest = "contexts/testing/assets/data.json";
+  const guide = "lenses/guide.txt";
+  await mkdir(path.join(root, "contexts/testing/assets"));
+  await mkdir(path.join(root, "lenses"));
+  await appendFile(path.join(root, policy), "\n[Manifest](assets/data.json)\n");
+  await writeFile(
+    path.join(root, manifest),
+    '{\n  "guide": "../../../lenses/guide.txt"\n}',
+  );
+  await writeFile(
+    path.join(root, guide),
+    "See contexts/testing/assets/data.json\nhttps://example.com/lenses/unused.csv\n",
+  );
+  await writeFile(path.join(root, "lenses/unused.csv"), "ignored");
+  const report = await graph(root);
+  assert.deepEqual(
+    report.nodes.map((node) => [node.sourcePath, node.kind]).sort(),
+    [
+      [manifest, "asset"],
+      [policy, "context"],
+      [guide, "asset"],
+    ],
+  );
+  assert.deepEqual(
+    report.edges
+      .map((edge) => [edge.sourcePath, edge.targetPath, edge.kind])
+      .sort(),
+    [
+      [manifest, guide, "statically_references"],
+      [policy, manifest, "statically_references"],
+      [guide, manifest, "statically_references"],
+    ],
+  );
+  assert.equal(
+    report.edges.find((edge) => edge.sourcePath === manifest)?.evidence
+      ?.startLine,
+    2,
+  );
+  for (const [view, focus] of [
+    ["dependencies", "testing.policy"],
+    ["asset-impact", guide],
+  ] as const) {
+    const result = await withCapturedConsole(() =>
+      main([
+        "graph",
+        root,
+        "--view",
+        view,
+        "--focus",
+        focus,
+        "--format",
+        "json",
+      ]),
+    );
+    assert.equal(result.code, 0, result.stderr);
+    assert.equal(JSON.parse(result.stdout).nodes.length, 3);
+  }
+  await writeFile(
+    path.join(root, "renma.config.json"),
+    JSON.stringify({ exclude: ["lenses"] }),
+  );
+  const excluded = await graph(root);
+  assert.deepEqual(excluded.nodes.map((node) => node.sourcePath).sort(), [
+    manifest,
+    policy,
+  ]);
+});
+
+test("Skill data references cross into Lens assets and stop at opaque files", async () => {
+  const root = await fixture();
+  await writeSkill(root, "demo", {});
+  await mkdir(path.join(root, "skills/demo/assets"));
+  await mkdir(path.join(root, "lenses"));
+  await appendFile(
+    path.join(root, "skills/demo/SKILL.md"),
+    "\nRead `assets/settings.json`.\n",
+  );
+  const settings = "skills/demo/assets/settings.json";
+  await writeFile(
+    path.join(root, settings),
+    '{"lenses/unused.txt":"lenses/config.JSON"}',
+  );
+  await writeFile(
+    path.join(root, "lenses/config.JSON"),
+    '{"file":"guide.txt","image":"logo.png"}',
+  );
+  await writeFile(path.join(root, "lenses/guide.txt"), "\0lenses/unused.txt");
+  await writeFile(path.join(root, "lenses/logo.png"), "lenses/unused.txt");
+  await writeFile(path.join(root, "lenses/unused.txt"), "unused");
+  const report = await graph(root);
+  assert.deepEqual(
+    report.edges
+      .filter((edge) => edge.kind === "statically_references")
+      .map((edge) => edge.targetPath)
+      .sort(),
+    ["lenses/config.JSON", "lenses/guide.txt", "lenses/logo.png", settings],
+  );
+  assert.ok(
+    !report.nodes.some((node) => node.sourcePath === "lenses/unused.txt"),
+  );
+});

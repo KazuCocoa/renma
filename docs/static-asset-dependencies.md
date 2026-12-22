@@ -104,6 +104,27 @@ edges do not transfer policy or expand the Skill-local security inspection
 boundary. Direct Context/Lens links to Context/Lens scripts also supply the
 separate owner evidence described below; other references do not transfer ownership.
 
+## Referenced data and media
+
+An exact path under `contexts/` or `lenses/` can bring a supporting file into
+the catalog as an `asset` even when the scan globs only select Markdown.
+For example, link to `[Settings](assets/settings.json)` from
+`contexts/release/policy.md`. If the JSON contains
+`{"guide":"./guide.txt","logo":"lenses/shared/logo.png"}`, the dependency
+view includes both `contexts/release/assets/guide.txt` and the logo.
+Use `--view asset-impact --focus lenses/shared/logo.png` to trace the chain back.
+
+- UTF-8 `.json`, `.jsonc`, `.jsonl`, `.txt`, `.yaml`, `.yml`, `.toml`,
+  `.csv`, `.tsv` and `.xml` support files can supply further references.
+  Renma matches literal path tokens, without interpreting the file format.
+  Use a quoted filename for a sibling data file or a path with a directory
+  component. Skill-local resolution retains its existing rules.
+- Opaque files such as PNG, PDF and ZIP, and files detected as binary,
+  are leaf nodes. Script classification still takes precedence under `scripts/`.
+- Exclusions, size and depth limits, and symlink checks apply at every step.
+  References do not assign an owner. Unreferenced siblings stay outside
+  discovery unless selected by the configured globs.
+
 ## Context/Lens script parents
 
 Scripts under Context/Lens roots do not require a README. Each inspected,
