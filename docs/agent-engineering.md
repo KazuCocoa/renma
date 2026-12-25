@@ -90,9 +90,10 @@ repository's agent-facing assets.
 **Discovery and packaging.** [Skill Discovery](skill-discovery.md) exposes a
 static index and declared continuations. A plugin builder can consume that
 evidence. The builder resolves external dependencies, verifies source revisions,
-and assembles the package. Renma neither resolves a Git ref nor verifies
-that a supplied commit corresponds to a declared version. Distribution and installation belong to the
-package channel. [Plugin compatibility](https://github.com/KazuCocoa/renma/issues/223)
+and assembles the package. Renma does not resolve dependency Git refs or
+verify that a supplied commit corresponds to a declared asset version.
+Distribution and installation belong to the package channel.
+[Plugin compatibility](https://github.com/KazuCocoa/renma/issues/223)
 and [plugin-embedded discovery](https://github.com/KazuCocoa/renma/issues/389)
 are integration discussions, not Renma packaging or runtime routing contracts.
 
