@@ -119,7 +119,7 @@ npx renma readiness . --format markdown
 
 ## Read Next
 
-- [Renma in Agent Engineering](https://github.com/KazuCocoa/renma/blob/8b2054a41c6ede5366e906d25a441e60dbe43dbb/docs/agent-engineering.md) explores the Appium example and adoption trade-offs.
+- [Renma in Agent Engineering](agent-engineering.md) explores the Appium example and adoption trade-offs.
 - [User Manual](user-manual.md) and [Documentation Index](README.md) cover commands and reference material.
 - [Authoring Guide](authoring-guide.md), [Advanced Skill Authoring](advanced-skill-authoring.md), and [Examples](https://github.com/KazuCocoa/renma/tree/main/examples) show how to structure a repository.
 - [Agent Skills Compatibility](agent-skills-compatibility.md), [Machine-Readable JSON Compatibility](machine-readable-json.md), and the [Changelog](changelog.md) cover compatibility and releases.
