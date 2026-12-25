@@ -207,3 +207,15 @@
     padding-left: var(--vp-sidebar-width);
   }
 }
+
+/* Keep all navigation actions visible between the mobile and wide layouts. */
+@media (min-width: 768px) and (max-width: 1099px) {
+  .VPNavBar .VPNavBarSearch {
+    padding-left: 12px;
+  }
+
+  .VPNavBar .DocSearch-Button .DocSearch-Button-Placeholder,
+  .VPNavBar .DocSearch-Button .DocSearch-Button-Keys {
+    display: none;
+  }
+}
