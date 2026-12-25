@@ -12,12 +12,26 @@
 [![NPM version](http://img.shields.io/npm/v/renma.svg)](https://npmjs.org/package/renma)
 [![Downloads](http://img.shields.io/npm/dm/renma.svg)](https://npmjs.org/package/renma)
 
+**Git-native context and skill governance for agent engineering.**
+
 Renma is a Git-native Context Repository and deterministic governance CLI for
-agent-facing knowledge and its static repository declarations. It keeps Skills,
-Context Assets, Context Lenses, ownership, lifecycle, provenance, security
-policy, declared relationships, and review evidence maintainable in Git. Renma
-analyzes and reports repository state; it is not the runtime that consumes
-these assets.
+the knowledge, instructions, and declared relationships that AI agents rely on.
+Teams can version and review reusable Agent Skills and independently maintained
+Context Assets in Git, then reuse them across agents, plugins, and automated
+workflows. Renma operates at the repository layer. External harnesses decide
+what to load and execute.
+
+## Where Renma Fits
+
+These activities overlap. The table describes responsibilities, not a standard
+taxonomy or a required architecture.
+
+| Area | Responsibility |
+| --- | --- |
+| Agent Engineering | Design, build, evaluate, and operate agent-based systems. |
+| Context Engineering | Select, retrieve, organize, and assemble information for a run. |
+| Harness Engineering | Provide execution environments, tools, orchestration, verification, and feedback loops. |
+| **Context and Skill Governance (Renma)** | Maintain reusable knowledge, instructions, declared relationships, ownership, lifecycle, provenance, and review evidence in Git. |
 
 ### You May Need Renma When
 
@@ -26,6 +40,14 @@ these assets.
 - Skills or Context Assets reference files that moved or became inactive.
 - Reviewers cannot see which agent-facing knowledge or relationships changed.
 - Repository policy and operational instructions have drifted apart.
+
+### When You May Not Need Renma
+
+A single maintainer may be able to review a few independent Skills in full,
+especially when workflows change rarely and dependencies are few. Even shared
+resources can work well with native Agent Skills, Markdown links, Git, and CI.
+If those already meet your review needs, extra metadata, validation, and
+ongoing maintenance may cost more than they save.
 
 ## Why A Context Repository?
 
@@ -48,11 +70,21 @@ ownership, lifecycle, maintenance, or source-of-truth responsibility is also
 sufficient. Knowledge that exists only to explain one Skill remains in that
 Skill or justified Skill-local support.
 
-Renma operationalizes this model through deterministic repository evidence. It
-is not a prompt library, vector database, memory service, RAG replacement, or
-generic Markdown linter. See the
+### When Skills Share Knowledge
+
+Writing one setup Skill is straightforward. When Appium Server requirements
+change, who checks the iOS Simulator and Android Emulator instructions?
+A shared file avoids duplicate text. If both Skills declare the same Context
+Asset, [Declared Impact](docs/declared-impact.md) also shows reviewers which
+Skills depend on it. Reviewers decide which steps or tests need to change.
+
+> Create the smallest non-redundant Renma asset graph that preserves execution
+> clarity and traceability.
+
+See [Renma in Agent Engineering](docs/agent-engineering.md) for the Appium
+example and adoption trade-offs, and the
 [Context Repository notes](https://kazucocoa.blog/context-repository/) for the
-broader framing.
+broader philosophy.
 
 ## What Renma Checks
 
@@ -82,7 +114,8 @@ and remediation guidance.
 ## Product Boundary
 
 Renma discovers, parses, normalizes, validates, compares, and reports
-repository assets. It does not:
+repository assets. It is not a prompt library, vector database, memory
+service, RAG replacement, or generic Markdown linter. It does not:
 
 - call an LLM for core analysis;
 - select a live Skill, Context Asset, or Context Lens;
@@ -90,6 +123,7 @@ repository assets. It does not:
 - assemble prompts, bundle assets, or inject Context;
 - execute Skills, agents, workflows, or operational commands found in repository
   instructions;
+- build or distribute plugins, resolve external dependencies, or install packages;
 - collect runtime telemetry;
 - perform general-purpose SAST or arbitrary language data-flow analysis;
 - rewrite repository semantics or weaken policy automatically; or
@@ -113,6 +147,8 @@ flowchart LR
   Proposer["LLM or coding agent"] -->|proposes changes| Repository["Git-reviewed Context Repository<br/>Skills · Context Assets · Context Lenses · policy"]
   Repository -->|repository instructions and assets| Renma["Renma<br/>deterministic static analysis"]
   Renma -->|produces| Evidence["Review evidence<br/>findings · catalog · graphs · readiness · diff"]
+  Repository -->|reviewed assets| Consumers["External agents and harnesses<br/>Plugin builders and workflows"]
+  Evidence -.->|optional review input| Consumers
   Evidence --> Reviewer["Human review and approval"]
   Reviewer -->|approved changes return to Git| Repository
 ```

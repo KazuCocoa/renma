@@ -6,6 +6,7 @@ Each linked guide owns its detailed contract; this index maps where to look.
 ## Start Here
 
 - [README](https://github.com/KazuCocoa/renma/blob/main/README.md): product purpose, boundaries, installation, and first commands.
+- [Renma in Agent Engineering](agent-engineering.md) explains when shared Skills benefit from repository governance and where external harnesses take over.
 - [User Manual](user-manual.md): CLI workflows, operational metadata, and [repository configuration](user-manual.md#configuration). Emitted `renma --help` and `renma <command> --help` remain the command-line authority.
 - [Authoring Guide](authoring-guide.md): asset responsibilities, evidence, creation gate, and handoff. Interaction guidance is adaptive, not a prescribed LLM reasoning algorithm.
 
