@@ -514,6 +514,23 @@ test("suggest-metadata reports directory target concisely", async () => {
   assert.doesNotMatch(result.stderr, /\n\s+at\s+/);
 });
 
+test("suggest-metadata preserves Unicode filenames and skips unusable ID leaves", async () => {
+  const root = await fixture();
+  for (const [relative, expected] of [
+    ["contexts/team/開発.md", "context.team.開発"],
+    ["contexts/team/翻訳.md", "context.team.翻訳"],
+    ["contexts/テスト/Cafe\u0301.md", "context.テスト.café"],
+    ["lenses/team/確認.md", "lens.team.確認"],
+    ["contexts/team/---.md", undefined],
+  ] as const) {
+    const target = path.join(root, relative);
+    await mkdir(path.dirname(target), { recursive: true });
+    await writeFile(target, "# Example\n");
+    const suggestion = await buildMetadataSuggestion(target);
+    assert.equal(suggestion.candidateMetadata.id, expected, relative);
+  }
+});
+
 test("suggest-metadata works for context assets", async () => {
   const root = await fixture();
   const target = path.join(
