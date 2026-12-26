@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
+import { RepositoryFixture } from "./repository-fixture.js";
 import { main } from "../src/cli.js";
 import { renmaCommand } from "../src/command-invocation.js";
 import { buildInspectOutline } from "../src/commands/inspect.js";
@@ -1170,3 +1171,31 @@ async function captureStdout(action: () => Promise<number>): Promise<string> {
   }
   return stdout;
 }
+
+test("a double-dot filename prefix cannot displace a repository marker", async (t) => {
+  const repo = await RepositoryFixture.create({ testContext: t });
+  for (const name of ["..draft.md", "..backup/contexts/policy.md"]) {
+    const target = await repo.write(name, "# Policy\n");
+    for (const options of [{}, { repositoryRoot: repo.root }]) {
+      const result = repositoryClassificationPath(target, options);
+      assert.equal(result.state, "resolved");
+      assert.equal(result.root, repo.root);
+      assert.equal(result.relativePath, name);
+    }
+    const outline = await buildInspectOutline(target);
+    assert.equal(outline.classification.kind, "unknown");
+    assert.equal(
+      (await buildMetadataSuggestion(target, { owner: "docs" })).suggestedMode,
+      "no-proposal",
+    );
+  }
+  for (const target of [
+    repo.root,
+    path.join(repo.root, "..", "other", "policy.md"),
+  ]) {
+    assert.equal(
+      repositoryClassificationPath(target, { repositoryRoot: repo.root }).state,
+      "unresolved",
+    );
+  }
+});
