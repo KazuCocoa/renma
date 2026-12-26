@@ -14,6 +14,7 @@ import { test } from "node:test";
 import { compareUtf16CodeUnits } from "../src/canonical-json.js";
 import { main } from "../src/cli.js";
 import { COMMAND_HELP, commandOptionNames } from "../src/cli-help.js";
+import { buildScaffoldBundle } from "../src/commands/scaffold.js";
 import { buildInspectOutline } from "../src/commands/inspect.js";
 import { CONTEXT_LENS_DIAGNOSTIC_CODES } from "../src/context-lens.js";
 import { classifyAssetPath } from "../src/discovery.js";
@@ -2779,6 +2780,36 @@ test("scaffold context can emit json", async () => {
     /Do not duplicate large source material when a reference is enough/,
   );
   assert.doesNotMatch(bundle.content, /^## Applies To$/m);
+});
+
+test(
+  "scaffold rejects literal backslash filenames on POSIX before writing",
+  { skip: path.sep !== "/" },
+  async () => {
+    const root = await fixture();
+    for (const [kind, file] of [
+      ["skill", "skills\\demo\\SKILL.md"],
+      ["context", "contexts\\demo.md"],
+    ] as const) {
+      const result = await withCapturedConsole(() =>
+        main(["scaffold", kind, path.join(root, file), "--owner", "team"]),
+      );
+      assert.equal(result.code, 2);
+      assert.match(result.stderr, /forward slashes/);
+    }
+    assert.deepEqual(await readdir(root), [".git"]);
+  },
+);
+
+test("typed Lens IDs keep nested lenses directories under contexts", () => {
+  for (const area of ["dev", "prod"]) {
+    const bundle = buildScaffoldBundle({
+      kind: "context_lens",
+      targetPath: "contexts/" + area + "/lenses/topic.md",
+      format: "json",
+    });
+    assert.equal(bundle.id, "lens.contexts." + area + ".lenses.topic");
+  }
 });
 
 test("scaffold context_lens can emit json", async () => {
