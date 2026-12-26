@@ -1389,8 +1389,10 @@ All candidates and reference edges are retained. Security policy is separate and
 is never inherited or merged by this rule. See the complete
 [script ownership rules](static-asset-dependencies.md#contextlens-script-parents).
 
-Static support reachability accepts explicit Skill-relative paths under their
-existing parsing semantics. Filename-shaped basenames are accepted only in
+Static support reachability accepts Skill-relative paths. In nested Markdown,
+links starting with `./` or `../` resolve from the containing file within the
+Skill. Other links can also match nearby files when the Skill-relative path
+is absent. Filename-shaped basenames are accepted only in
 Markdown body text, using quoted or unquoted exact-token forms and Markdown
 link targets. Reachability follows one additional hop through a directly
 referenced index/reference. Frontmatter metadata does not create basename-only

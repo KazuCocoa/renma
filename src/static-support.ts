@@ -186,6 +186,7 @@ function analyzeStaticSupportReferences(
       const normalized = value.structural
         ? normalizeMarkdownStaticSupportReference(
             value.value,
+            document.artifact.path,
             skillDirectory,
             candidatesByBasename,
             candidateSetIncomplete,
@@ -1055,12 +1056,42 @@ function normalizeStaticSupportReference(
 
 function normalizeMarkdownStaticSupportReference(
   value: string,
+  sourcePath: string,
   skillDirectory: string,
   candidatesByBasename: ReadonlyMap<string, readonly string[]>,
   candidateSetIncomplete: boolean,
 ): { targetPath: string; relativePath: string } | undefined {
+  const sourceDir = path.posix.dirname(sourcePath);
+  const destination = decodePath(stripUriSuffix(value.trim())).replace(
+    /^<|>$/g,
+    "",
+  );
+  const explicit = /^\.{1,2}\//u.test(destination);
   const direct = normalizeStaticSupportReference(value, skillDirectory);
-  if (!direct || value.trim().startsWith("./")) return direct;
+  if (sourceDir !== skillDirectory && (explicit || direct)) {
+    // Explicit relative links start at the containing Markdown file. For
+    // other links, prefer an existing Skill-relative path when both exist.
+    const targetPath = path.posix.join(sourceDir, destination);
+    if (
+      !isWithinSkillPackage(targetPath, skillDirectory) ||
+      targetPath.endsWith("/")
+    )
+      return undefined;
+    const candidates =
+      candidatesByBasename.get(path.posix.basename(targetPath)) ?? [];
+    if (
+      explicit ||
+      (direct &&
+        candidates.includes(targetPath) &&
+        !candidates.includes(direct.targetPath))
+    ) {
+      return {
+        targetPath,
+        relativePath: path.posix.relative(skillDirectory, targetPath),
+      };
+    }
+  }
+  if (!direct || explicit) return direct;
 
   const basename = normalizePotentialBasename(value);
   if (!basename) return direct;

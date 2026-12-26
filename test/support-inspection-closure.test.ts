@@ -1832,3 +1832,50 @@ metadata:
 ${body}
 `;
 }
+
+test("nested Markdown links reach sibling, child and parent support files within the same Skill", async (t) => {
+  const repo = await RepositoryFixture.create({ testContext: t });
+  await repo.skill("demo", { body: "Read [guide](references/guide.md)." });
+  const base = "skills/demo/";
+  const guide = base + "references/guide.md";
+  await repo.write(
+    guide,
+    [
+      "[sibling](./next%20step.md#setup)",
+      "[child](deep/child.md)",
+      "[parent](../examples/case.md)",
+      "[Skill root](references/other.md)",
+      "[outside](../../other/references/no.md)",
+    ].join("\n"),
+  );
+  const paths = [
+    "references/next step.md",
+    "references/deep/child.md",
+    "examples/case.md",
+    "references/other.md",
+  ].map((name) => base + name);
+  for (const file of paths) await repo.write(file, "# Details\n");
+  const snapshot = await collectRepositorySnapshot(repo.root);
+  const result = scanFromRepositorySnapshot(snapshot);
+  assert.deepEqual(
+    result.findings.filter(
+      (f) =>
+        f.id === "SUPPORT-MISSING-PATH" ||
+        f.id.startsWith("SUPPORT-UNREACHABLE-"),
+    ),
+    [],
+  );
+  const refs = snapshot.catalog.dependencies.filter(
+    (dep) => dep.sourcePath === guide && dep.kind === "statically_references",
+  );
+  assert.deepEqual(
+    refs
+      .map(
+        (dep) =>
+          snapshot.catalog.entries.find((entry) => entry.id === dep.to)
+            ?.sourcePath,
+      )
+      .sort(),
+    paths.sort(),
+  );
+});
