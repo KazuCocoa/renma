@@ -29,7 +29,7 @@
     "Avoid placeholder metadata.",
     "Keep metadata compact.",
     "Preserve existing owner: qa-platform.",
-    "Run renma scan . and renma ownership . after editing."
+    "After editing, run renma scan and renma ownership from the target repository root."
   ],
   "candidateMetadata": {
     "title": "Valid Context"

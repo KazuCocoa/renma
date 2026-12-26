@@ -1,3 +1,4 @@
+import { renmaCommand } from "../command-invocation.js";
 import type { MetadataSuggestion } from "../decisions/metadata-suggestion.js";
 
 type SkillSuggestionPromptState = "blocked" | "candidate" | "no-proposal";
@@ -7,8 +8,17 @@ export function renderMetadataPrompt(suggestion: MetadataSuggestion): string {
   // partial candidate evidence for compatibility with the established JSON
   // projection, so the renderer must never promote that evidence into an
   // applicable patch.
+  const verify = suggestion.nextActions.find(
+    (action) => action.kind === "verify",
+  )?.invocation;
+  const root = verify?.args[1];
   if (suggestion.agentSkills)
-    return renderAgentSkillMigrationPrompt(suggestion);
+    return renderAgentSkillMigrationPrompt(
+      suggestion,
+      root
+        ? renmaCommand(["scan", root, "--fail-on", "high"]).display
+        : undefined,
+    );
   const blocked = suggestion.decisionStatus === "blocked";
   const noChange = suggestion.decisionStatus === "no-change-recommended";
   const noProposal = blocked || noChange;
@@ -92,10 +102,12 @@ export function renderMetadataPrompt(suggestion: MetadataSuggestion): string {
           ]
       : noChange
         ? ["- No verification change is required when no file change is made."]
-        : [
-            "- Run `renma scan . --fail-on high --format json`.",
-            "- Run `renma ownership .`.",
-          ]),
+        : verify && root
+          ? [
+              "- Run `" + verify.display + "`.",
+              "- Run `" + renmaCommand(["ownership", root]).display + "`.",
+            ]
+          : ["- Establish the repository root before verification."]),
     "",
     blocked
       ? "Do not return or apply a patch while the decision is blocked. Preserve the existing source."
@@ -109,6 +121,7 @@ export function renderMetadataPrompt(suggestion: MetadataSuggestion): string {
 
 function renderAgentSkillMigrationPrompt(
   suggestion: MetadataSuggestion,
+  scan: string | undefined,
 ): string {
   const migration = suggestion.agentSkills;
   if (!migration) return "";
@@ -137,8 +150,8 @@ function renderAgentSkillMigrationPrompt(
       : suggestion.decisionStatus === "no-change-recommended"
         ? "no-proposal"
         : "candidate";
-  const verification = renderSkillSuggestionVerification(promptState);
-  const nextSteps = renderSkillSuggestionNextSteps(promptState);
+  const verification = renderSkillSuggestionVerification(promptState, scan);
+  const nextSteps = renderSkillSuggestionNextSteps(promptState, scan);
   return `${[
     noMigrationProposed
       ? "# Renma Task: Inspect Canonical Agent Skill (No Migration Proposed)"
@@ -198,20 +211,29 @@ function renderAgentSkillMigrationPrompt(
 
 function renderSkillSuggestionVerification(
   state: SkillSuggestionPromptState,
+  scan: string | undefined,
 ): string[] {
+  if (!scan)
+    return [
+      "Verification:",
+      "- Establish the repository root before verification.",
+    ];
   if (state === "no-proposal") {
     return [
       "Verification:",
       "- No verification change is required when no separate authoring change is made.",
-      "- Only if a separate, intentional authoring change is made: run `renma scan . --fail-on high` and repository-required checks for that change and stage. Fix relevant diagnostics and rerun affected checks after corrections.",
+      "- Only if a separate, intentional authoring change is made: run `" +
+        scan +
+        "` and repository-required checks for that change and stage. Fix relevant diagnostics and rerun affected checks after corrections.",
     ];
   }
 
-  return ["Verification:", "- Run `renma scan . --fail-on high`."];
+  return ["Verification:", "- Run `" + scan + "`."];
 }
 
 function renderSkillSuggestionNextSteps(
   state: SkillSuggestionPromptState,
+  scan: string | undefined,
 ): string[] {
   if (state === "blocked") {
     return [
@@ -219,7 +241,11 @@ function renderSkillSuggestionNextSteps(
       "1. Review the conflicts or invalid evidence and confirm the Skill's intent using platform-native Skill authoring guidance.",
       "2. Do not apply a candidate while Renma cannot generate it safely.",
       "3. Correct the source evidence, then rerun `renma suggest-metadata <SKILL.md>`.",
-      "4. After intended corrections, run `renma scan . --fail-on high`, fix relevant diagnostics, and rerun the scan.",
+      scan
+        ? "4. After intended corrections, run `" +
+          scan +
+          "`, fix relevant diagnostics, and rerun the scan."
+        : "4. Establish the repository root before verification.",
     ];
   }
 
@@ -238,7 +264,9 @@ function renderSkillSuggestionNextSteps(
     "1. Review the suggestion; Renma does not edit the Skill automatically.",
     "2. Review the Skill's trigger description, instructions, workflow, constraints, and completion criteria with platform-native Skill authoring guidance.",
     "3. Apply only the intended metadata or migration changes.",
-    "4. Run `renma scan . --fail-on high`.",
+    scan
+      ? "4. Run `" + scan + "`."
+      : "4. Establish the repository root before verification.",
     "5. Fix relevant diagnostics and rerun the scan.",
   ];
 }

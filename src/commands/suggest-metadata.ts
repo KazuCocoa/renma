@@ -111,6 +111,9 @@ export async function buildMetadataSuggestion(
       ...(entrypoint ? { entrypoint } : {}),
       ...(collisionBlock ? { additionalBlocks: [collisionBlock] } : {}),
     });
+    const scan = repositoryRoot
+      ? renmaCommand(["scan", repositoryRoot]).display
+      : undefined;
     const noMigrationProposed =
       agentSkills.proposalKind === "none" &&
       agentSkills.sourceFormat === "agent-skills";
@@ -134,7 +137,11 @@ export async function buildMetadataSuggestion(
             "Inspect the canonical Agent Skill without rewriting it.",
             "Preserve the Markdown body, standard Agent Skills fields, and metadata.renma.* extensions.",
             "Do not propose reverse migration or an unnecessary frontmatter rewrite.",
-            "Only if a separate, intentional authoring change is made, run renma scan . --fail-on high, fix relevant diagnostics, and rerun the scan.",
+            ...(scan
+              ? [
+                  `Only if a separate, intentional authoring change is made, run ${scan} --fail-on high, fix relevant diagnostics, and rerun the scan.`,
+                ]
+              : []),
           ]
         : metadataRetrofit
           ? [
@@ -144,7 +151,9 @@ export async function buildMetadataSuggestion(
               "Preserve unknown renma.* and other-vendor metadata child keys.",
               "Do not apply a proposal with blocked ownership evidence.",
               "Do not perform reverse migration.",
-              "Run renma scan . after human review and application.",
+              ...(scan
+                ? [`Run ${scan} after human review and application.`]
+                : []),
             ]
           : [
               "Inspect the existing Skill before editing.",
@@ -155,7 +164,9 @@ export async function buildMetadataSuggestion(
               "Apply the entrypoint rename or move together with the frontmatter migration when required.",
               "Do not apply a proposal with blocked migration evidence.",
               "Keep selection boundaries in description and execution constraints in the body.",
-              "Run renma scan . after human review and application.",
+              ...(scan
+                ? [`Run ${scan} after human review and application.`]
+                : []),
             ],
       candidateMetadata: {},
       blockedMetadata: agentSkills.blocked,
@@ -393,7 +404,7 @@ function buildInstructions(input: {
     "Avoid placeholder metadata.",
     "Keep metadata compact.",
     ownerInstruction(input),
-    "Run renma scan . and renma ownership . after editing.",
+    "After editing, run renma scan and renma ownership from the target repository root.",
   ];
 }
 
