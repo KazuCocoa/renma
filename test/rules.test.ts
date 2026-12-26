@@ -3654,3 +3654,41 @@ test("text report calls out clean scans", () => {
   assert.match(textReport, /Findings: 0/);
   assert.match(textReport, /No rule findings after complete inspection\./);
 });
+
+test("declared reference diagnostics accept canonical Lens paths and equivalent Context references", async (t) => {
+  const repo = await RepositoryFixture.create({ testContext: t });
+  await repo.context("contexts/policy.md", {
+    id: "context.policy",
+    status: "stable",
+  });
+  await repo.contextLens("lenses/review.md", {
+    id: "lens.review",
+    purpose: "Review",
+    appliesTo: ["contexts//policy.md"],
+  });
+  for (const [name, ref] of [
+    ["by-id", "context.policy"],
+    ["by-path", "./contexts/policy.md"],
+  ] as const) {
+    await repo.skill(name, {
+      metadata: {
+        "requires-context": JSON.stringify([ref]),
+        "requires-lens": '["lenses/review.md"]',
+      },
+      body: "Read [policy](contexts/policy.md).",
+    });
+  }
+  const { findings } = await scan(repo.root);
+  assert.deepEqual(
+    findings.filter((f) =>
+      [
+        "META-UNKNOWN-REFERENCE",
+        "MAINT-ORPHANED-CONTEXT-ASSET",
+        "MAINT-ORPHANED-CONTEXT-LENS",
+        "LAYOUT-CONTEXT-REFERENCE-NON_CANONICAL",
+        "MAINT-SKILL-CONTEXT-REFERENCE-NOT-DECLARED",
+      ].includes(f.id),
+    ),
+    [],
+  );
+});
