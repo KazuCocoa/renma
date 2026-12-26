@@ -1,3 +1,4 @@
+import { opendirSync } from "node:fs";
 import { parseArgs } from "node:util";
 import packageJson from "../package.json" with { type: "json" };
 import { runMetadataKeysCommand } from "./commands/metadata-keys.js";
@@ -341,6 +342,23 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
     const contractError = validateCommandInvocation(spec, context);
     if (contractError) return usageError(command, contractError);
 
+    // Validate live repository roots here. Git comparisons may inspect a
+    // subdirectory that exists in only one of their archived revisions.
+    if (
+      spec.positionals === OPTIONAL_ROOT &&
+      command !== "init" &&
+      command !== "diff" &&
+      command !== "ci-report"
+    ) {
+      try {
+        opendirSync(target).closeSync();
+      } catch {
+        return usageError(
+          command,
+          `Expected a readable repository directory: ${target}`,
+        );
+      }
+    }
     try {
       const result = spec.execute(context);
       return typeof result === "number" ? result : await result;

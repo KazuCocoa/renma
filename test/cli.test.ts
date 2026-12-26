@@ -3026,3 +3026,35 @@ test("semantic split excludes aliases of the limited source from nearby files", 
   assert.doesNotMatch(result.stdout, /Beyond the limit/);
   assert.equal(JSON.parse(result.stdout).source.truncated, true);
 });
+
+test("repository commands reject missing and non-directory roots before emitting reports", async () => {
+  const root = await fixture();
+  const file = path.join(root, "README.md");
+  await writeFile(file, "# README");
+  for (const target of [path.join(root, "missing"), file]) {
+    for (const command of [
+      "scan",
+      "catalog",
+      "graph",
+      "execution-contract",
+      "skill-index",
+      "trust-graph",
+      "readiness",
+      "bom",
+      "ownership",
+    ]) {
+      const result = await withCapturedConsole(() =>
+        main([
+          command,
+          target,
+          ...(command === "execution-contract"
+            ? ["--entrypoint", "skill.demo"]
+            : []),
+        ]),
+      );
+      assert.equal(result.code, 2, command);
+      assert.equal(result.stdout, "");
+      assert.match(result.stderr, /readable repository directory/);
+    }
+  }
+});
