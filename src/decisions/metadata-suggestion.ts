@@ -276,3 +276,28 @@ export function evaluateOwnerConflict(
       : [],
   };
 }
+
+export function frontmatterDecision(
+  markdown: boolean,
+  valid: boolean,
+): SuggestionDecision | undefined {
+  if (!markdown)
+    return {
+      status: "no-change-recommended",
+      decision: {
+        reasonCode: "unsupported-frontmatter-format",
+        summary:
+          "This file does not support Markdown frontmatter. Preserve its original format.",
+      },
+    };
+  if (!valid)
+    return {
+      status: "blocked",
+      decision: {
+        reasonCode: "invalid-existing-frontmatter",
+        summary:
+          "Resolve malformed or ambiguous frontmatter before proposing any metadata changes.",
+      },
+    };
+  return undefined;
+}

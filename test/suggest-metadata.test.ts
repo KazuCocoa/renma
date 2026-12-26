@@ -1057,3 +1057,44 @@ async function jsonSuggestion(args: string[]): Promise<JsonMetadataSuggestion> {
   assert.equal(result.stderr, "");
   return JSON.parse(result.stdout);
 }
+
+test("raw support files never receive Markdown metadata overrides", async () => {
+  const root = await fixture();
+  await mkdir(path.join(root, "skills/demo"), { recursive: true });
+  await writeFile(
+    path.join(root, "skills/demo/SKILL.md"),
+    canonicalSkill("demo"),
+  );
+  for (const name of [
+    "contexts/scripts/demo.py",
+    "contexts/assets/settings.json",
+    "skills/demo/scripts/demo.py",
+    "skills/demo/assets/picture.png",
+  ]) {
+    const target = path.join(root, name);
+    await mkdir(path.dirname(target), { recursive: true });
+    await writeFile(target, "raw");
+    const result = await buildMetadataSuggestion(target, { owner: "team" });
+    assert.equal(result.suggestedMode, "no-proposal", name);
+    assert.deepEqual(result.candidateMetadata, {});
+    if (name.startsWith("skills/"))
+      assert.equal(result.classification.parentResolution, "resolved");
+  }
+});
+test("invalid or ambiguous frontmatter suppresses all candidates", async () => {
+  const root = await fixture();
+  await mkdir(path.join(root, "contexts"));
+  const target = path.join(root, "contexts/demo.md");
+  for (const content of [
+    "owner: a\nowner: b",
+    "owner: [team]",
+    "id: [",
+    "title: a\ntitle: b",
+  ]) {
+    await writeFile(target, "---\n" + content + "\n---\n# Demo");
+    const result = await buildMetadataSuggestion(target, { owner: "team" });
+    assert.equal(result.decisionStatus, "blocked", content);
+    assert.deepEqual(result.candidateMetadata, {});
+    assert.equal(result.blockedMetadata[0]?.field, "frontmatter");
+  }
+});

@@ -20,6 +20,8 @@ export const ASSET_DECISION_REASON_CODES = [
   "independent-governance-intent-unconfirmed",
   "deterministic-metadata-candidate",
   "metadata-already-sufficient",
+  "unsupported-frontmatter-format",
+  "invalid-existing-frontmatter",
   "conflicting-or-incomplete-skill-evidence",
   "canonical-agent-skill-no-change",
   "agent-skills-migration-review-required",

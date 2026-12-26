@@ -1,3 +1,4 @@
+import { ensureYamlFrontmatterForDocument } from "../yaml-frontmatter.js";
 import { lstat, realpath, stat } from "node:fs/promises";
 import path from "node:path";
 import { slugifyIdSegment } from "../asset-id.js";
@@ -11,6 +12,7 @@ import {
   buildSkillSuggestionDecision,
   buildUnsupportedTargetSuggestionDecision,
   evaluateOwnerConflict,
+  frontmatterDecision,
   type BlockedMetadata,
   type MetadataSuggestion,
 } from "../decisions/metadata-suggestion.js";
@@ -165,19 +167,46 @@ export async function buildMetadataSuggestion(
       agentSkills,
     };
   }
-  const existingId = optionalText(metadataValueText(document.metadata.id));
-  const existingTitle = optionalText(
-    metadataValueText(document.metadata.title),
-  );
-  const existingOwner = optionalText(metadata.owner);
-  const candidateMetadata: Record<string, string> = {};
-  const candidateId = inferCandidateId(kind, classificationPath);
-  const candidateTitle = mainHeadingTitle(document.headings);
+  if (
+    classification.matchedRule === "repository-tool" ||
+    classification.matchedRule === "unknown"
+  ) {
+    const decision = buildUnsupportedTargetSuggestionDecision({
+      matchedRule: classification.matchedRule,
+      ...(classificationContext.state === "unresolved"
+        ? { boundaryReasonCode: classificationContext.reasonCode }
+        : {}),
+    });
+    return {
+      path: outputPath,
+      kind,
+      suggestedMode: "no-proposal",
+      decisionStatus: decision.status,
+      decision: decision.decision,
+      classification,
+      ownerProvided: Boolean(explicitOwner),
+      instructions: [
+        "Preserve the existing file.",
+        "Do not infer that the target should become a Context Asset from its content or filename.",
+        "Do not move the file or add Renma metadata without a human repository-design decision.",
+      ],
+      candidateMetadata: {},
+      blockedMetadata: [],
+      nextActions: suggestionNextActions(
+        outputPath,
+        classification,
+        repositoryRoot,
+      ),
+    };
+  }
 
-  if (classification.scope === "skill-local") {
-    const localContext = resolveSkillLocalContext(
-      await collectTargetRepositoryEvidence(targetEvidence),
-    );
+  const localContext =
+    classification.scope === "skill-local"
+      ? resolveSkillLocalContext(
+          await collectTargetRepositoryEvidence(targetEvidence),
+        )
+      : undefined;
+  if (localContext) {
     classification = localContext.classification;
     if (localContext.parent.state !== "resolved") {
       const parentState =
@@ -214,6 +243,57 @@ export async function buildMetadataSuggestion(
         ),
       };
     }
+  }
+  const markdown = document.artifact.markdownParserEligible;
+  const fm = markdown ? ensureYamlFrontmatterForDocument(document) : undefined;
+  const valid =
+    !fm?.present ||
+    (fm.closed &&
+      fm.mapping &&
+      !fm.errors.length &&
+      !fm.duplicateFields.length &&
+      ["owner", "title", "id"].every(
+        (key) =>
+          !Object.hasOwn(fm.values, key) || typeof fm.values[key] === "string",
+      ));
+  // Local support without a requested override still reports its parent governance.
+  const guard =
+    localContext && !explicitOwner && !markdown
+      ? undefined
+      : frontmatterDecision(markdown, valid);
+  if (guard)
+    return {
+      path: outputPath,
+      kind,
+      suggestedMode: "no-proposal",
+      decisionStatus: guard.status,
+      decision: guard.decision,
+      classification,
+      ownerProvided: Boolean(explicitOwner),
+      instructions: [
+        "Preserve the existing file. Do not add or replace frontmatter.",
+      ],
+      candidateMetadata: {},
+      blockedMetadata:
+        guard.status === "blocked"
+          ? [{ field: "frontmatter", reason: guard.decision.summary }]
+          : [],
+      nextActions: suggestionNextActions(
+        outputPath,
+        classification,
+        repositoryRoot,
+      ),
+    };
+  const existingId = optionalText(metadataValueText(document.metadata.id));
+  const existingTitle = optionalText(
+    metadataValueText(document.metadata.title),
+  );
+  const existingOwner = optionalText(metadata.owner);
+  const candidateMetadata: Record<string, string> = {};
+  const candidateId = inferCandidateId(kind, classificationPath);
+  const candidateTitle = mainHeadingTitle(document.headings);
+
+  if (localContext) {
     const ownerConflict = evaluateOwnerConflict(existingOwner, explicitOwner);
     const blockedMetadata = ownerConflict.blockedMetadata;
     if (!existingOwner && explicitOwner)
@@ -244,39 +324,6 @@ export async function buildMetadataSuggestion(
       ),
       candidateMetadata,
       blockedMetadata,
-      nextActions: suggestionNextActions(
-        outputPath,
-        classification,
-        repositoryRoot,
-      ),
-    };
-  }
-
-  if (
-    classification.matchedRule === "repository-tool" ||
-    classification.matchedRule === "unknown"
-  ) {
-    const decision = buildUnsupportedTargetSuggestionDecision({
-      matchedRule: classification.matchedRule,
-      ...(classificationContext.state === "unresolved"
-        ? { boundaryReasonCode: classificationContext.reasonCode }
-        : {}),
-    });
-    return {
-      path: outputPath,
-      kind,
-      suggestedMode: "no-proposal",
-      decisionStatus: decision.status,
-      decision: decision.decision,
-      classification,
-      ownerProvided: Boolean(explicitOwner),
-      instructions: [
-        "Preserve the existing file.",
-        "Do not infer that the target should become a Context Asset from its content or filename.",
-        "Do not move the file or add Renma metadata without a human repository-design decision.",
-      ],
-      candidateMetadata: {},
-      blockedMetadata: [],
       nextActions: suggestionNextActions(
         outputPath,
         classification,
