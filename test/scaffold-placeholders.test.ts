@@ -1,6 +1,13 @@
 import { captureProcessOutput as capture } from "./process-output.js";
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -167,6 +174,45 @@ test("completed scaffolds and near-neighbor prose do not match Renma residue", a
       `${kind} near neighbor`,
     );
   }
+});
+
+test("scaffold resource conflicts leave the skill retryable and preserve existing content", async (t) => {
+  const root = await repositoryFixture(t);
+  const parent = path.join(root, "skills", "demo");
+  const target = path.join(parent, "SKILL.md");
+  const scripts = path.join(parent, "scripts");
+  const asset = path.join(parent, "assets", "keep.txt");
+  await mkdir(path.dirname(asset), { recursive: true });
+  await writeFile(asset, "keep");
+  await writeFile(scripts, "conflict");
+  const scaffold = (resources: string) =>
+    capture(() =>
+      main([
+        "scaffold",
+        "skill",
+        target,
+        "--owner",
+        "team",
+        "--resources",
+        resources,
+      ]),
+    );
+  const failed = await scaffold("assets,references,scripts");
+  assert.equal(failed.code, 2);
+  assert.equal(failed.stdout, "");
+  assert.deepEqual((await readdir(parent)).sort(), ["assets", "scripts"]);
+  assert.equal(await readFile(scripts, "utf8"), "conflict");
+  await rm(scripts);
+  assert.equal((await scaffold("assets,scripts")).code, 0);
+  const original = await readFile(target, "utf8");
+  assert.equal((await scaffold("scripts,references")).code, 2);
+  assert.deepEqual((await readdir(parent)).sort(), [
+    "SKILL.md",
+    "assets",
+    "scripts",
+  ]);
+  assert.equal(await readFile(target, "utf8"), original);
+  assert.equal(await readFile(asset, "utf8"), "keep");
 });
 
 test("strict High scan fails in JSON and text for an untouched scaffold", async (t) => {
