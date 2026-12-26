@@ -1381,6 +1381,29 @@ test("CLI inspect command prints compact outlines and exact slices", async () =>
   );
 });
 
+test("inspect slices use the same line boundaries as outlines", async () => {
+  const source = path.join(await fixture(), "runbook.md");
+  for (const newline of ["\r", "\r\n", "\n"]) {
+    await writeFile(
+      source,
+      ["# One", "Text", "## Two", "Two body", ""].join(newline),
+    );
+    const outline = await withCapturedConsole(() =>
+      main(["inspect", source, "--format", "json"]),
+    );
+    const line = JSON.parse(outline.stdout).headings[1].line;
+    assert.equal(line, 3);
+    const slice = await withCapturedConsole(() =>
+      main(["inspect", source, "--lines", "L3-L4", "--format", "json"]),
+    );
+    assert.equal(slice.code, 0);
+    assert.equal(
+      JSON.parse(slice.stdout).text,
+      "L0003: ## Two\nL0004: Two body",
+    );
+  }
+});
+
 test("inspect does not report whitespace thematic breaks as frontmatter", async () => {
   const root = await fixture();
   const directory = path.join(root, "contexts", "release");

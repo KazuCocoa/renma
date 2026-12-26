@@ -1,4 +1,4 @@
-import { compareUtf16CodeUnits } from "./canonical-json.js";
+import { stronglyConnectedComponents } from "./graph-components.js";
 import type { AssetStatus, CatalogEntry } from "./model.js";
 import {
   isDeclaredActiveLifecycleStatus,
@@ -64,61 +64,45 @@ export function lifecycleDiagnostics(entries: CatalogEntry[]): Diagnostic[] {
     }
   }
 
-  diagnostics.push(...supersessionCycleDiagnostics(entries, entriesById));
+  diagnostics.push(...supersessionCycleDiagnostics(entriesById));
   return diagnostics;
 }
 
 function supersessionCycleDiagnostics(
-  entries: CatalogEntry[],
   entriesById: Map<string, CatalogEntry>,
 ): Diagnostic[] {
+  const edges: { from: string; to: string }[] = [];
+  for (const entry of entriesById.values()) {
+    if (
+      !isGovernedContext(entry) ||
+      isDeclaredActiveLifecycleStatus(entry.metadata.status)
+    )
+      continue;
+    for (const to of entry.metadata.supersededBy) {
+      const target = entriesById.get(to);
+      if (!target || !isGovernedContext(target)) continue;
+      if (isDeclaredActiveLifecycleStatus(target.metadata.status)) continue;
+      edges.push({ from: entry.id, to });
+    }
+  }
+
   const diagnostics: Diagnostic[] = [];
-  const reported = new Set<string>();
-
-  for (const entry of entries) {
-    if (!isGovernedContext(entry)) continue;
-    if (entry.metadata.supersededBy.length === 0) continue;
-
-    const path: string[] = [];
-    const cycleEntry = firstCycleEntry(entry, entriesById, path);
-    if (!cycleEntry) continue;
-
-    const cycleKey = [...new Set(path.slice(path.indexOf(cycleEntry.id)))]
-      .sort(compareUtf16CodeUnits)
-      .join(" -> ");
-    if (reported.has(cycleKey)) continue;
-    reported.add(cycleKey);
-
+  for (const component of stronglyConnectedComponents(edges)) {
+    // Report one actual cycle edge per component, never a path leading into it.
+    const entry = entriesById.get(component[0]!)!;
+    const members = new Set(component);
+    const index = entry.metadata.supersededBy.findIndex(
+      (id) => members.has(id) && (members.size === 1 || id !== entry.id),
+    );
+    if (index < 0) continue;
     diagnostics.push({
       severity: "warning",
       path: entry.sourcePath,
-      message: cycleMessage(cycleEntry.id),
-      evidence: metadataListEvidence(entry, "superseded_by", 0),
+      message: cycleMessage(entry.id),
+      evidence: metadataListEvidence(entry, "superseded_by", index),
     });
   }
-
   return diagnostics;
-}
-
-function firstCycleEntry(
-  entry: CatalogEntry,
-  entriesById: Map<string, CatalogEntry>,
-  path: string[],
-): CatalogEntry | undefined {
-  if (path.includes(entry.id)) return entry;
-  path.push(entry.id);
-
-  for (const targetId of entry.metadata.supersededBy) {
-    const target = entriesById.get(targetId);
-    if (!target || !isGovernedContext(target)) continue;
-    if (isDeclaredActiveLifecycleStatus(target.metadata.status)) continue;
-
-    const cycleEntry = firstCycleEntry(target, entriesById, path);
-    if (cycleEntry) return cycleEntry;
-  }
-
-  path.pop();
-  return undefined;
 }
 
 function isGovernedContext(entry: CatalogEntry): boolean {
