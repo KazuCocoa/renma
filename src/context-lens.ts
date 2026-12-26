@@ -1,3 +1,7 @@
+import {
+  createCatalogReferenceResolver,
+  normalizeDependencyReference as normalizeReference,
+} from "./dependency-resolution.js";
 import { compareUtf16CodeUnits } from "./canonical-json.js";
 import path from "node:path";
 import type { Catalog, CatalogEntry } from "./model.js";
@@ -120,7 +124,7 @@ export function summarizeContextLensGovernance(
         NON_SKILL_CATALOG_METADATA_KEYS.applies_to,
       );
       const targetPaths = targets
-        .map((target) => resolver.resolve(target)?.sourcePath)
+        .map((target) => resolver(target)?.sourcePath)
         .filter((targetPath): targetPath is string => targetPath !== undefined)
         .sort((a, b) => compareUtf16CodeUnits(a, b));
 
@@ -424,7 +428,7 @@ function unsupportedLegacyFieldDiagnostics(
 
 function targetDiagnostics(
   document: ParsedDocument,
-  resolver: CatalogReferenceResolver,
+  resolver: ReturnType<typeof createCatalogReferenceResolver>,
 ): Diagnostic[] {
   return listMetadata(document, "applies_to").flatMap((target, index) => {
     const diagnostics: Diagnostic[] = [];
@@ -445,7 +449,7 @@ function targetDiagnostics(
       });
     }
 
-    const resolvedTarget = resolver.resolve(target);
+    const resolvedTarget = resolver(target);
     if (!resolvedTarget) {
       diagnostics.push({
         code: CONTEXT_LENS_DIAGNOSTIC_CODES.TARGET_NOT_FOUND,
@@ -550,35 +554,6 @@ function duplicateIdDiagnostics(lenses: LensDocument[]): Diagnostic[] {
       },
     }));
   });
-}
-
-interface CatalogReferenceResolver {
-  resolve(reference: string): CatalogEntry | undefined;
-}
-
-function createCatalogReferenceResolver(
-  entries: CatalogEntry[],
-): CatalogReferenceResolver {
-  const byId = new Map<string, CatalogEntry>();
-  const byPath = new Map<string, CatalogEntry>();
-
-  for (const entry of entries) {
-    if (!byId.has(entry.id)) byId.set(entry.id, entry);
-    for (const reference of [
-      entry.sourcePath,
-      normalizeReference(entry.sourcePath),
-      `./${entry.sourcePath}`,
-    ]) {
-      const normalized = normalizeReference(reference);
-      if (!byPath.has(normalized)) byPath.set(normalized, entry);
-    }
-  }
-
-  return {
-    resolve(reference: string): CatalogEntry | undefined {
-      return byId.get(reference) ?? byPath.get(normalizeReference(reference));
-    },
-  };
 }
 
 function diagnosticsByLensPath(
@@ -760,11 +735,4 @@ function isPathReference(reference: string): boolean {
     reference.endsWith(".md") ||
     path.isAbsolute(reference)
   );
-}
-
-function normalizeReference(reference: string): string {
-  return reference
-    .replace(/\\/g, "/")
-    .replace(/\/+/g, "/")
-    .replace(/^\.\//, "");
 }

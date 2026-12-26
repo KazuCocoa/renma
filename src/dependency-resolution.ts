@@ -1,8 +1,26 @@
-import type { Asset, Dependency } from "./model.js";
+import type { Asset, CatalogEntry, Dependency } from "./model.js";
 
 /** Normalize the supported repository-relative form used by dependency targets. */
 export function normalizeDependencyReference(reference: string): string {
-  return reference.replace(/\\/g, "/").replace(/^\.\//, "");
+  return reference
+    .replace(/\\/g, "/")
+    .replace(/\/+/g, "/")
+    .replace(/^\.\//, "");
+}
+
+/** Catalog declarations prefer exact IDs and accept repository-relative paths. */
+export function createCatalogReferenceResolver(
+  entries: readonly CatalogEntry[],
+) {
+  const byId = new Map<string, CatalogEntry>();
+  const byPath = new Map<string, CatalogEntry>();
+  for (const entry of entries) {
+    if (!byId.has(entry.id)) byId.set(entry.id, entry);
+    const path = normalizeDependencyReference(entry.sourcePath);
+    if (!byPath.has(path)) byPath.set(path, entry);
+  }
+  return (reference: string) =>
+    byId.get(reference) ?? byPath.get(normalizeDependencyReference(reference));
 }
 
 /** Resolve a declared dependency by asset ID or normalized repository-relative path. */

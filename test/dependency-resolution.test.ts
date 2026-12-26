@@ -126,3 +126,13 @@ function asset(id: string, sourcePath: string): Asset {
     metadataListItems: {},
   };
 }
+
+test("direct and prepared lookups normalize repeated separators in Lens targets", () => {
+  const target = asset("context.a", "contexts/a.md");
+  const edge = {
+    ...dependency("./contexts//a.md"),
+    declaration: "applies_to" as const,
+  };
+  assert.equal(resolveDependencyTarget(edge, [target]), target);
+  assert.equal(prepareDependencyTargetResolver([target])(edge), target);
+});
