@@ -2084,6 +2084,23 @@ function finding(
   };
 }
 
+test("diff accepts an in-repository directory with a double-dot prefix", async () => {
+  const repo = await createGitRepo();
+  try {
+    const target = join(repo, "..examples");
+    await writeSkill(target, "inside", "stable");
+    await git(repo, ["add", "."]);
+    await git(repo, ["commit", "-m", "add examples"]);
+    const report = await diff(target, { fromRef: "HEAD~1", toRef: "HEAD" });
+    assert.deepEqual(
+      report.catalog.addedAssets.map((asset) => asset.path),
+      ["skills/inside/SKILL.md"],
+    );
+  } finally {
+    await rm(repo, { recursive: true, force: true });
+  }
+});
+
 async function createGitRepo(): Promise<string> {
   const repo = await mkdtemp(join(tmpdir(), "renma-diff-repo-"));
   await git(repo, ["init", "-b", "main"]);

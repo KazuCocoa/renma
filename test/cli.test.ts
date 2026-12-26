@@ -1235,6 +1235,7 @@ test("CLI prints a platform-neutral semantic split prompt", async () => {
       "---\n",
       "# Setup\n",
       "Reference environment setup guidance for relevant requests.\n",
+      "```js\nconsole.log(1);\n```\n",
     ].join(""),
   );
   await writeFile(
@@ -1269,6 +1270,10 @@ test("CLI prints a platform-neutral semantic split prompt", async () => {
   assert.match(prompt.stdout, /Name files by meaning, not by part number/);
   assert.match(prompt.stdout, /L0003: macOS\/Linux users/);
   assert.match(prompt.stdout, /Reference environment setup/);
+  assert.match(
+    prompt.stdout,
+    /\n````text\n[^]*```js\nconsole\.log\(1\);\n```\n+````\n/,
+  );
   assert.match(
     prompt.stdout,
     /"usageHint": "when SKILL\.md should reference this file"/,

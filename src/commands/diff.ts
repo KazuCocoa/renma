@@ -17,7 +17,7 @@ import { formatWritableByEvidence } from "../renderers/writable-by.js";
 import { compareUtf16CodeUnits } from "../canonical-json.js";
 import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { isAbsolute, join, relative, resolve } from "node:path";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { promisify } from "node:util";
 import { execFile as execFileCallback } from "node:child_process";
 import { CLI_EXIT, CliUserError } from "../cli-errors.js";
@@ -1691,7 +1691,9 @@ function pathWithinRepo(repoRoot: string, absoluteTarget: string): string {
   if (
     relativeTarget === "" ||
     relativeTarget === "." ||
-    (!relativeTarget.startsWith("..") && !isAbsolute(relativeTarget))
+    (relativeTarget !== ".." &&
+      !relativeTarget.startsWith(".." + sep) &&
+      !isAbsolute(relativeTarget))
   ) {
     return relativeTarget === "" ? "." : relativeTarget;
   }

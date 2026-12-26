@@ -353,7 +353,11 @@ function previewMarkdown(text: string): string {
 }
 
 function fence(text: string): string {
-  return `\`\`\`text\n${text}\n\`\`\``;
+  let length = 3;
+  for (const match of text.matchAll(/`+/g))
+    length = Math.max(length, match[0].length + 1);
+  const delimiter = "`".repeat(length);
+  return `${delimiter}text\n${text}\n${delimiter}`;
 }
 
 function shellQuote(value: string): string {

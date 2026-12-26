@@ -1028,6 +1028,17 @@ test("graph mermaid default view remains unlayered", async () => {
   assert.doesNotMatch(mermaid, /subgraph/);
 });
 
+test("summary and workflow Mermaid emit one connected node for each missing target", async () => {
+  const root = await fixture();
+  await writeSkill(root, "demo", { requiresContext: ["missing.asset"] });
+  const report = await graph(root);
+  for (const view of ["summary", "workflow"] as const) {
+    const mermaid = formatGraphMermaid(report, view);
+    assert.equal(mermaid.match(/\["[^"]*missing\.asset/g)?.length, 1);
+    assert.match(mermaid, /unresolved\| missing_0/);
+  }
+});
+
 test("graph mermaid output creates synthetic missing nodes for unresolved edges", async () => {
   const root = await fixture();
   await writeSkill(root, "demo", {
