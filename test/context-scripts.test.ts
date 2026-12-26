@@ -662,3 +662,46 @@ test("strict coverage distinguishes absent asset paths from existing exclusions"
     ],
   );
 });
+
+for (const [file, content] of [
+  ["data.json", '{"assets/key.png"\n: "assets/logo.png"}'],
+  ["data.jsonc", '{"assets/key.png" /* key */\n: "logo.png"}'],
+  ["data.jsonl", '{"assets/key.png":""}\n{"icon":"assets/logo.png"}'],
+  ["data.csv", '1,"ignored,assets/key.png",\n2,assets/logo.png'],
+  ["quoted.csv", '1,"more,\nassets/key.png","logo.png"'],
+] as const) {
+  test(`Skill-local ${file} uses field boundaries for graph and strict inspection`, async (t) => {
+    const fixture = await RepositoryFixture.create({ testContext: t });
+    const source = `skills/demo/assets/${file}`;
+    const logo = "skills/demo/assets/logo.png";
+    const key = "skills/demo/assets/key.png";
+    await fixture.write(
+      "skills/demo/SKILL.md",
+      `---\nname: demo\ndescription: Read data.\n---\nRead assets/${file}.`,
+    );
+    await fixture.write(source, content);
+    await fixture.write(logo, "logo");
+    await fixture.write(key, "key");
+    const graph = graphFromRepositorySnapshot(
+      await collectRepositorySnapshot(fixture.root),
+    );
+    assert.deepEqual(
+      graph.edges
+        .filter(
+          (edge) =>
+            edge.sourcePath === source && edge.kind === "statically_references",
+        )
+        .map((edge) => [edge.targetPath, edge.evidence?.startLine]),
+      [[logo, 2]],
+    );
+    await fixture.writeConfig({ exclude: [key, logo] });
+    const scan = scanFromRepositorySnapshot(
+      await collectRepositorySnapshot(fixture.root),
+    );
+    assert.deepEqual(
+      scan.inspectionCoverage.blockingIssues.map((issue) => issue.path),
+      [logo],
+    );
+    assert.equal(evaluateStrictScan(scan).outcome, "fail");
+  });
+}
