@@ -471,7 +471,8 @@ export function formatGraphMermaid(
   if (view === "discovery") return formatDiscoveryMermaid(report);
   if (view === "composition") return formatCompositionMermaid(report);
   if (view === "impact") return formatImpactMermaid(report);
-  report = graphViewReport(report, view);
+  // Mermaid creates labeled missing nodes below. Keep them separate from real groups.
+  report = graphViewReport(report, view, { includeMissingNodes: false });
   if (view === "layered") return formatLayeredGraphMermaid(report);
 
   const nodeIds = new Map<string, string>();
@@ -491,7 +492,11 @@ export function formatGraphMermaid(
     if (!missingIds.has(edge.to)) {
       const id = `missing_${missingIds.size}`;
       missingIds.set(edge.to, id);
-      lines.push(`  ${id}["${escapeMermaidLabel(`missing: ${edge.to}`)}"]`);
+      const grouped =
+        (view === "summary" || view === "workflow") &&
+        !nodeIdsByPath.has(edge.to);
+      const label = grouped ? `${edge.to} (1)` : edge.to;
+      lines.push(`  ${id}["${escapeMermaidLabel(`missing: ${label}`)}"]`);
     }
   }
 
@@ -693,7 +698,11 @@ function defaultGraphView(format: GraphFormat): GraphView {
   return format === "json" ? "full" : "summary";
 }
 
-function graphViewReport(report: GraphReport, view: GraphView): GraphReport {
+function graphViewReport(
+  report: GraphReport,
+  view: GraphView,
+  { includeMissingNodes = true } = {},
+): GraphReport {
   if (report.view === view) return report;
   if (
     view === "composition" ||
@@ -733,7 +742,7 @@ function graphViewReport(report: GraphReport, view: GraphView): GraphReport {
       ? (targetId ?? edge.to)
       : unresolvedGroupId(edge.to, view);
 
-    if (!edge.resolved && !nodeMap.has(to)) {
+    if (includeMissingNodes && !edge.resolved && !nodeMap.has(to)) {
       nodeMap.set(to, {
         id: to,
         kind: "context",
