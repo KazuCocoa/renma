@@ -1,3 +1,4 @@
+import { stringify } from "yaml";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { compareUtf16CodeUnits } from "../canonical-json.js";
@@ -246,7 +247,7 @@ function renderSkillScaffold(metadata: {
 }): string {
   const relationships = metadata.relationships;
   return `---
-name: ${metadata.name}
+name: ${yamlScalar(metadata.name)}
 description: ${RENMA_SCAFFOLD_PLACEHOLDERS.skill.description}
 metadata:
   renma.id: ${yamlString(metadata.id)}
@@ -309,10 +310,10 @@ function renderContextScaffold(metadata: {
   tags: string[];
 }): string {
   return `---
-id: ${metadata.id}
-title: ${metadata.title}
+id: ${yamlScalar(metadata.id)}
+title: ${yamlScalar(metadata.title)}
 version: 0.1.0
-owner: ${metadata.owner}
+owner: ${yamlScalar(metadata.owner)}
 status: experimental
 ${renderTagBlock(metadata.tags)}
 ---
@@ -358,10 +359,10 @@ function renderContextLensScaffold(metadata: {
   tags: string[];
 }): string {
   return `---
-id: ${metadata.id}
+id: ${yamlScalar(metadata.id)}
 type: context_lens
-title: ${metadata.title}
-owner: ${metadata.owner}
+title: ${yamlScalar(metadata.title)}
+owner: ${yamlScalar(metadata.owner)}
 status: experimental
 ${renderTagBlock(metadata.tags)}
 # PLACEHOLDER: replace with this Lens's repository-grounded purpose.
@@ -566,7 +567,7 @@ function renderSkillNextSteps(fromHandoff = false): string {
 
 function renderTagBlock(tags: string[]): string {
   return `tags:
-${tags.map((tag) => `  - ${tag}`).join("\n")}`;
+${tags.map((tag) => `  - ${yamlScalar(tag)}`).join("\n")}`;
 }
 
 function canonicalSkillName(targetPath: string): string {
@@ -597,16 +598,29 @@ function canonicalSkillName(targetPath: string): string {
   return validation.normalized;
 }
 
+function yamlScalar(value: string): string {
+  return stringify(value, { blockQuote: false, lineWidth: 0 }).trimEnd();
+}
+
 function yamlString(value: string): string {
+  if (/[\x00-\x1f]/u.test(value)) return JSON.stringify(value);
   return `'${value.replaceAll("'", "''")}'`;
 }
 
 function inferId(kind: ScaffoldKind, targetPath: string): string {
   const withoutExtension = targetPath.replace(/\.[^/.]+$/, "");
+  if (
+    kind !== "skill" &&
+    !slugify(path.posix.basename(withoutExtension.replaceAll("\\", "/")))
+  ) {
+    throw new CliUserError(
+      "Cannot infer an ID from this filename. Supply --id.",
+    );
+  }
   const normalized = withoutExtension
     .split(/[\\/]+/)
     .filter(Boolean)
-    .filter((part) => part !== "SKILL")
+    .filter((part) => kind !== "skill" || part !== "SKILL")
     .map(slugify)
     .filter(Boolean);
 
@@ -641,7 +655,8 @@ function titleFromId(id: string): string {
 function slugify(value: string): string {
   return value
     .trim()
+    .normalize("NFC")
     .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/[^\p{L}\p{N}\p{M}]+/gu, "-")
     .replace(/^-+|-+$/g, "");
 }
