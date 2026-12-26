@@ -13,7 +13,9 @@ const MISSING_SUPERSEDED_BY_MESSAGE =
 export function lifecycleDiagnostics(entries: CatalogEntry[]): Diagnostic[] {
   const diagnostics: Diagnostic[] = [];
   const resolve = createCatalogReferenceResolver(entries);
-  const entriesById = new Map(entries.map((entry) => [entry.id, entry]));
+  const entriesByPath = new Map(
+    entries.map((entry) => [entry.sourcePath, entry]),
+  );
 
   for (const entry of entries) {
     if (!isGovernedContext(entry)) continue;
@@ -35,7 +37,7 @@ export function lifecycleDiagnostics(entries: CatalogEntry[]): Diagnostic[] {
 
     for (const [index, targetId] of entry.metadata.supersededBy.entries()) {
       const target = resolve(targetId);
-      if (target?.id === entry.id) {
+      if (target?.sourcePath === entry.sourcePath) {
         diagnostics.push({
           severity: "warning",
           path: entry.sourcePath,
@@ -66,16 +68,16 @@ export function lifecycleDiagnostics(entries: CatalogEntry[]): Diagnostic[] {
     }
   }
 
-  diagnostics.push(...supersessionCycleDiagnostics(entriesById, resolve));
+  diagnostics.push(...supersessionCycleDiagnostics(entriesByPath, resolve));
   return diagnostics;
 }
 
 function supersessionCycleDiagnostics(
-  entriesById: Map<string, CatalogEntry>,
+  entriesByPath: Map<string, CatalogEntry>,
   resolve: ReturnType<typeof createCatalogReferenceResolver>,
 ): Diagnostic[] {
   const edges: { from: string; to: string }[] = [];
-  for (const entry of entriesById.values()) {
+  for (const entry of entriesByPath.values()) {
     if (
       !isGovernedContext(entry) ||
       isDeclaredActiveLifecycleStatus(entry.metadata.status)
@@ -85,21 +87,21 @@ function supersessionCycleDiagnostics(
       const target = resolve(to);
       if (!target || !isGovernedContext(target)) continue;
       if (isDeclaredActiveLifecycleStatus(target.metadata.status)) continue;
-      edges.push({ from: entry.id, to: target.id });
+      edges.push({ from: entry.sourcePath, to: target.sourcePath });
     }
   }
 
   const diagnostics: Diagnostic[] = [];
   for (const component of stronglyConnectedComponents(edges)) {
     // Report one actual cycle edge per component, never a path leading into it.
-    const entry = entriesById.get(component[0]!)!;
+    const entry = entriesByPath.get(component[0]!)!;
     const members = new Set(component);
     const index = entry.metadata.supersededBy.findIndex((ref) => {
-      const id = resolve(ref)?.id;
+      const path = resolve(ref)?.sourcePath;
       return (
-        id !== undefined &&
-        members.has(id) &&
-        (members.size === 1 || id !== entry.id)
+        path !== undefined &&
+        members.has(path) &&
+        (members.size === 1 || path !== entry.sourcePath)
       );
     });
     if (index < 0) continue;

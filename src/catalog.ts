@@ -36,7 +36,10 @@ import type { Diagnostic, Evidence } from "./types/diagnostics.js";
 import type { ParsedDocument } from "./types/metadata.js";
 import { buildStaticSupportDependencies } from "./static-support.js";
 import { isLifecycleUsable, isRevokedLifecycleStatus } from "./lifecycle.js";
-import { resolveUniqueDependencyTarget } from "./dependency-resolution.js";
+import {
+  normalizeDependencyReference,
+  prepareDependencyTargetResolver,
+} from "./dependency-resolution.js";
 import { RENMA_METADATA_NAMESPACE_PREFIX } from "./metadata-definitions.js";
 import {
   requiredMetadataPolicyDiagnostics,
@@ -520,8 +523,10 @@ function dependencyDiagnostics(
   entries: CatalogEntry[],
   dependencies: Dependency[],
 ): Diagnostic[] {
-  const entriesById = new Map(entries.map((entry) => [entry.id, entry]));
   const diagnostics: Diagnostic[] = [];
+  const resolveTarget = prepareDependencyTargetResolver(entries, {
+    unique: true,
+  });
 
   for (const dependency of dependencies) {
     if (dependency.to.includes("*")) continue;
@@ -530,19 +535,19 @@ function dependencyDiagnostics(
       (entry) => entry.sourcePath === dependency.sourcePath,
     );
     const source = sourceMatches.length === 1 ? sourceMatches[0] : undefined;
-    const uniqueTarget = resolveUniqueDependencyTarget(dependency, entries);
+    const target = resolveTarget(dependency);
     const lifecycleReviewMembership =
       lifecycleDependencyReviewMembership(dependency);
     if (
       source &&
-      uniqueTarget?.metadata.status === "suspended" &&
+      target?.metadata.status === "suspended" &&
       lifecycleReviewMembership &&
       isLifecycleUsable(source.metadata.status)
     ) {
       diagnostics.push(
         suspendedDependencyDiagnostic(
           source,
-          uniqueTarget,
+          target,
           dependency,
           lifecycleReviewMembership,
         ),
@@ -550,14 +555,14 @@ function dependencyDiagnostics(
     }
     if (
       source &&
-      isRevokedLifecycleStatus(uniqueTarget?.metadata.status) &&
+      isRevokedLifecycleStatus(target?.metadata.status) &&
       lifecycleReviewMembership &&
       isLifecycleUsable(source.metadata.status)
     ) {
       diagnostics.push(
         revokedDependencyDiagnostic(
           source,
-          uniqueTarget,
+          target,
           dependency,
           lifecycleReviewMembership,
         ),
@@ -569,23 +574,18 @@ function dependencyDiagnostics(
     const skillDependency =
       dependency.declaration === "requires_skill" ||
       dependency.declaration === "optional_skill";
-    const target = skillDependency
-      ? uniqueTarget
-      : (uniqueTarget ?? entriesById.get(dependency.to));
     if (!target) {
       if (dependency.kind === "conflicts") continue;
 
-      const candidates = skillDependency
-        ? entries
-            .filter(
-              (entry) =>
-                entry.id === dependency.to ||
-                entry.sourcePath.replace(/\\/g, "/").replace(/^\.\//, "") ===
-                  dependency.to.replace(/\\/g, "/").replace(/^\.\//, ""),
-            )
-            .map((entry) => entry.sourcePath)
-            .sort(compareUtf16CodeUnits)
-        : [];
+      const candidates = entries
+        .filter(
+          (entry) =>
+            entry.id === dependency.to ||
+            normalizeDependencyReference(entry.sourcePath) ===
+              normalizeDependencyReference(dependency.to),
+        )
+        .map((entry) => entry.sourcePath)
+        .sort(compareUtf16CodeUnits);
       diagnostics.push(
         withDiagnosticId(DIAGNOSTIC_IDS.META_UNKNOWN_DEPENDENCY, {
           severity: "warning",
@@ -593,7 +593,7 @@ function dependencyDiagnostics(
           message: `Metadata dependency "${dependency.to}" from "${dependency.from}" ${candidates.length > 1 ? "does not resolve to a unique catalog entry" : "does not match a catalog entry"}.`,
           ...(dependency.evidence ? { evidence: dependency.evidence } : {}),
           details: {
-            ...(skillDependency
+            ...(skillDependency || candidates.length > 1
               ? {
                   relationship: dependency.declaration,
                   resolutionReason:

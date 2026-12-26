@@ -3,7 +3,8 @@ import type { AssetBindingDiagnostic } from "./types/asset-bindings.js";
 import { compareUtf16CodeUnits } from "./canonical-json.js";
 import {
   normalizeDependencyReference,
-  resolveUniqueDependencyTarget,
+  prepareDependencyTargetResolver,
+  resolveDependencyTarget,
 } from "./dependency-resolution.js";
 import { DIAGNOSTIC_IDS } from "./diagnostic-ids.js";
 import { evaluateAssetFreshness, todayIsoDate } from "./freshness.js";
@@ -166,6 +167,7 @@ export interface ResolvedCompositionDeclaration {
 
 /** Reusable repository-wide lookups for declared-composition analysis. */
 export interface DeclaredCompositionIndex {
+  resolveTarget?: (dependency: Dependency) => Asset | undefined;
   assetsById: ReadonlyMap<string, Asset>;
   assetsByPath: ReadonlyMap<string, Asset>;
   dependenciesBySource: ReadonlyMap<string, Dependency[]>;
@@ -254,6 +256,7 @@ export function prepareDeclaredCompositionIndex(
     }
   }
   return {
+    resolveTarget: prepareDependencyTargetResolver(catalog.assets),
     assetsById,
     assetsByPath,
     dependenciesBySource: dependenciesBySourceId(catalog.dependencies),
@@ -328,7 +331,8 @@ export function resolveDeclaredCompositionFromIndex(
         );
         if (
           relationship === "requires_skill" ||
-          relationship === "optional_skill"
+          relationship === "optional_skill" ||
+          index.assetsById.has(dependency.to)
         ) {
           const candidates = index.sortedAssets.filter(
             (asset) =>
@@ -1251,17 +1255,10 @@ function compositionKindMismatch(
 function resolveIndexedTarget(
   dependency: Dependency,
   index: DeclaredCompositionIndex,
-): Asset | undefined {
-  if (
-    dependency.declaration === "requires_skill" ||
-    dependency.declaration === "optional_skill"
-  ) {
-    return resolveUniqueDependencyTarget(dependency, index.sortedAssets);
-  }
-  return (
-    index.assetsById.get(dependency.to) ??
-    index.assetsByPath.get(normalizeDependencyReference(dependency.to))
-  );
+) {
+  return index.resolveTarget
+    ? index.resolveTarget(dependency)
+    : resolveDependencyTarget(dependency, index.sortedAssets);
 }
 
 function resolutionIssue(

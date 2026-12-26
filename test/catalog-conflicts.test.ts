@@ -132,3 +132,20 @@ test("conflicting Context paths match required paths and IDs", () => {
   assert.equal(diagnostics.length, 1);
   assert.match(diagnostics[0]!.message, /requires conflicting context assets/);
 });
+
+test("conflicts follow the resolved paths of duplicate IDs", () => {
+  const a = {
+    ...contextEntry({ id: "same", conflicts: ["contexts/b.md", "other"] }),
+    sourcePath: "contexts/a.md",
+  };
+  const b = { ...contextEntry({ id: "same" }), sourcePath: "contexts/b.md" };
+  const c = contextEntry({ id: "other" });
+  assert.deepEqual(
+    conflictDiagnostics([a, b, c, skillEntry([b.sourcePath, c.id])]),
+    [],
+  );
+  assert.equal(
+    conflictDiagnostics([a, b, c, skillEntry([a.sourcePath, c.id])]).length,
+    1,
+  );
+});
