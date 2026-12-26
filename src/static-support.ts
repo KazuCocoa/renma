@@ -120,7 +120,23 @@ function analyzeStaticSupportReferences(
   ];
   const bodyStartIndex =
     markdownBodyStartLineForArtifact(document.artifact, document.lines) - 1;
-  for (const { raw: line, line: lineNumber } of localSupportLines(document)) {
+  const csv = /\.csv$/iu.test(document.artifact.path);
+  for (const field of localSupportLines(document)) {
+    const { raw: line, line: lineNumber } = field;
+    if (csv && "value" in field && line.startsWith('"')) {
+      // A quoted CSV cell is one literal. Never scan its prose or doubled quotes.
+      const value = field.value;
+      if (!isStaticSupportBasename(value)) {
+        if (isLocalCsvPath(value)) {
+          const normalized = normalizeStaticSupportReference(
+            value,
+            skillDirectory,
+          );
+          if (normalized) addReference(normalized, line, lineNumber);
+        }
+        continue;
+      }
+    }
     const index = lineNumber - 1;
     const explicitValues: Array<{
       raw: string;
@@ -872,6 +888,13 @@ function structuredSupportFields(artifact: ParsedDocument["artifact"]) {
   if (/\.json[cl]?$/iu.test(artifact.path))
     return jsonSupportTokens(artifact.content);
   if (/\.csv$/iu.test(artifact.path)) return csvSupportTokens(artifact);
+}
+
+function isLocalCsvPath(value: string): boolean {
+  return (
+    /^[\p{L}\p{N}\p{M}_.-]+(?:\/[\p{L}\p{N}\p{M}_. ,-]+)+$/u.test(value) &&
+    hasExplicitProsePathSignal(value)
+  );
 }
 
 function* localSupportLines(document: ParsedDocument) {

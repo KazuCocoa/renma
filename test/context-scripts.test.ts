@@ -668,6 +668,9 @@ for (const [file, content] of [
   ["data.jsonc", '{"assets/key.png" /* key */\n: "logo.png"}'],
   ["data.jsonl", '{"assets/key.png":""}\n{"icon":"assets/logo.png"}'],
   ["data.csv", '1,"ignored,assets/key.png",\n2,assets/logo.png'],
+  ["prose.csv", '1,"note, assets/key.png"\n2,"assets/logo.png"'],
+  ["escaped.csv", '1,"use ""assets/key.png"" here"\n2,"logo.png"'],
+  ["basename.csv", '1,"use ""key.png"" here"\n2,"./assets/logo.png"'],
   ["quoted.csv", '1,"more,\nassets/key.png","logo.png"'],
 ] as const) {
   test(`Skill-local ${file} uses field boundaries for graph and strict inspection`, async (t) => {
