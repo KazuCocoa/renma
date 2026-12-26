@@ -590,13 +590,7 @@ function relationshipKindFindings(index: DeclaredCompositionIndex): Finding[] {
     let expectedSourceKind: AssetKind | undefined;
     let unsupportedConflictTarget = false;
     if (relationship) {
-      expectedTargetKind =
-        relationship === "requires_lens" || relationship === "optional_lens"
-          ? "context_lens"
-          : relationship === "requires_skill" ||
-              relationship === "optional_skill"
-            ? "skill"
-            : "context";
+      expectedTargetKind = compositionTargetKind(relationship);
       if (
         relationship === "requires_skill" ||
         relationship === "optional_skill"
@@ -1161,7 +1155,7 @@ function compositionRelationship(
   return lens ? "optional_lens" : "optional_context";
 }
 
-function isCompositionRelationship(
+export function isCompositionRelationship(
   value: string | undefined,
 ): value is CompositionRelationship {
   return (
@@ -1209,6 +1203,16 @@ function declarationTransitionKey(
   ]);
 }
 
+export function compositionTargetKind(
+  relationship: CompositionRelationship,
+): AssetKind {
+  if (relationship === "requires_lens" || relationship === "optional_lens")
+    return "context_lens";
+  if (relationship === "requires_skill" || relationship === "optional_skill")
+    return "skill";
+  return "context";
+}
+
 function compositionKindMismatch(
   source: Asset,
   target: Asset | undefined,
@@ -1216,12 +1220,7 @@ function compositionKindMismatch(
   relationship: CompositionRelationship,
   membership: CompositionMembership,
 ): CompositionKindMismatch | undefined {
-  const expectedTargetKind =
-    relationship === "requires_lens" || relationship === "optional_lens"
-      ? "context_lens"
-      : relationship === "requires_skill" || relationship === "optional_skill"
-        ? "skill"
-        : "context";
+  const expectedTargetKind = compositionTargetKind(relationship);
   const expectedSourceKind =
     relationship === "applies_to"
       ? "context_lens"
