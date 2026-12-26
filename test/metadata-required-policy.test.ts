@@ -508,3 +508,36 @@ async function temporaryDirectory(context: {
   context.after(() => rm(root, { recursive: true, force: true }));
   return root;
 }
+
+test("required review cycles must fit the supported review date range", () => {
+  for (const last of ["9999-12-30", "9999-12-31"]) {
+    const result = buildCatalogWithPolicy(
+      [
+        document(
+          "contexts/demo.md",
+          "context",
+          "---\nid: context.demo\nlast_reviewed_at: " +
+            last +
+            "\nreview_cycle: P1D\n---\n# Demo",
+        ),
+        document(
+          "skills/demo/SKILL.md",
+          "skill",
+          canonicalSkill(
+            "  renma.last-reviewed-at: '" +
+              last +
+              "'\n  renma.review-cycle: P1D\n",
+            "# Demo",
+          ),
+        ),
+      ],
+      ["review_cycle"],
+    );
+    assert.deepEqual(
+      policyDiagnostics(result.diagnostics).map(
+        (d) => d.details?.presenceState,
+      ),
+      last.endsWith("31") ? ["invalid", "invalid"] : [],
+    );
+  }
+});

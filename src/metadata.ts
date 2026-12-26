@@ -11,11 +11,7 @@ import type {
   MetadataValue,
   ParsedDocument,
 } from "./types/metadata.js";
-import {
-  evaluateAssetFreshness,
-  isIsoDate,
-  parseDayDuration,
-} from "./freshness.js";
+import { isValidReviewCycle, isIsoDate } from "./freshness.js";
 import { isRevokedLifecycleStatus } from "./lifecycle.js";
 import {
   DEFAULT_QUALITY_PROFILE,
@@ -597,11 +593,7 @@ export function parseAssetMetadata(document: ParsedDocument): {
 
   if (
     reviewCycle !== undefined &&
-    (parseDayDuration(reviewCycle) === undefined ||
-      (lastReviewedAt !== undefined &&
-        isIsoDate(lastReviewedAt) &&
-        evaluateAssetFreshness({ lastReviewedAt, reviewCycle }, lastReviewedAt)
-          .reviewDueAt === undefined))
+    !isValidReviewCycle(reviewCycle, lastReviewedAt)
   ) {
     diagnostics.push(
       invalidMetadataDiagnostic(

@@ -51,6 +51,20 @@ function addDaysIsoDate(value: string, days: number): string | undefined {
   return isIsoDate(result) ? result : undefined;
 }
 
+/** A declared duration must also produce a representable date when the anchor is valid. */
+export function isValidReviewCycle(
+  value: string,
+  lastReviewedAt?: string,
+): boolean {
+  const days = parseDayDuration(value);
+  return (
+    days !== undefined &&
+    (lastReviewedAt === undefined ||
+      !isIsoDate(lastReviewedAt) ||
+      addDaysIsoDate(lastReviewedAt, days) !== undefined)
+  );
+}
+
 /** Evaluate supported explicit freshness metadata against one ISO date. */
 export function evaluateAssetFreshness(
   metadata: FreshnessMetadata,
