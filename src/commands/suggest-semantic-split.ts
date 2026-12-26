@@ -2,6 +2,7 @@ import { createReadStream } from "node:fs";
 import { readdir, stat } from "node:fs/promises";
 import path from "node:path";
 import { compareUtf16CodeUnits } from "../canonical-json.js";
+import { classifyContent } from "../discovery.js";
 import type { InspectOutline } from "../evidence/inspect.js";
 import { formatVersionedJsonDocument } from "../report.js";
 import { buildInspectOutline } from "./inspect.js";
@@ -84,7 +85,7 @@ async function buildSemanticSplitReviewBundle(
   const source =
     options.maxSourceBytes === undefined
       ? undefined
-      : await readLimitedText(sourcePath, options.maxSourceBytes);
+      : await readLimitedBytes(sourcePath, options.maxSourceBytes);
   const sourceOutline = await buildInspectOutline(
     sourcePath,
     source ? { source } : {},
@@ -282,6 +283,7 @@ async function collectSiblingContext(
 
     if (await isSource(filePath)) continue;
     const text = await readLimitedText(filePath, Math.min(maxBytes, 4 * 1024));
+    if (!text) continue;
     contextFiles.push({
       bytesRead: text.bytesRead,
       path: filePath,
@@ -332,7 +334,13 @@ async function walk(dir: string, isRoot = false): Promise<string[]> {
 async function readLimitedText(
   filePath: string,
   maxBytes: number,
-): Promise<LimitedText> {
+): Promise<LimitedText | null> {
+  const { bytes, truncated } = await readLimitedBytes(filePath, maxBytes);
+  if (classifyContent(bytes, filePath) === "binary") return null;
+  return { bytesRead: bytes.length, text: bytes.toString("utf8"), truncated };
+}
+
+async function readLimitedBytes(filePath: string, maxBytes: number) {
   // The inclusive end reads one extra byte to distinguish an exact fit.
   const chunks: Buffer[] = [];
   for await (const chunk of createReadStream(filePath, {
@@ -343,12 +351,19 @@ async function readLimitedText(
   }
   const buffer = Buffer.concat(chunks);
   const truncated = buffer.length > maxBytes;
-  // Streaming mode holds back any incomplete UTF-8 sequence at the boundary.
-  const text = new TextDecoder("utf-8", { ignoreBOM: true }).decode(
-    buffer.subarray(0, maxBytes),
-    { stream: truncated },
-  );
-  return { bytesRead: Buffer.byteLength(text), text, truncated };
+  const bytes = buffer.subarray(0, maxBytes);
+  if (!truncated) return { bytes, truncated };
+  // Only trim an incomplete final code point. Preserve malformed input for
+  // the same byte-based classification used by an uncapped inspect outline.
+  try {
+    const text = new TextDecoder("utf-8", {
+      ignoreBOM: true,
+      fatal: true,
+    }).decode(bytes, { stream: true });
+    return { bytes: bytes.subarray(0, Buffer.byteLength(text)), truncated };
+  } catch {
+    return { bytes, truncated };
+  }
 }
 
 function previewMarkdown(text: string): string {

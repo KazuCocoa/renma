@@ -78,12 +78,12 @@ export async function buildInspectOutline(
   target: string,
   options: {
     repositoryMarkerSearchBoundary?: string;
-    source?: { text: string; truncated: boolean };
+    source?: { bytes: Buffer; truncated: boolean };
   } = {},
 ): Promise<InspectOutline> {
   const targetEvidence = await collectTargetDocumentEvidence(target, {
     unresolvedArtifactPath: "absolute",
-    ...(options.source && { content: options.source.text }),
+    ...(options.source && { bytes: options.source.bytes }),
     ...(options.repositoryMarkerSearchBoundary === undefined
       ? {}
       : {
