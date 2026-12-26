@@ -1452,3 +1452,58 @@ function readinessFinding(
     remediation: "Review the fixture finding.",
   };
 }
+
+test("workflow checks reject resolved targets of the wrong declared kind", async () => {
+  const root = await fixture();
+  await writeSkill(root, "demo", {
+    owner: "qa",
+    status: "stable",
+    requiresContext: ["skills/other/SKILL.md"],
+    optionalContext: ["skills/other/SKILL.md"],
+  });
+  await writeSkill(root, "other", { owner: "qa", status: "stable" });
+  const report = await readiness(root);
+  assertCheckStatuses(report, {
+    "workflow.context_closure": "fail",
+    "workflow.optional_context": "warn",
+  });
+  assert.equal(report.level, "not_ready");
+  assert.match(
+    report.checks.find((c) => c.id === "workflow.context_closure")!
+      .evidence![0]!.message ?? "",
+    /expects context but resolves to skill/,
+  );
+});
+
+test("workflow checks distinguish required Lens and Skill declarations from Context", () => {
+  const graph = securityGraphReport();
+  graph.nodes.push({
+    ...graph.nodes[0]!,
+    id: "ctx",
+    kind: "context",
+    sourcePath: "contexts/a.md",
+  });
+  for (const [declaration, status] of [
+    ["requires_lens", "fail"],
+    ["requires_skill", "fail"],
+    ["requires_context", "pass"],
+  ] as const) {
+    graph.edges = [
+      {
+        from: "security",
+        sourcePath: "skills/security/SKILL.md",
+        kind: "requires",
+        to: "ctx",
+        targetPath: "contexts/a.md",
+        targetId: "ctx",
+        resolved: true,
+        declaration,
+      },
+    ];
+    graph.edgeCount = 1;
+    graph.nodeCount = 2;
+    assertCheckStatuses(buildReadinessReport(graph), {
+      "workflow.context_closure": status,
+    });
+  }
+});

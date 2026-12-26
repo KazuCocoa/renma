@@ -9,6 +9,10 @@ import {
   formatReadinessJson,
   formatReadinessMarkdown,
 } from "../renderers/readiness.js";
+import {
+  compositionTargetKind,
+  isCompositionRelationship,
+} from "../declared-composition.js";
 import { graphFromRepositorySnapshot } from "./graph.js";
 import type { GraphEdge, GraphNode, GraphReport } from "../graph-report.js";
 import { compareUtf16CodeUnits } from "../canonical-json.js";
@@ -1052,30 +1056,11 @@ function workflowContextClosureCheck(
     };
   }
 
-  const problems = index.requiredEdges.flatMap((edge) => {
-    const target = edge.resolved
-      ? resolveWorkflowContextTarget(edge, index)
-      : undefined;
-    if (target === undefined) {
-      return [
-        {
-          id: edge.from,
-          path: edge.sourcePath,
-          message: `Required context reference "${edge.to}" does not resolve.`,
-        },
-      ];
-    }
-    if (isInactiveLifecycleStatus(target.status)) {
-      return [
-        {
-          id: edge.from,
-          path: edge.sourcePath,
-          message: `Required context "${edge.to}" resolves to ${target.status} asset ${target.sourcePath}.`,
-        },
-      ];
-    }
-    return [];
-  });
+  const problems = workflowContextProblems(
+    index.requiredEdges,
+    index,
+    "Required",
+  );
 
   if (problems.length === 0) {
     return {
@@ -1113,30 +1098,11 @@ function workflowOptionalContextCheck(
     };
   }
 
-  const problems = index.optionalEdges.flatMap((edge) => {
-    const target = edge.resolved
-      ? resolveWorkflowContextTarget(edge, index)
-      : undefined;
-    if (target === undefined) {
-      return [
-        {
-          id: edge.from,
-          path: edge.sourcePath,
-          message: `Optional context reference "${edge.to}" does not resolve.`,
-        },
-      ];
-    }
-    if (isInactiveLifecycleStatus(target.status)) {
-      return [
-        {
-          id: edge.from,
-          path: edge.sourcePath,
-          message: `Optional context "${edge.to}" resolves to ${target.status} asset ${target.sourcePath}.`,
-        },
-      ];
-    }
-    return [];
-  });
+  const problems = workflowContextProblems(
+    index.optionalEdges,
+    index,
+    "Optional",
+  );
 
   if (problems.length === 0) {
     return {
@@ -1156,6 +1122,44 @@ function workflowOptionalContextCheck(
     summary: `${problems.length} optional workflow context reference(s) need attention.`,
     evidence: problems,
   };
+}
+
+function workflowContextProblems(
+  edges: readonly GraphEdge[],
+  index: WorkflowContextIndex,
+  label: "Required" | "Optional",
+) {
+  return edges.flatMap((edge) => {
+    const target = edge.resolved
+      ? resolveWorkflowContextTarget(edge, index)
+      : undefined;
+    const evidence = { id: edge.from, path: edge.sourcePath };
+    if (!target)
+      return [
+        {
+          ...evidence,
+          message: `${label} context reference "${edge.to}" does not resolve.`,
+        },
+      ];
+    if (isCompositionRelationship(edge.declaration)) {
+      const expected = compositionTargetKind(edge.declaration);
+      if (target.kind !== expected)
+        return [
+          {
+            ...evidence,
+            message: `${label} reference "${edge.to}" (${edge.declaration}) expects ${expected} but resolves to ${target.kind} at ${target.sourcePath}.`,
+          },
+        ];
+    }
+    if (isInactiveLifecycleStatus(target.status))
+      return [
+        {
+          ...evidence,
+          message: `${label} context "${edge.to}" resolves to ${target.status} asset ${target.sourcePath}.`,
+        },
+      ];
+    return [];
+  });
 }
 
 function resolveWorkflowContextTarget(
