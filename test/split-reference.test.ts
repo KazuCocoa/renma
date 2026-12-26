@@ -162,3 +162,33 @@ test("split-reference checks three-digit parts before writing and respects --for
   await execFileAsync(process.execPath, [...args, "--force"]);
   assert.equal(await repo.read("guide-100.md"), "x\n");
 });
+
+test("semantic split keeps binary prefixes out of source outlines and nearby context", async (t) => {
+  const repo = await RepositoryFixture.create({ testContext: t });
+  const malformed = Buffer.concat([
+    Buffer.from("# Heading\n"),
+    Buffer.from([0xff, 0xfe]),
+  ]);
+  const file = await repo.write("skills/demo/references/source.md", malformed);
+  await repo.write("skills/demo/SKILL.md", Buffer.from("# Demo", "utf16le"));
+  await repo.write("skills/demo/references/binary.md", malformed);
+  await repo.write("skills/demo/references/valid.md", "# Related\n");
+  for (const limit of [malformed.length, malformed.length - 1]) {
+    const { stdout } = await execFileAsync(process.execPath, [
+      "dist-test/src/index.js",
+      "suggest-semantic-split",
+      file,
+      "--format",
+      "json",
+      "--max-source-bytes",
+      String(limit),
+    ]);
+    const { context, source } = JSON.parse(stdout);
+    assert.equal(source.outline.bytes, limit);
+    assert.equal(source.outline.lineCount, 0);
+    assert.deepEqual(source.outline.headings, []);
+    assert.equal(context.skill, null);
+    assert.equal(context.siblingFiles.length, 1);
+    assert.match(context.siblingFiles[0].preview, /Related/);
+  }
+});
