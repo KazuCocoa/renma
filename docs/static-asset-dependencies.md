@@ -116,9 +116,11 @@ Use `--view asset-impact --focus lenses/shared/logo.png` to trace the chain back
 
 - UTF-8 `.json`, `.jsonc`, `.jsonl`, `.txt`, `.yaml`, `.yml`, `.toml`,
   `.csv`, `.tsv` and `.xml` support files can supply further references.
-  Renma matches literal path tokens, without interpreting the file format.
-  Use a quoted filename for a sibling data file or a path with a directory
-  component. Skill-local resolution retains its existing rules.
+  Use a quoted filename for a sibling data file or a literal path with a
+  directory component. Skill-local resolution retains its existing rules.
+- JSON, JSONC and JSONL use string values. Object keys are ignored even when
+  the colon is on another line. CSV paths can appear in any column, as in
+  `1,images/logo.png`. Commas inside double quotes stay within the field.
 - Opaque files such as PNG, PDF and ZIP, and files detected as binary,
   are leaf nodes. Script classification still takes precedence under `scripts/`.
 - Exclusions, size and depth limits, and symlink checks apply at every step.

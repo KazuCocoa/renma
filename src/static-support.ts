@@ -1,5 +1,6 @@
 import { compareUtf16CodeUnits } from "./canonical-json.js";
 import path from "node:path";
+import { createScanner } from "jsonc-parser";
 import { isGovernedRepositoryScriptPath } from "./executable-path-contract.js";
 
 import {
@@ -782,99 +783,171 @@ export function explicitRepositorySupportReferences(
   );
 }
 
+interface RepositoryReferenceToken {
+  value: string;
+  raw: string;
+  line: number;
+}
+
+function isQuotedSupportPath(value: string): boolean {
+  if (/\s/u.test(value) && !value.startsWith("./") && !value.startsWith("../"))
+    return false;
+  return (
+    value.includes("/") || isDataAssetPath(value) || isOpaqueArtifactPath(value)
+  );
+}
+
+// Scan tokens across lines so the next non-comment token distinguishes keys
+// from values. Keep the source spelling for literal path checks and evidence.
+function* jsonSupportTokens(
+  content: string,
+): Generator<RepositoryReferenceToken> {
+  const scanner = createScanner(content, true);
+  scanner.scan();
+  while (scanner.getTokenOffset() < content.length) {
+    const start = scanner.getTokenOffset();
+    const end = scanner.getPosition();
+    const line = scanner.getTokenStartLine() + 1;
+    scanner.scan();
+    if (content[start] !== '"' || content[end - 1] !== '"') continue;
+    if (content[scanner.getTokenOffset()] === ":") continue;
+    const value = content.slice(start + 1, end - 1);
+    if (isQuotedSupportPath(value))
+      yield { value, raw: content.slice(start, end), line };
+  }
+}
+
+// CSV doubles embedded quotes. Keep each quoted field intact, including
+// commas and line breaks, so only the field itself can be a literal path.
+function* csvSupportTokens(
+  artifact: ParsedDocument["artifact"],
+): Generator<RepositoryReferenceToken> {
+  let line = 1;
+  for (const [raw] of artifact.content.matchAll(
+    /"(?:""|[^"])*(?:"|$)|[^",\r\n]+|\r\n|[\r\n]/gu,
+  )) {
+    if (raw.startsWith('"')) {
+      const breaks = raw.match(/\r\n|[\r\n]/gu)?.length ?? 0;
+      const value = raw.slice(1, -1);
+      if (!breaks && raw.endsWith('"') && isQuotedSupportPath(value))
+        yield { value, raw, line };
+      line += breaks;
+    } else if (raw.startsWith("\n") || raw.startsWith("\r")) {
+      line++;
+    } else {
+      yield* textSupportTokens(raw, line, artifact);
+    }
+  }
+}
+
+function* textSupportTokens(
+  text: string,
+  line: number,
+  artifact: ParsedDocument["artifact"],
+): Generator<RepositoryReferenceToken> {
+  const dataSource = !artifact.markdownParserEligible;
+  for (const match of text.matchAll(/([`'"])([^`'"\r\n]+)\1/g)) {
+    const value = match[2]!;
+    if (!isQuotedSupportPath(value)) continue;
+    if (dataSource && /^\s*:/u.test(text.slice(match.index + match[0].length)))
+      continue;
+    yield { value, raw: match[0], line };
+  }
+  if (
+    !dataSource &&
+    artifact.kind !== "context" &&
+    artifact.kind !== "context_lens"
+  )
+    return;
+  // Bare paths require a directory component. Never search by basename.
+  const unquoted = text.replace(/([`'"])[^`'"\r\n]+\1/g, " ");
+  for (const match of unquoted.matchAll(
+    /(?:^|[\s([])((?:\.\.?\/)*[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)+[^\s)`'"\],;:]*)/g,
+  )) {
+    yield { value: match[1]!, raw: match[1]!, line };
+  }
+}
+
+function* repositoryReferenceTokens(
+  document: ParsedDocument,
+  bodyStart: number,
+  directLinksOnly: boolean,
+): Generator<RepositoryReferenceToken> {
+  const dataSource = !document.artifact.markdownParserEligible;
+  if (dataSource && directLinksOnly) return;
+  if (dataSource && /\.json[cl]?$/iu.test(document.artifact.path)) {
+    yield* jsonSupportTokens(document.artifact.content);
+    return;
+  }
+  if (dataSource && /\.csv$/iu.test(document.artifact.path)) {
+    yield* csvSupportTokens(document.artifact);
+    return;
+  }
+  const syntax = ensureMarkdownSyntaxForDocument(document);
+  const ranges = [
+    ...(syntax?.linkSyntax ?? []),
+    ...(syntax?.definitions ?? []),
+  ];
+  for (const link of syntax?.linkTargets ?? []) {
+    if (link.startLine >= bodyStart)
+      yield { value: link.target, raw: link.source, line: link.startLine };
+  }
+  if (directLinksOnly) return;
+  for (let index = bodyStart - 1; index < document.lines.length; index++) {
+    const text = maskMarkdownStructuralEvidence(
+      document.lines[index]!,
+      index + 1,
+      ranges,
+    );
+    yield* textSupportTokens(text, index + 1, document.artifact);
+  }
+}
+
 /** Exact Markdown destinations and path tokens; no repository-wide basename guessing. */
 export function repositorySupportReferences(
   document: ParsedDocument,
   directLinksOnly = false,
 ): StaticSupportReference[] {
-  const syntax = ensureMarkdownSyntaxForDocument(document);
   const dataSource = !document.artifact.markdownParserEligible;
   const bodyStart = dataSource
     ? 1
     : markdownBodyStartLineForArtifact(document.artifact, document.lines);
   const references: StaticSupportReference[] = [];
-  for (let index = bodyStart - 1; index < document.lines.length; index += 1) {
-    const values = (syntax?.linkTargets ?? [])
-      .filter((target) => target.startLine === index + 1)
-      .map((target) => ({ value: target.target, raw: target.source }));
-    const line = maskMarkdownStructuralEvidence(
-      document.lines[index] ?? "",
-      index + 1,
-      [...(syntax?.linkSyntax ?? []), ...(syntax?.definitions ?? [])],
+  for (const { value, raw, line } of repositoryReferenceTokens(
+    document,
+    bodyStart,
+    directLinksOnly,
+  )) {
+    if (dataSource && /[?*]/u.test(value)) continue;
+    const cleaned = decodePath(stripUriSuffix(value.trim())).replace(
+      /^<|>$/g,
+      "",
     );
-    for (const match of (directLinksOnly ? "" : line).matchAll(
-      /([`'"])([^`'"\r\n]+)\1/g,
-    )) {
-      const value = match[2]!;
-      if (
-        /\s/u.test(value) &&
-        !value.startsWith("./") &&
-        !value.startsWith("../")
-      )
-        continue;
-      if (
-        !value.includes("/") &&
-        !isDataAssetPath(value) &&
-        !isOpaqueArtifactPath(value)
-      )
-        continue;
-      // A JSON object key is not a file reference.
-      if (
-        dataSource &&
-        /^\s*:/u.test(line.slice(match.index + match[0].length))
-      )
-        continue;
-      values.push({ value, raw: match[0] });
-    }
-    // Bare paths require a directory component. Never search by basename.
     if (
-      !directLinksOnly &&
-      (dataSource ||
-        document.artifact.kind === "context" ||
-        document.artifact.kind === "context_lens")
-    ) {
-      const unquoted = line.replace(/([`'"])[^`'"\r\n]+\1/g, " ");
-      for (const match of unquoted.matchAll(
-        /(?:^|[\s([])((?:\.\.?\/)*[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)+[^\s)`'"\],;:]*)/g,
-      )) {
-        values.push({ value: match[1]!, raw: match[1]! });
-      }
-    }
-    for (const { value, raw } of values) {
-      if (dataSource && /[?*]/u.test(value)) continue;
-      const cleaned = decodePath(stripUriSuffix(value.trim())).replace(
-        /^<|>$/g,
-        "",
-      );
-      if (
-        !cleaned ||
-        cleaned.startsWith("#") ||
-        path.posix.isAbsolute(cleaned) ||
-        /^[A-Za-z][A-Za-z0-9+.-]*:/u.test(cleaned) ||
-        /[\\\0$*?{}\[\]]/u.test(cleaned) ||
-        cleaned.endsWith("/")
-      )
-        continue;
-      const targetPath = path.posix.normalize(
-        /^(?:skills\/|\.agents\/skills\/|contexts\/|lenses\/)/u.test(cleaned)
-          ? cleaned
-          : path.posix.join(
-              path.posix.dirname(document.artifact.path),
-              cleaned,
-            ),
-      );
-      if (targetPath === ".." || targetPath.startsWith("../")) continue;
-      references.push({
-        sourcePath: document.artifact.path,
+      !cleaned ||
+      cleaned.startsWith("#") ||
+      path.posix.isAbsolute(cleaned) ||
+      /^[A-Za-z][A-Za-z0-9+.-]*:/u.test(cleaned) ||
+      /[\\\0$*?{}\[\]]/u.test(cleaned) ||
+      cleaned.endsWith("/")
+    )
+      continue;
+    const targetPath = path.posix.normalize(
+      /^(?:skills\/|\.agents\/skills\/|contexts\/|lenses\/)/u.test(cleaned)
+        ? cleaned
+        : path.posix.join(path.posix.dirname(document.artifact.path), cleaned),
+    );
+    if (targetPath === ".." || targetPath.startsWith("../")) continue;
+    references.push({
+      sourcePath: document.artifact.path,
+      targetPath,
+      relativePath: path.posix.relative(
+        path.posix.dirname(document.artifact.path),
         targetPath,
-        relativePath: path.posix.relative(
-          path.posix.dirname(document.artifact.path),
-          targetPath,
-        ),
-        line: index + 1,
-        raw,
-      });
-    }
+      ),
+      line,
+      raw,
+    });
   }
   for (const command of dataSource || directLinksOnly
     ? []

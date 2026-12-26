@@ -516,6 +516,111 @@ test("Context/Lens discovery preserves safety limits and recognizes the existing
   );
 });
 
+for (const { name, file, content, target, line } of [
+  {
+    name: "empty JSON strings preserve later sibling references",
+    file: "data.json",
+    content: '{"description":"","icon":"logo.png"}',
+    target: "logo.png",
+    line: 1,
+  },
+  {
+    name: "JSONL strings containing apostrophes preserve later references",
+    file: "data.jsonl",
+    content: `{"id":1}\n{"description":"don't","icon":"logo.png"}`,
+    target: "logo.png",
+    line: 2,
+  },
+  {
+    name: "JSONC retains complete paths before an unfinished comment",
+    file: "data.jsonc",
+    content: '{"icon":"logo.png"}/*',
+    target: "logo.png",
+    line: 1,
+  },
+  {
+    name: "CSV paths in later columns are discovered outside quoted fields",
+    file: "data.csv",
+    content: "id,icon,size\n1,images/logo.png,12",
+    target: "images/logo.png",
+    line: 2,
+  },
+  {
+    name: "CSV empty and multiline fields preserve the next path and its source line",
+    file: "data.csv",
+    content: '1,"","sample,\r\ntext,images/unused.png\r\nend","logo.png"',
+    target: "logo.png",
+    line: 3,
+  },
+] as const) {
+  test(name, async (t) => {
+    const fixture = await RepositoryFixture.create({ testContext: t });
+    await fixture.write(
+      "contexts/policy.md",
+      context("context.policy", `[Data](${file})`),
+    );
+    await fixture.write(`contexts/${file}`, content);
+    await fixture.write(`contexts/${target}`, "logo");
+    await fixture.write("contexts/images/unused.png", "unused");
+    const snapshot = await collectRepositorySnapshot(fixture.root);
+    const graph = graphFromRepositorySnapshot(snapshot);
+    assert.deepEqual(
+      graph.edges
+        .filter((edge) => edge.sourcePath === `contexts/${file}`)
+        .map((edge) => [edge.targetPath, edge.evidence?.startLine]),
+      [[`contexts/${target}`, line]],
+    );
+
+    await fixture.writeConfig({ exclude: [`contexts/${target}`] });
+    const scan = scanFromRepositorySnapshot(
+      await collectRepositorySnapshot(fixture.root),
+    );
+    assert.deepEqual(
+      scan.inspectionCoverage.blockingIssues.map((issue) => issue.path),
+      [`contexts/${target}`],
+    );
+    assert.equal(evaluateStrictScan(scan).outcome, "fail");
+  });
+}
+
+test("JSON keys never create dependencies or strict coverage issues across lines", async (t) => {
+  const fixture = await RepositoryFixture.create({ testContext: t });
+  await fixture.write(
+    "contexts/policy.md",
+    context("context.policy", "[Data](data.json)\n\n[More](data.jsonc)"),
+  );
+  await fixture.write(
+    "contexts/data.json",
+    '{"images/key.png"\r\n: "value.png"}',
+  );
+  await fixture.write(
+    "contexts/data.jsonc",
+    '{"images/key.png" /* key */\n: "value.png"}',
+  );
+  await fixture.write("contexts/images/key.png", "key");
+  await fixture.write("contexts/value.png", "value");
+  const snapshot = await collectRepositorySnapshot(fixture.root);
+  assert.deepEqual(
+    graphFromRepositorySnapshot(snapshot)
+      .edges.filter((edge) => edge.sourcePath !== "contexts/policy.md")
+      .map((edge) => [
+        edge.sourcePath,
+        edge.targetPath,
+        edge.evidence?.startLine,
+      ])
+      .sort(),
+    [
+      ["contexts/data.json", "contexts/value.png", 2],
+      ["contexts/data.jsonc", "contexts/value.png", 2],
+    ],
+  );
+  await fixture.writeConfig({ exclude: ["contexts/images/key.png"] });
+  const scan = scanFromRepositorySnapshot(
+    await collectRepositorySnapshot(fixture.root),
+  );
+  assert.equal(evaluateStrictScan(scan).outcome, "pass");
+});
+
 test("strict coverage distinguishes absent asset paths from existing exclusions", async (t) => {
   const fixture = await RepositoryFixture.create({ testContext: t });
   await fixture.write(
