@@ -608,10 +608,15 @@ function yamlString(value: string): string {
 }
 
 function inferId(kind: ScaffoldKind, targetPath: string): string {
-  const withoutExtension = targetPath.replace(/\.[^/.]+$/, "");
+  const boundary = repositoryClassificationPath(
+    targetPath.replaceAll("\\", "/"),
+  );
+  const relativePath =
+    boundary.state === "resolved" ? boundary.relativePath : targetPath;
+  const withoutExtension = relativePath.replace(/\.[^/.]+$/, "");
   if (
     kind !== "skill" &&
-    !slugify(path.posix.basename(withoutExtension.replaceAll("\\", "/")))
+    !slugify(withoutExtension.split(/[\\/]/).at(-1) ?? "")
   ) {
     throw new CliUserError(
       "Cannot infer an ID from this filename. Supply --id.",
