@@ -101,7 +101,10 @@ export async function buildMetadataSuggestion(
   let { classification } = targetEvidence;
   const kind = entrypoint ? "skill" : classification.kind;
   const explicitOwner = optionalText(options.owner);
-  if (entrypoint || kind === "skill") {
+  if (
+    (entrypoint || kind === "skill") &&
+    document.artifact.contentClassification === "text"
+  ) {
     const collisionBlock =
       entrypoint && repositoryRoot
         ? await pathMigrationCollision(entrypoint, absolutePath, repositoryRoot)

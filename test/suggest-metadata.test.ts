@@ -12,6 +12,8 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { main } from "../src/cli.js";
+import { RepositoryFixture } from "./repository-fixture.js";
+import { buildInspectOutline } from "../src/commands/inspect.js";
 import { buildMetadataSuggestion } from "../src/commands/suggest-metadata.js";
 
 test("metadata verification uses the target repository even from a different workspace", async () => {
@@ -1123,5 +1125,28 @@ test("invalid or ambiguous frontmatter suppresses all candidates", async () => {
     assert.equal(result.decisionStatus, "blocked", content);
     assert.deepEqual(result.candidateMetadata, {});
     assert.equal(result.blockedMetadata[0]?.field, "frontmatter");
+  }
+});
+
+test("binary Markdown targets preserve byte counts and receive no metadata edits", async (t) => {
+  const repo = await RepositoryFixture.create({ testContext: t });
+  await repo.skill("demo");
+  for (const file of [
+    "contexts/test.md",
+    "skills/demo/assets/notes.md",
+    "skills/binary/SKILL.md",
+  ]) {
+    for (const bytes of [
+      Buffer.from("# Test\n", "utf16le"),
+      Buffer.from([0xff, 0xde, 0xff]),
+    ]) {
+      const target = await repo.write(file, bytes);
+      const outline = await buildInspectOutline(target);
+      assert.equal(outline.bytes, bytes.length);
+      assert.equal(outline.lineCount, 0);
+      const result = await buildMetadataSuggestion(target, { owner: "team" });
+      assert.equal(result.suggestedMode, "no-proposal", file);
+      assert.deepEqual(result.candidateMetadata, {});
+    }
   }
 });

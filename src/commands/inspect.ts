@@ -95,7 +95,7 @@ export async function buildInspectOutline(
   const repositoryEvidence = options.source?.truncated
     ? undefined
     : await collectTargetRepositoryEvidence(targetEvidence);
-  const { absolutePath, content, document } = targetEvidence;
+  const { absolutePath, document } = targetEvidence;
   const lineCount = document.lines.length;
   const repository = inspectRepositoryForTarget(
     targetEvidence,
@@ -103,7 +103,7 @@ export async function buildInspectOutline(
   );
 
   return {
-    bytes: Buffer.byteLength(content),
+    bytes: document.artifact.sizeBytes,
     asset: repository.asset,
     codeFences: document.codeFences.map((fence) => ({
       endLine: fence.endLine,
