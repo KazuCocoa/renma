@@ -14,6 +14,30 @@ import { test } from "node:test";
 import { main } from "../src/cli.js";
 import { buildMetadataSuggestion } from "../src/commands/suggest-metadata.js";
 
+test("metadata verification uses the target repository even from a different workspace", async () => {
+  const root = await realpath(await fixture());
+  const nested = path.join(root, "target repo");
+  await mkdir(path.join(nested, ".git"), { recursive: true });
+  for (const [name, content] of [
+    ["contexts/demo.md", "# Example"],
+    ["skills/demo/SKILL.md", canonicalSkill("demo")],
+  ] as const) {
+    const target = path.join(nested, name);
+    await mkdir(path.dirname(target), { recursive: true });
+    await writeFile(target, content);
+    const result = await withCapturedConsole(() =>
+      main(["suggest-metadata", target, "--owner", "team"]),
+    );
+    assert.equal(result.code, 0, result.stderr);
+    assert.ok(
+      result.stdout.includes("renma scan '" + nested + "' --fail-on high"),
+    );
+    if (name.startsWith("contexts"))
+      assert.ok(result.stdout.includes("renma ownership '" + nested + "'"));
+    assert.doesNotMatch(result.stdout, /renma (scan|ownership) \./);
+  }
+});
+
 test("suggest-metadata prompt reports blocked legacy Skill migration", async () => {
   const root = await fixture();
   const target = path.join(
@@ -63,7 +87,7 @@ test("suggest-metadata prompt reports blocked legacy Skill migration", async () 
   );
   assert.match(result.stdout, /Correct the source evidence/);
   assert.match(result.stdout, /renma suggest-metadata <SKILL\.md>/);
-  assert.match(result.stdout, /renma scan \. --fail-on high/);
+  assert.match(result.stdout, /renma scan [^`\n]+ --fail-on high/);
   assert.doesNotMatch(
     result.stdout,
     /Apply only the intended metadata or migration changes/,
@@ -230,7 +254,7 @@ test("suggest-metadata proposes no migration or rewrite for canonical release-pr
   );
   assert.match(
     promptResult.stdout,
-    /Only if a separate, intentional authoring change is made: run `renma scan \. --fail-on high` and repository-required checks for that change and stage/,
+    /Only if a separate, intentional authoring change is made: run `renma scan [^`\n]+ --fail-on high` and repository-required checks for that change and stage/,
   );
   assert.match(promptResult.stdout, /rerun affected checks after corrections/);
   assert.match(
@@ -299,7 +323,7 @@ test("suggest-metadata keeps candidate application guidance for a real owner ret
     result.stdout,
     /Apply only the intended metadata or migration changes/,
   );
-  assert.match(result.stdout, /Run `renma scan \. --fail-on high`/);
+  assert.match(result.stdout, /Run `renma scan [^`\n]+ --fail-on high`/);
   assert.match(result.stdout, /Return a small reviewed frontmatter patch/);
   assert.doesNotMatch(result.stdout, /renma guide skill/);
   assert.doesNotMatch(
@@ -565,7 +589,7 @@ test("suggest-metadata works for context assets", async () => {
     /platform's standard Skill authoring guidance/,
   );
   assert.doesNotMatch(promptResult.stdout, /renma guide skill/);
-  assert.match(promptResult.stdout, /renma scan \. --fail-on high/);
+  assert.match(promptResult.stdout, /renma scan [^`\n]+ --fail-on high/);
 });
 
 test("explicit suggest-metadata migrates historical Skill entrypoints without operational discovery", async () => {
