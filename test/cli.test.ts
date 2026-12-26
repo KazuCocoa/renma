@@ -2832,6 +2832,9 @@ test("scaffold context_lens prompt requires repository-grounded semantics", asyn
 
   assert.equal(result.code, 0);
   assert.equal(result.stderr, "");
+  assert.match(result.stdout, /version: "1"/);
+  assert.match(result.stdout, /`release_version`/);
+  assert.doesNotMatch(result.stdout, /Set version to `0.1.0`/);
   assert.match(result.stdout, /Replace the scaffold `purpose`/);
   assert.match(result.stdout, /Replace every `applies_to` placeholder/);
   assert.match(result.stdout, /Replace all `focus` and `expected_outputs`/);
