@@ -10,6 +10,7 @@ import { formatInspectionCoverageChange } from "../renderers/inspection-coverage
 import { formatSecurityChanges } from "../renderers/security-diff.js";
 import {
   DIFF_DETAIL_LIMIT,
+  formatAssetValue,
   formatPolicyOverflow,
   formatSignedNumber,
 } from "../renderers/diff-format.js";
@@ -963,11 +964,11 @@ function formatDiffMarkdown(report: DiffReportFormatInput): string {
           "### Changed asset evidence",
           "",
           ...report.catalog.changedAssets.flatMap((change) => [
-            `- \`${change.id}\` (${change.path ? `\`${change.path}\`` : "path unavailable"})`,
+            `- ${formatMarkdownInlineCode(change.id)} (${change.path ? formatMarkdownInlineCode(change.path) : "path unavailable"})`,
             ...(change.contentChanged === true
               ? [
                   `  - content changed: yes`,
-                  `  - content hash: ${markdownValue(change.from.contentHash)} -> ${markdownValue(change.to.contentHash)}`,
+                  `  - content hash: ${formatAssetValue(change.from.contentHash)} -> ${formatAssetValue(change.to.contentHash)}`,
                 ]
               : change.contentChanged === false
                 ? [`  - content changed: no`]
@@ -977,7 +978,7 @@ function formatDiffMarkdown(report: DiffReportFormatInput): string {
               .filter((field) => field !== "writableBy")
               .map(
                 (field) =>
-                  `  - ${field}: ${markdownValue(change.from[field])} -> ${markdownValue(change.to[field])}`,
+                  `  - ${field}: ${formatAssetValue(change.from[field])} -> ${formatAssetValue(change.to[field])}`,
               ),
           ]),
         ]
@@ -1539,12 +1540,6 @@ function assetMap(
 
 function hasComparableContentHash(from: AssetDelta, to: AssetDelta): boolean {
   return from.contentHash !== undefined && to.contentHash !== undefined;
-}
-
-function markdownValue(value: unknown): string {
-  return typeof value === "string" && value.length > 0
-    ? `\`${value.replaceAll("`", "\\`")}\``
-    : "(none)";
 }
 
 function edgeMap(

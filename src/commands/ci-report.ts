@@ -42,6 +42,7 @@ import {
   type SecurityPolicyCiConfiguration,
   type SecurityPolicyCiEvaluation,
 } from "../security-policy-ci-policy.js";
+import { formatAssetValue } from "../renderers/diff-format.js";
 import { formatMarkdownInlineCode } from "../renderers/markdown-inline-code.js";
 import {
   evaluateScanBoundaryCiPolicy,
@@ -1308,8 +1309,8 @@ function formatAssetDetails(asset: AssetDelta): string[] {
         ]
       : [];
   return [
-    `- \`${asset.id}\``,
-    `  - Path: ${formatCodeValue(asset.path)}`,
+    `- ${formatMarkdownInlineCode(asset.id)}`,
+    `  - Path: ${formatAssetValue(asset.path)}`,
     `  - Kind: ${formatPlainValue(asset.kind)}`,
     `  - Status: ${formatPlainValue(asset.status)}`,
     ...lifecycleEvidence,
@@ -1346,20 +1347,20 @@ function formatChangedAsset(change: AssetChange): string[] {
     change.contentChanged === true
       ? [
           "  - Content changed: yes",
-          `  - Content hash: ${formatCodeValue(change.from.contentHash)} -> ${formatCodeValue(change.to.contentHash)}`,
+          `  - Content hash: ${formatAssetValue(change.from.contentHash)} -> ${formatAssetValue(change.to.contentHash)}`,
         ]
       : change.contentChanged === false
         ? ["  - Content changed: no"]
         : [];
   return [
-    `- \`${change.id}\` (${formatCodeValue(path)})`,
+    `- ${formatMarkdownInlineCode(change.id)} (${formatAssetValue(path)})`,
     ...contentChangeLines,
     ...formatWritableByEvidence(change.to, change.from, MAX_LIST_ITEMS),
     ...change.changedFields
       .filter((field) => field !== "writableBy")
       .map(
         (field) =>
-          `  - ${formatComparableAssetField(field)}: ${formatCodeValue(field === "ownership" ? JSON.stringify(change.from[field]) : change.from[field])} -> ${formatCodeValue(field === "ownership" ? JSON.stringify(change.to[field]) : change.to[field])}`,
+          `  - ${formatComparableAssetField(field)}: ${formatAssetValue(change.from[field])} -> ${formatAssetValue(change.to[field])}`,
       ),
   ];
 }
@@ -1417,11 +1418,6 @@ function formatReadinessCheckChanges(
 
 function formatCheckState(status: string, severity?: string): string {
   return severity ? `${status}/${severity}` : status;
-}
-
-function formatCodeValue(value: unknown): string {
-  if (typeof value !== "string" || value.length === 0) return "(none)";
-  return `\`${value}\``;
 }
 
 function formatPlainValue(value: unknown): string {
