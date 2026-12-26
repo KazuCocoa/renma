@@ -1998,7 +1998,10 @@ function skillContextReferenceNotDeclaredFindings(
 
   const operationalMetadata = parseAssetMetadata(document).metadata;
   const declaredContexts = new Set(
-    operationalMetadata.requiresContext.map(
+    [
+      ...operationalMetadata.requiresContext,
+      ...operationalMetadata.optionalContext,
+    ].map(
       (reference) =>
         resolver(reference)?.sourcePath ??
         normalizeDependencyReference(reference),
@@ -2059,7 +2062,7 @@ function skillContextReferenceNotDeclaredFindings(
       whyItMatters:
         "Declared context references make skill/context relationships visible to catalog, graph, and validation reports. If a skill only mentions a context in prose, humans may see the dependency but repository tooling cannot validate it.",
       remediation:
-        "Add the referenced shared context asset to metadata.renma.requires-context as a JSON-array string, or remove the prose reference if it is no longer needed. Pre-0.16 requires_context is migration input only and is not operational in Renma 0.16.0.",
+        "Declare the shared context in metadata.renma.requires-context if required or metadata.renma.optional-context if optional, using a JSON-array string. Remove stale prose references. Pre-0.16 requires_context is migration input only and is not operational in Renma 0.16.0.",
       repairConstraints: [
         { kind: "must_not_change", text: "Do not select runtime context." },
         { kind: "must_not_change", text: "Do not assemble prompt packages." },
@@ -2083,7 +2086,7 @@ function skillContextReferenceNotDeclaredFindings(
           text: "Confirm the skill/context relationship appears in metadata and catalog output.",
         },
       ],
-      llmHint: `Find context paths mentioned in the Skill body and add the missing declaration using metadata.renma.requires-context as a JSON-array string. Pre-0.16 requires_context is accepted only by suggest-metadata and is not operational. Missing declaration: ${referencedPath}`,
+      llmHint: `Check when the Skill uses the context. Declare it in metadata.renma.requires-context or metadata.renma.optional-context as a JSON-array string, preserving optionality. Pre-0.16 requires_context is accepted only by suggest-metadata and is not operational. Missing declaration: ${referencedPath}`,
       details: {
         source: operationalMetadata.id ?? document.artifact.path,
         target: referencedPath,

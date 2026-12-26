@@ -3771,3 +3771,26 @@ test("Skill Context mentions use Markdown destinations and separate adjacent pat
     "Read [the guide][guide].",
   );
 });
+
+test("optional Context declarations cover Skill links by ID and normalized path", async (t) => {
+  const repo = await RepositoryFixture.create({ testContext: t });
+  await repo.context("contexts/policy.md", { id: "context.policy" });
+  for (const [name, ref] of [
+    ["by-id", "context.policy"],
+    ["by-path", "./contexts//policy.md"],
+  ] as const) {
+    await repo.skill(name, {
+      metadata: { "optional-context": JSON.stringify([ref]) },
+      body: "Optionally read [policy](../../contexts/policy.md) and contexts/other.md.",
+    });
+  }
+  const findings = (await scan(repo.root)).findings.filter(
+    (f) => f.id === "MAINT-SKILL-CONTEXT-REFERENCE-NOT-DECLARED",
+  );
+  assert.deepEqual(
+    findings.map((f) => f.details?.target),
+    ["contexts/other.md", "contexts/other.md"],
+  );
+  for (const f of findings)
+    assert.match(f.llmHint ?? "", /renma\.optional-context/);
+});
