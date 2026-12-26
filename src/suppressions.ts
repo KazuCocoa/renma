@@ -108,12 +108,9 @@ function globToRegExp(pattern: string): RegExp {
     if (character === "*" && next === "*") {
       const previous = pattern[index - 1];
       const after = pattern[index + 2];
-      if (previous === "/" && after === "/") {
+      if ((index === 0 || previous === "/") && after === "/") {
         source += "(?:[^/]+/)*";
         index += 2;
-      } else if (previous === "/" && after === undefined) {
-        source += ".*";
-        index += 1;
       } else {
         source += ".*";
         index += 1;

@@ -25,6 +25,21 @@ test("suppression path matcher supports double-star directory globs", () => {
   );
 });
 
+test("leading **/ matches zero or more complete directories", () => {
+  const pattern = "**/skills/**/SKILL.md";
+  assert.equal(pathPatternMatches(pattern, "skills/demo/SKILL.md"), true);
+  assert.equal(
+    pathPatternMatches(pattern, ".agents/skills/demo/SKILL.md"),
+    true,
+  );
+  assert.equal(
+    pathPatternMatches(pattern, "other-skills/demo/SKILL.md"),
+    false,
+  );
+  assert.equal(pathPatternMatches("**/*.md", "README.md"), true);
+  assert.equal(pathPatternMatches("*/*.md", "README.md"), false);
+});
+
 test("suppression path matcher does not match sibling directories", () => {
   assert.equal(
     pathPatternMatches("skills/demo/**", "skills/demo-other/SKILL.md"),
