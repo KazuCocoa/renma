@@ -10,6 +10,7 @@ import {
 import { formatVersionedJsonDocument } from "../report.js";
 import type { Diagnostic } from "../types/diagnostics.js";
 import type { AssetOwnership } from "../types/governance.js";
+import { tableText } from "../renderers/graph-format.js";
 import { formatMarkdownInlineCode } from "../renderers/markdown-inline-code.js";
 
 type OwnershipFormat = "json" | "markdown";
@@ -247,7 +248,7 @@ function appendOwnershipAssets(
   lines.push("| --- | --- | --- | --- | --- | --- |");
   for (const asset of assets) {
     lines.push(
-      `| ${asset.id} | ${asset.kind} | ${asset.sourcePath} | ${formatAssetOwnership(asset.ownership)} | ${asset.status ?? ""} | ${asset.tags.join(", ")} |`,
+      `| ${tableText(asset.id)} | ${asset.kind} | ${tableText(asset.sourcePath)} | ${tableText(formatAssetOwnership(asset.ownership))} | ${asset.status ?? ""} | ${tableText(asset.tags.join(", "))} |`,
     );
   }
   for (const asset of assets) {

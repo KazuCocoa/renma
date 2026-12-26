@@ -211,7 +211,11 @@ function inspectRepositoryForTarget(
       outboundDependencies,
       relationshipChains: relationshipChains(
         entry,
-        inboundDependents,
+        inboundDependents.filter(
+          (relationship) =>
+            sources.get(normalizeDependencyReference(relationship.sourcePath))
+              ?.kind === "skill",
+        ),
         outboundDependencies,
       ),
       tags: entry.metadata.tags,
