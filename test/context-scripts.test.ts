@@ -518,6 +518,13 @@ test("Context/Lens discovery preserves safety limits and recognizes the existing
 
 for (const { name, file, content, target, line } of [
   {
+    name: "JSON string escapes resolve to the referenced file",
+    file: "data.json",
+    content: '{"icon":"images\\/\\u006cogo.png"}',
+    target: "images/logo.png",
+    line: 1,
+  },
+  {
     name: "empty JSON strings preserve later sibling references",
     file: "data.json",
     content: '{"description":"","icon":"logo.png"}',
@@ -663,7 +670,15 @@ test("strict coverage distinguishes absent asset paths from existing exclusions"
   );
 });
 
-for (const [file, content] of [
+for (const [file, content, filename = "logo.png"] of [
+  [
+    "escaped.json",
+    '{"key":"ignored",\n"icon":"assets\\/icon\\u00402x.png"}',
+    "icon@2x.png",
+  ],
+  ["escaped-base.json", '{\n"icon":"\\u006cogo.png"}'],
+  ["variants.json", '{\n"icon":"assets/icon+dark(2).png"}', "icon+dark(2).png"],
+  ["space.json", '{\n"icon":"assets/hello%20world.png"}', "hello world.png"],
   ["data.json", '{"assets/key.png"\n: "assets/logo.png"}'],
   ["data.jsonc", '{"assets/key.png" /* key */\n: "logo.png"}'],
   ["data.jsonl", '{"assets/key.png":""}\n{"icon":"assets/logo.png"}'],
@@ -688,7 +703,7 @@ for (const [file, content] of [
   test(`Skill-local ${file} uses field boundaries for graph and strict inspection`, async (t) => {
     const fixture = await RepositoryFixture.create({ testContext: t });
     const source = `skills/demo/assets/${file}`;
-    const logo = "skills/demo/assets/logo.png";
+    const logo = "skills/demo/assets/" + filename;
     const key = "skills/demo/assets/key.png";
     await fixture.write(
       "skills/demo/SKILL.md",

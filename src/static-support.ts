@@ -202,7 +202,9 @@ function analyzeStaticSupportReferences(
         markdownSyntax?.linkTargets ?? [],
         index + 1,
       ),
-      ...basenameReferenceTokens(unquotedLine),
+      ...("value" in field && field.raw.startsWith('"')
+        ? [{ basename: field.value, raw: field.raw }]
+        : basenameReferenceTokens(unquotedLine)),
     ];
     for (const token of basenameTokens) {
       if (explicitBasenames.has(token.basename)) continue;
@@ -813,7 +815,7 @@ function isQuotedSupportPath(value: string): boolean {
 }
 
 // Scan tokens across lines so the next non-comment token distinguishes keys
-// from values. Keep the source spelling for literal path checks and evidence.
+// from values. Resolve decoded strings while preserving the source as evidence.
 function* jsonSupportTokens(
   content: string,
 ): Generator<RepositoryReferenceToken> {
@@ -823,10 +825,13 @@ function* jsonSupportTokens(
     const start = scanner.getTokenOffset();
     const end = scanner.getPosition();
     const line = scanner.getTokenStartLine() + 1;
+    const value =
+      content[start] === '"' && !scanner.getTokenError()
+        ? scanner.getTokenValue()
+        : undefined;
     scanner.scan();
-    if (content[start] !== '"' || content[end - 1] !== '"') continue;
-    if (content[scanner.getTokenOffset()] === ":") continue;
-    const value = content.slice(start + 1, end - 1);
+    if (value === undefined || content[scanner.getTokenOffset()] === ":")
+      continue;
     yield { value, raw: content.slice(start, end), line };
   }
 }
@@ -891,8 +896,9 @@ function structuredSupportFields(artifact: ParsedDocument["artifact"]) {
 
 function isLocalFieldPath(value: string): boolean {
   return (
-    /^[\p{L}\p{N}\p{M}_.-]+(?:\/[\p{L}\p{N}\p{M}_. ,-]+)+$/u.test(value) &&
-    hasExplicitProsePathSignal(value)
+    /^[\p{L}\p{N}\p{M}_.@+%()-]+(?:\/[\p{L}\p{N}\p{M}_. ,@+%()-]+)+$/u.test(
+      value,
+    ) && hasExplicitProsePathSignal(value)
   );
 }
 
