@@ -2675,6 +2675,34 @@ test("scaffold rejects targets that normal discovery cannot classify as requeste
   }
 });
 
+test("scaffold rejects directory suffixes before creating output directories", async () => {
+  const root = await fixture();
+  for (const [kind, file] of [
+    ["context", "contexts/foo.md"],
+    ["context_lens", "lenses/foo.md"],
+    ["skill", "skills/demo/SKILL.md"],
+  ] as const) {
+    for (const suffix of ["/", "/.", "/sub/.."]) {
+      const target = path.join(root, file) + suffix;
+      const result = await withCapturedConsole(() =>
+        main(["scaffold", kind, target, "--owner", "team"]),
+      );
+      assert.equal(result.code, 2, target);
+      assert.match(result.stderr, /filename/);
+    }
+  }
+  assert.deepEqual(await readdir(root), [".git"]);
+});
+
+test("scaffold keeps SKILL directory segments in inferred IDs", () => {
+  const bundle = buildScaffoldBundle({
+    kind: "skill",
+    targetPath: "skills/SKILL/demo/SKILL.md",
+    format: "json",
+  });
+  assert.equal(bundle.id, "skill.demo");
+});
+
 test("scaffold refuses to overwrite an existing file", async () => {
   const root = await fixture();
   const target = path.join(root, "contexts", "testing", "boundary.md");
