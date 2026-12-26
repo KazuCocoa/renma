@@ -8,7 +8,7 @@ export function normalizeDependencyReference(reference: string): string {
     .replace(/^\.\//, "");
 }
 
-/** A declaration cannot choose between distinct files with the same reference. */
+/** An ID and path pointing at different files cannot select one target. */
 export function createCatalogReferenceResolver(
   entries: readonly CatalogEntry[],
 ) {
@@ -21,37 +21,14 @@ export function resolveDependencyTarget(
   dependency: Dependency,
   assets: Asset[],
 ): Asset | undefined {
-  if (
-    dependency.declaration === "requires_skill" ||
-    dependency.declaration === "optional_skill"
-  ) {
-    return resolveUniqueDependencyTarget(dependency, assets);
-  }
-  return singleTarget(dependency, assets, false);
+  return prepareDependencyTargetResolver(assets)(dependency);
 }
 
 export function resolveUniqueDependencyTarget(
   dependency: Dependency,
   assets: Asset[],
 ): Asset | undefined {
-  return singleTarget(dependency, assets, true);
-}
-
-function singleTarget(
-  dependency: Dependency,
-  assets: Asset[],
-  keepLast: boolean,
-): Asset | undefined {
-  const target = normalizeDependencyReference(dependency.to);
-  let match: Asset | undefined;
-  for (const asset of assets) {
-    const path = normalizeDependencyReference(asset.sourcePath);
-    if (asset.id !== dependency.to && path !== target) continue;
-    if (match && normalizeDependencyReference(match.sourcePath) !== path)
-      return undefined;
-    if (!match || keepLast) match = asset;
-  }
-  return match;
+  return prepareDependencyTargetResolver(assets, { unique: true })(dependency);
 }
 
 interface IndexedAssetMatch<T extends Asset> {
@@ -85,10 +62,9 @@ export function prepareDependencyTargetResolver<T extends Asset>(
     const idMatch = byId.get(dependency.to);
     const pathMatch = byPath.get(normalizeDependencyReference(dependency.to));
     if (
-      idMatch?.ambiguous ||
-      (idMatch &&
-        pathMatch &&
-        idMatch.normalizedPath !== pathMatch.normalizedPath)
+      idMatch &&
+      pathMatch &&
+      (idMatch.ambiguous || idMatch.normalizedPath !== pathMatch.normalizedPath)
     )
       return undefined;
 
@@ -97,6 +73,7 @@ export function prepareDependencyTargetResolver<T extends Asset>(
       dependency.declaration === "requires_skill" ||
       dependency.declaration === "optional_skill"
     ) {
+      if (idMatch?.ambiguous) return undefined;
       // Unique resolution keeps the last matching asset for the one path.
       const latest =
         !idMatch ||

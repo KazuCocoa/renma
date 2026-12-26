@@ -524,7 +524,8 @@ function dependencyDiagnostics(
   dependencies: Dependency[],
 ): Diagnostic[] {
   const diagnostics: Diagnostic[] = [];
-  const resolveTarget = prepareDependencyTargetResolver(entries, {
+  const resolveTarget = prepareDependencyTargetResolver(entries);
+  const resolveUnique = prepareDependencyTargetResolver(entries, {
     unique: true,
   });
 
@@ -535,19 +536,19 @@ function dependencyDiagnostics(
       (entry) => entry.sourcePath === dependency.sourcePath,
     );
     const source = sourceMatches.length === 1 ? sourceMatches[0] : undefined;
-    const target = resolveTarget(dependency);
+    const uniqueTarget = resolveUnique(dependency);
     const lifecycleReviewMembership =
       lifecycleDependencyReviewMembership(dependency);
     if (
       source &&
-      target?.metadata.status === "suspended" &&
+      uniqueTarget?.metadata.status === "suspended" &&
       lifecycleReviewMembership &&
       isLifecycleUsable(source.metadata.status)
     ) {
       diagnostics.push(
         suspendedDependencyDiagnostic(
           source,
-          target,
+          uniqueTarget,
           dependency,
           lifecycleReviewMembership,
         ),
@@ -555,14 +556,14 @@ function dependencyDiagnostics(
     }
     if (
       source &&
-      isRevokedLifecycleStatus(target?.metadata.status) &&
+      isRevokedLifecycleStatus(uniqueTarget?.metadata.status) &&
       lifecycleReviewMembership &&
       isLifecycleUsable(source.metadata.status)
     ) {
       diagnostics.push(
         revokedDependencyDiagnostic(
           source,
-          target,
+          uniqueTarget,
           dependency,
           lifecycleReviewMembership,
         ),
@@ -574,6 +575,7 @@ function dependencyDiagnostics(
     const skillDependency =
       dependency.declaration === "requires_skill" ||
       dependency.declaration === "optional_skill";
+    const target = uniqueTarget ?? resolveTarget(dependency);
     if (!target) {
       if (dependency.kind === "conflicts") continue;
 

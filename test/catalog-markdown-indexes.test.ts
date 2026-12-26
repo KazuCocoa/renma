@@ -60,7 +60,7 @@ test("catalog dependency indexes preserve direct filtering and resolution", () =
   );
 });
 
-test("dependency indexes preserve first asset match across ID and path candidates", () => {
+test("dependency indexes do not assign a declaration to either side of an ID/path collision", () => {
   const pathMatch = {
     ...catalogEntry(0),
     id: "path-match",
@@ -79,12 +79,15 @@ test("dependency indexes preserve first asset match across ID and path candidate
   };
   const catalog = catalogFrom([pathMatch, idMatch], [dependency]);
 
-  assert.equal(resolveDependencyTarget(dependency, catalog.assets), pathMatch);
+  assert.equal(resolveDependencyTarget(dependency, catalog.assets), undefined);
   const indexes = prepareCatalogDependencyIndexes(catalog);
-  assert.deepEqual(
-    indexes.inboundByResolvedTargetPath.get(pathMatch.sourcePath),
-    [dependency],
+  assert.equal(
+    indexes.inboundByResolvedTargetPath.has(pathMatch.sourcePath),
+    false,
   );
+  assert.deepEqual(indexes.outboundBySourcePath.get(dependency.sourcePath), [
+    dependency,
+  ]);
   assert.equal(
     indexes.inboundByResolvedTargetPath.has(idMatch.sourcePath),
     false,

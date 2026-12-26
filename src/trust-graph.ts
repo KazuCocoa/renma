@@ -2,7 +2,7 @@ import { compareUtf16CodeUnits } from "./canonical-json.js";
 import { createHash } from "node:crypto";
 import {
   normalizeDependencyReference,
-  resolveDependencyTarget,
+  prepareDependencyTargetResolver,
 } from "./dependency-resolution.js";
 import {
   effectiveAssetOwner,
@@ -232,9 +232,10 @@ export function buildTrustGraph(input: TrustGraphInput): TrustGraph {
     }
   }
 
+  const resolveTarget = prepareDependencyTargetResolver(assets);
   for (const dependency of stableDependencies(input.catalog.dependencies)) {
     const source = assetsById.get(dependency.from);
-    const target = resolveDependencyTarget(dependency, assets);
+    const target = resolveTarget(dependency);
     if (!source || !target) continue;
     addEdge(edges, {
       from: assetNodeId(source),
