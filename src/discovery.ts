@@ -626,11 +626,9 @@ function repositoryRelativePath(
   root: string,
   absolutePath: string,
 ): string | undefined {
-  const relative = path.relative(root, absolutePath);
-  if (!relative || relative.startsWith("..") || path.isAbsolute(relative)) {
-    return undefined;
-  }
-  return normalizeAssetRepositoryRelativePath(relative);
+  return normalizeAssetRepositoryRelativePath(
+    path.relative(root, absolutePath),
+  );
 }
 
 function nearestRepositoryMarker(
