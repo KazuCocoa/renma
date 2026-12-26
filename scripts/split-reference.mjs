@@ -25,7 +25,7 @@ try {
       outputDir,
       `${prefix}-${String(index + 1).padStart(2, "0")}${extension}`,
     );
-    await writeFile(partPath, part, "utf8");
+    await writeFile(partPath, part, { flag: options.force ? "w" : "wx" });
     writtenPaths.push(partPath);
   }
 
@@ -128,7 +128,7 @@ async function ensureNoExistingParts(outputDir, prefix, extension, force) {
     throw error;
   });
   const pattern = new RegExp(
-    `^${escapeRegExp(prefix)}-\\d{2}${escapeRegExp(extension)}$`,
+    `^${escapeRegExp(prefix)}-\\d{2,}${escapeRegExp(extension)}$`,
   );
   const collisions = existing.filter((fileName) => pattern.test(fileName));
   if (collisions.length) {
