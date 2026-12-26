@@ -1,3 +1,4 @@
+import { prepareDependencyTargetResolver } from "./dependency-resolution.js";
 import { compareUtf16CodeUnits } from "./canonical-json.js";
 import path from "node:path";
 import { createScanner } from "jsonc-parser";
@@ -635,6 +636,14 @@ export function buildStaticSupportDependencies(
     if (!directory) continue;
     skillCounts.set(directory, (skillCounts.get(directory) ?? 0) + 1);
   }
+  // Derived edges have an exact target file. Preserve the existing ID form
+  // only when it uniquely selects that file, before deduplicating edges.
+  const resolve = prepareDependencyTargetResolver(entries, { unique: true });
+  function targetRef(target: { id: string; sourcePath: string }): string {
+    return resolve({ to: target.id })?.sourcePath === target.sourcePath
+      ? target.id
+      : target.sourcePath;
+  }
   const result: Dependency[] = [];
   // Ownership provenance is separate from all reference/dependency edges.
   for (const local of entries) {
@@ -643,7 +652,7 @@ export function buildStaticSupportDependencies(
         continue;
       result.push({
         from: local.id,
-        to: candidate.id,
+        to: targetRef(candidate),
         kind: "inherits_owner",
         sourcePath: local.sourcePath,
         evidence: candidate.references[0]!,
@@ -665,14 +674,14 @@ export function buildStaticSupportDependencies(
     for (const local of localEntries) {
       result.push({
         from: skill.id,
-        to: local.id,
+        to: targetRef(local),
         kind: "owns_local_resource",
         sourcePath: skill.sourcePath,
       });
       if (local.ownership.source === "inherited") {
         result.push({
           from: local.id,
-          to: skill.id,
+          to: targetRef(skill),
           kind: "inherits_owner",
           sourcePath: local.sourcePath,
         });
@@ -680,7 +689,7 @@ export function buildStaticSupportDependencies(
       if (local.kind === "script" || local.kind === "asset") {
         result.push({
           from: local.id,
-          to: skill.id,
+          to: targetRef(skill),
           kind: "inherits_policy",
           sourcePath: local.sourcePath,
         });
@@ -714,14 +723,10 @@ export function buildStaticSupportDependencies(
         localIncompleteDirectories,
       )) {
         const target = entriesByPath.get(reference.targetPath);
-        if (
-          !target ||
-          target.id === entriesByPath.get(source.artifact.path)?.id
-        )
-          continue;
+        if (!target || target.sourcePath === source.artifact.path) continue;
         result.push({
           from: entriesByPath.get(source.artifact.path)?.id ?? skill.id,
-          to: target.id,
+          to: targetRef(target),
           kind: "statically_references",
           sourcePath: source.artifact.path,
           evidence: {
