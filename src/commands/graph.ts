@@ -48,7 +48,6 @@ import {
 import {
   normalizeDependencyReference,
   prepareDependencyTargetResolver,
-  resolveUniqueDependencyTarget,
 } from "../dependency-resolution.js";
 
 import type { Asset, AssetKind, Dependency, Catalog } from "../model.js";
@@ -213,14 +212,17 @@ function focusGraph(report: GraphReport, focus?: string): GraphReport {
 
   const edges = report.edges.filter(
     (edge) =>
-      edge.from === node.id || edge.to === node.id || edge.targetId === node.id,
+      edge.sourcePath === node.sourcePath ||
+      edge.targetPath === node.sourcePath,
   );
-  const nodeIds = new Set<string>([node.id]);
+  const paths = new Set([node.sourcePath]);
   for (const edge of edges) {
-    nodeIds.add(edge.from);
-    nodeIds.add(edge.targetId ?? edge.to);
+    paths.add(edge.sourcePath);
+    if (edge.targetPath) paths.add(edge.targetPath);
   }
-  const nodes = report.nodes.filter((candidate) => nodeIds.has(candidate.id));
+  const nodes = report.nodes.filter((candidate) =>
+    paths.has(candidate.sourcePath),
+  );
 
   return {
     ...report,
@@ -232,9 +234,21 @@ function focusGraph(report: GraphReport, focus?: string): GraphReport {
 }
 
 function resolveFocusNode(report: GraphReport, focus: string): GraphNode {
-  const node = report.nodes.find((candidate) =>
-    matchesFocus(candidate, report.root, focus),
+  const pathMatches = report.nodes.filter(
+    (node) =>
+      normalizePath(node.sourcePath) === normalizePath(focus) ||
+      normalizePath(path.resolve(report.root, node.sourcePath)) ===
+        normalizePath(focus),
   );
+  const focusMatches = pathMatches.length
+    ? pathMatches
+    : report.nodes.filter((node) => node.id === focus);
+  if (focusMatches.length > 1) {
+    throw new CliUserError(
+      "graph --focus is ambiguous; use an exact source path: " + focus,
+    );
+  }
+  const node = focusMatches[0];
   if (!node) {
     throw new CliUserError(
       `graph --focus did not match any asset id or source path: ${focus}`,
@@ -250,39 +264,28 @@ function staticDependencyGraphReport(
   focus: string,
   view: "dependencies" | "asset-impact",
 ): GraphReport {
-  const pathMatches = report.nodes.filter(
-    (node) =>
-      normalizePath(node.sourcePath) === normalizePath(focus) ||
-      normalizePath(path.resolve(report.root, node.sourcePath)) ===
-        normalizePath(focus),
-  );
-  const focusMatches = pathMatches.length
-    ? pathMatches
-    : report.nodes.filter((node) => node.id === focus);
-  if (focusMatches.length !== 1) {
-    if (focusMatches.length === 0) resolveFocusNode(report, focus);
-    throw new CliUserError(
-      `graph --focus is ambiguous; use an exact source path: ${focus}`,
-    );
-  }
-  const focusNode = focusMatches[0]!;
+  const focusNode = resolveFocusNode(report, focus);
   const index = prepareDeclaredCompositionIndex(catalog);
+  const uniqueTarget = prepareDependencyTargetResolver(catalog.assets, {
+    unique: true,
+  });
   const arcs = catalog.dependencies.flatMap((dependency) => {
     const source = index.assetsByPath.get(
       normalizeDependencyReference(dependency.sourcePath),
     );
     if (!source || source.id !== dependency.from) return [];
-    let target: Asset | undefined;
-    if (dependency.kind === "statically_references") {
-      target = resolveUniqueDependencyTarget(dependency, catalog.assets);
-    } else if (
-      ["requires", "optional", "applies_to"].includes(dependency.kind)
-    ) {
-      const declaration = resolveCompositionDeclaration(index, dependency);
-      if (declaration?.kindMismatch) return [];
-      target = declaration?.target;
-    } else {
+    if (
+      !["statically_references", "requires", "optional", "applies_to"].includes(
+        dependency.kind,
+      )
+    )
       return [];
+    // Static closure needs exact file evidence even where the full graph
+    // retains a local Context or Lens candidate for review.
+    const target = uniqueTarget(dependency);
+    if (target && dependency.kind !== "statically_references") {
+      const declaration = resolveCompositionDeclaration(index, dependency);
+      if (!declaration || declaration.kindMismatch) return [];
     }
     return [{ source, target, edge: toEdge(dependency, target) }];
   });
@@ -455,15 +458,6 @@ function provenanceGraphEdge(
   };
 }
 
-function matchesFocus(node: GraphNode, root: string, focus: string): boolean {
-  const normalizedFocus = normalizePath(focus);
-  return (
-    node.id === focus ||
-    normalizePath(node.sourcePath) === normalizedFocus ||
-    normalizePath(path.resolve(root, node.sourcePath)) === normalizedFocus
-  );
-}
-
 function normalizePath(value: string): string {
   return value.split(path.sep).join("/");
 }
@@ -538,14 +532,14 @@ export function formatGraphMermaid(
 }
 
 function formatLayeredGraphMermaid(report: GraphReport): string {
-  const nodeIds = new Map<string, string>();
+  const nodeIds = new Map(
+    report.nodes.map((node, index) => [node.sourcePath, `node_${index}`]),
+  );
   const missingIds = new Map<string, string>();
-  const nodesById = new Map(report.nodes.map((node) => [node.id, node]));
+  const nodesByPath = new Map(
+    report.nodes.map((node) => [node.sourcePath, node]),
+  );
   const lines = ["graph TD"];
-
-  report.nodes.forEach((node, index) => {
-    nodeIds.set(node.id, `node_${index}`);
-  });
 
   for (const edge of report.edges) {
     if (edge.resolved) continue;
@@ -562,7 +556,7 @@ function formatLayeredGraphMermaid(report: GraphReport): string {
     lines.push(`  subgraph ${layer.id}["${layer.label}"]`);
     for (const node of nodes) {
       lines.push(
-        `    ${nodeIds.get(node.id)}["${escapeMermaidLabel(layeredNodeLabel(node))}"]`,
+        `    ${nodeIds.get(node.sourcePath)}["${escapeMermaidLabel(layeredNodeLabel(node))}"]`,
       );
     }
     for (const [target, id] of missing) {
@@ -572,14 +566,14 @@ function formatLayeredGraphMermaid(report: GraphReport): string {
   }
 
   for (const edge of report.edges) {
-    const source = nodeIds.get(edge.from);
+    const source = nodeIds.get(edge.sourcePath);
     if (!source) continue;
 
-    if (edge.resolved && edge.targetId) {
-      const target = nodeIds.get(edge.targetId);
+    if (edge.resolved && edge.targetPath) {
+      const target = nodeIds.get(edge.targetPath);
       if (target) {
         lines.push(
-          `  ${source} -->|${escapeMermaidEdgeLabel(layeredEdgeLabel(edge, nodesById) + bindingLabel(edge))}| ${target}`,
+          `  ${source} -->|${escapeMermaidEdgeLabel(layeredEdgeLabel(edge, nodesByPath) + bindingLabel(edge))}| ${target}`,
         );
       }
       continue;
@@ -588,7 +582,7 @@ function formatLayeredGraphMermaid(report: GraphReport): string {
     const missing = missingIds.get(edge.to);
     if (missing) {
       lines.push(
-        `  ${source} -.->|${escapeMermaidEdgeLabel(`${layeredEdgeLabel(edge, nodesById)} unresolved${bindingLabel(edge)}`)}| ${missing}`,
+        `  ${source} -.->|${escapeMermaidEdgeLabel(`${layeredEdgeLabel(edge, nodesByPath)} unresolved${bindingLabel(edge)}`)}| ${missing}`,
       );
     }
   }
@@ -715,38 +709,25 @@ function graphViewReport(report: GraphReport, view: GraphView): GraphReport {
   if (view === "full" || view === "layered") return { ...report, view };
 
   const nodeMap = new Map<string, GraphNode>();
-  const groupMembers = new Map<string, Set<string>>();
-  const nodeProjection = new Map<string, string>();
-
+  const projectedByPath = new Map<string, GraphNode>();
   for (const node of report.nodes) {
     const projection = projectedNode(node, view);
-    nodeProjection.set(node.id, projection.id);
-    nodeProjection.set(node.sourcePath, projection.id);
-    if (!nodeMap.has(projection.id)) {
-      nodeMap.set(projection.id, projection);
-      if (projection.groupedCount !== undefined) {
-        groupMembers.set(projection.id, new Set());
-      }
-    }
-    if (projection.groupedCount !== undefined) {
-      groupMembers.get(projection.id)?.add(node.id);
-    }
-  }
-
-  for (const [id, members] of groupMembers) {
-    const node = nodeMap.get(id);
-    if (node) node.groupedCount = members.size;
+    const key = projection.sourcePath;
+    const group = nodeMap.get(key) ?? projection;
+    if (group.groupedCount !== undefined) group.groupedCount++;
+    nodeMap.set(key, group);
+    projectedByPath.set(node.sourcePath, group);
   }
 
   const edgeMap = new Map<string, GraphEdge>();
   for (const edge of report.edges) {
-    const from = nodeProjection.get(edge.from) ?? edge.from;
-    const targetId = edge.targetId
-      ? (nodeProjection.get(edge.targetId) ?? edge.targetId)
+    const source = projectedByPath.get(edge.sourcePath);
+    const target = edge.targetPath
+      ? projectedByPath.get(edge.targetPath)
       : undefined;
-    const targetPath = edge.targetPath
-      ? (nodeProjection.get(edge.targetPath) ?? edge.targetPath)
-      : undefined;
+    const from = source?.id ?? edge.from;
+    const targetId = target?.id ?? edge.targetId;
+    const targetPath = target?.sourcePath ?? edge.targetPath;
     const to = edge.resolved
       ? (targetId ?? edge.to)
       : unresolvedGroupId(edge.to, view);
@@ -763,12 +744,13 @@ function graphViewReport(report: GraphReport, view: GraphView): GraphReport {
     }
 
     if (
-      from === to &&
+      source &&
+      source === target &&
       !edge.bindings?.length &&
       !edge.bindingDiagnostics?.length
     )
       continue;
-    const key = `${from}\0${edge.kind}\0${to}\0${edge.resolved ? "1" : "0"}${edge.bindings?.length || edge.bindingDiagnostics?.length ? JSON.stringify([edge.sourcePath, edge.declaration, edge.declarationIndex, edge.to]) : ""}`;
+    const key = `${source?.sourcePath ?? from}\0${edge.kind}\0${targetPath ?? to}\0${edge.resolved ? "1" : "0"}${edge.bindings?.length || edge.bindingDiagnostics?.length ? JSON.stringify([edge.sourcePath, edge.declaration, edge.declarationIndex, edge.to]) : ""}`;
     if (!edgeMap.has(key)) {
       edgeMap.set(key, {
         ...(edge.bindings ? { bindings: edge.bindings } : {}),
@@ -854,30 +836,30 @@ function layeredNodeLabel(node: GraphNode): string {
 
 function layeredEdgeLabel(
   edge: GraphEdge,
-  nodesById: Map<string, GraphNode>,
+  nodesByPath: Map<string, GraphNode>,
 ): string {
   if (
     edge.declaration === "requires_skill" ||
     edge.declaration === "optional_skill"
   )
     return edge.declaration;
-  const sourceKind = nodesById.get(edge.from)?.kind;
+  const sourceKind = nodesByPath.get(edge.sourcePath)?.kind;
   if (sourceKind !== "skill") return edge.kind;
 
   if (edge.kind === "requires") {
-    if (edgeTargetsKind(edge, nodesById, "context_lens")) {
+    if (edgeTargetsKind(edge, nodesByPath, "context_lens")) {
       return "requires_lens";
     }
-    if (edgeTargetsKind(edge, nodesById, "context")) {
+    if (edgeTargetsKind(edge, nodesByPath, "context")) {
       return "requires_context";
     }
   }
 
   if (edge.kind === "optional") {
-    if (edgeTargetsKind(edge, nodesById, "context_lens")) {
+    if (edgeTargetsKind(edge, nodesByPath, "context_lens")) {
       return "optional_lens";
     }
-    if (edgeTargetsKind(edge, nodesById, "context")) {
+    if (edgeTargetsKind(edge, nodesByPath, "context")) {
       return "optional_context";
     }
   }
@@ -887,12 +869,12 @@ function layeredEdgeLabel(
 
 function edgeTargetsKind(
   edge: GraphEdge,
-  nodesById: Map<string, GraphNode>,
+  nodesByPath: Map<string, GraphNode>,
   kind: AssetKind,
 ): boolean {
   const targetKind =
     edge.targetKind ??
-    (edge.targetId ? nodesById.get(edge.targetId)?.kind : undefined);
+    (edge.targetPath ? nodesByPath.get(edge.targetPath)?.kind : undefined);
   if (targetKind === kind) return true;
 
   const target = normalizeDependencyReference(edge.to);

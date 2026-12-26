@@ -1,6 +1,9 @@
 import type { ConfigOverrides } from "../config.js";
 import type { ContextLensSummary } from "../context-lens.js";
-import { normalizeDependencyReference } from "../dependency-resolution.js";
+import {
+  normalizeDependencyReference,
+  prepareDependencyTargetResolver,
+} from "../dependency-resolution.js";
 import {
   effectiveAssetOwner,
   type Asset,
@@ -26,8 +29,8 @@ export interface CatalogResult {
 }
 
 interface CatalogDependencyIndexes {
-  outboundBySourceId: ReadonlyMap<string, readonly Dependency[]>;
-  inboundByResolvedTargetId: ReadonlyMap<string, readonly Dependency[]>;
+  outboundBySourcePath: ReadonlyMap<string, readonly Dependency[]>;
+  inboundByResolvedTargetPath: ReadonlyMap<string, readonly Dependency[]>;
 }
 
 interface CatalogMarkdownInstrumentation {
@@ -135,11 +138,11 @@ export function formatCatalogMarkdown(
     lines.push(`- Tags: ${list(entry.metadata.tags)}`);
     instrumentation.onOutboundLookup?.(entry);
     lines.push(
-      `- Dependencies: ${dependencySummary(entry, dependencyIndexes.outboundBySourceId)}`,
+      `- Dependencies: ${dependencySummary(entry, dependencyIndexes.outboundBySourcePath)}`,
     );
     instrumentation.onInboundLookup?.(entry);
     lines.push(
-      `- Dependents: ${dependentSummary(entry, dependencyIndexes.inboundByResolvedTargetId)}`,
+      `- Dependents: ${dependentSummary(entry, dependencyIndexes.inboundByResolvedTargetPath)}`,
     );
   }
 
@@ -151,8 +154,8 @@ export function prepareCatalogDependencyIndexes(
   catalog: Catalog,
   instrumentation: CatalogMarkdownInstrumentation = {},
 ): CatalogDependencyIndexes {
-  const outboundBySourceId = new Map<string, Dependency[]>();
-  const inboundByResolvedTargetId = new Map<string, Dependency[]>();
+  const outboundBySourcePath = new Map<string, Dependency[]>();
+  const inboundByResolvedTargetPath = new Map<string, Dependency[]>();
   const targetResolver = prepareDependencyTargetResolver(
     catalog.assets,
     instrumentation,
@@ -160,19 +163,27 @@ export function prepareCatalogDependencyIndexes(
 
   for (const dependency of catalog.dependencies) {
     instrumentation.onDependencyIndexed?.(dependency);
-    appendDependency(outboundBySourceId, dependency.from, dependency);
+    appendDependency(
+      outboundBySourcePath,
+      normalizeDependencyReference(dependency.sourcePath),
+      dependency,
+    );
 
     const target = targetResolver(dependency);
     instrumentation.onDependencyTargetResolved?.(dependency, target);
     if (target) {
-      appendDependency(inboundByResolvedTargetId, target.id, dependency);
+      appendDependency(
+        inboundByResolvedTargetPath,
+        normalizeDependencyReference(target.sourcePath),
+        dependency,
+      );
     }
   }
 
   return {
-    outboundBySourceId: readonlyDependencyBuckets(outboundBySourceId),
-    inboundByResolvedTargetId: readonlyDependencyBuckets(
-      inboundByResolvedTargetId,
+    outboundBySourcePath: readonlyDependencyBuckets(outboundBySourcePath),
+    inboundByResolvedTargetPath: readonlyDependencyBuckets(
+      inboundByResolvedTargetPath,
     ),
   };
 }
@@ -180,9 +191,11 @@ export function prepareCatalogDependencyIndexes(
 /** Summarize outgoing dependency edges for one asset. */
 function dependencySummary(
   entry: CatalogEntry,
-  outboundBySourceId: ReadonlyMap<string, readonly Dependency[]>,
+  outboundBySourcePath: ReadonlyMap<string, readonly Dependency[]>,
 ): string {
-  const outbound = outboundBySourceId.get(entry.id) ?? [];
+  const outbound =
+    outboundBySourcePath.get(normalizeDependencyReference(entry.sourcePath)) ??
+    [];
   if (outbound.length === 0) return "(none)";
   return outbound
     .map((dependency) => `${dependency.kind}:${dependency.to}`)
@@ -192,46 +205,16 @@ function dependencySummary(
 /** Summarize incoming dependency edges for one asset. */
 function dependentSummary(
   entry: CatalogEntry,
-  inboundByResolvedTargetId: ReadonlyMap<string, readonly Dependency[]>,
+  inboundByResolvedTargetPath: ReadonlyMap<string, readonly Dependency[]>,
 ): string {
-  const inbound = inboundByResolvedTargetId.get(entry.id) ?? [];
+  const inbound =
+    inboundByResolvedTargetPath.get(
+      normalizeDependencyReference(entry.sourcePath),
+    ) ?? [];
   if (inbound.length === 0) return "(none)";
   return inbound
     .map((dependency) => `${dependency.kind}:${dependency.from}`)
     .join(", ");
-}
-
-interface IndexedAsset {
-  entry: Asset;
-  index: number;
-}
-
-function prepareDependencyTargetResolver(
-  assets: Catalog["assets"],
-  instrumentation: CatalogMarkdownInstrumentation,
-): (dependency: Dependency) => Asset | undefined {
-  const byId = new Map<string, IndexedAsset>();
-  const byNormalizedPath = new Map<string, IndexedAsset>();
-
-  assets.forEach((entry, index) => {
-    instrumentation.onAssetIndexed?.(entry);
-    const indexed = { entry, index };
-    if (!byId.has(entry.id)) byId.set(entry.id, indexed);
-    const normalizedPath = normalizeDependencyReference(entry.sourcePath);
-    if (!byNormalizedPath.has(normalizedPath)) {
-      byNormalizedPath.set(normalizedPath, indexed);
-    }
-  });
-
-  return (dependency) => {
-    const idMatch = byId.get(dependency.to);
-    const pathMatch = byNormalizedPath.get(
-      normalizeDependencyReference(dependency.to),
-    );
-    if (!idMatch) return pathMatch?.entry;
-    if (!pathMatch) return idMatch.entry;
-    return idMatch.index <= pathMatch.index ? idMatch.entry : pathMatch.entry;
-  };
 }
 
 function appendDependency(

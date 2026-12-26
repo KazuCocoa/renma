@@ -458,12 +458,12 @@ function toBomAsset(asset: Asset, associations: BomAssociationIndex): BomAsset {
       compareUtf16CodeUnits(left, right),
     ),
     ...(lifecycle ? { lifecycle } : {}),
-    dependencies: (associations.dependenciesBySource.get(asset.id) ?? []).map(
-      toAssetDependency,
-    ),
-    dependents: (associations.dependentsByTarget.get(asset.id) ?? []).map(
-      toAssetDependent,
-    ),
+    dependencies: (
+      associations.dependenciesBySource.get(asset.sourcePath) ?? []
+    ).map(toAssetDependency),
+    dependents: (
+      associations.dependentsByTarget.get(asset.sourcePath) ?? []
+    ).map(toAssetDependent),
     diagnostics: [
       ...(associations.diagnosticsByPath.get(asset.sourcePath) ?? []),
     ],
@@ -581,9 +581,9 @@ function buildBomAssociationIndex(
   const diagnosticsByPath = new Map<string, Diagnostic[]>();
 
   for (const dependency of dependencies) {
-    addAssociation(dependenciesBySource, dependency.from, dependency);
-    if (dependency.targetId) {
-      addAssociation(dependentsByTarget, dependency.targetId, dependency);
+    addAssociation(dependenciesBySource, dependency.sourcePath, dependency);
+    if (dependency.targetPath) {
+      addAssociation(dependentsByTarget, dependency.targetPath, dependency);
     }
   }
   for (const diagnostic of diagnostics) {

@@ -23,7 +23,7 @@ import { CONTEXT_LENS_DIAGNOSTIC_CODES } from "../src/context-lens.js";
 import { collectRepositorySnapshot } from "../src/repository-evidence.js";
 import type { Finding } from "../src/types/diagnostics.js";
 
-test("workflow checks share lookup evidence while preserving target priority and input order", () => {
+test("workflow checks follow exact paths regardless of duplicate ID order", () => {
   const graph = securityGraphReport();
   const context = (
     id: string,
@@ -44,7 +44,6 @@ test("workflow checks share lookup evidence while preserving target priority and
   graph.nodes.push(
     context("chosen", "contexts/stable.md", "stable"),
     context("chosen", "contexts/archived.md", "archived"),
-    context("path-first", "./contexts/shared.md", "stable"),
     context("path-last", "contexts\\shared.md", "deprecated"),
   );
   graph.edges = (["requires", "optional"] as const).flatMap((kind) => [
@@ -83,15 +82,14 @@ test("workflow checks share lookup evidence while preserving target priority and
         .find((check) => check.id === id)
         ?.evidence?.map((item) => item.message),
       [
-        `${label} context "by-id" resolves to archived asset contexts/archived.md.`,
         `${label} context "by-path" resolves to deprecated asset contexts\\shared.md.`,
       ],
     );
   }
   graph.nodes.reverse();
   assertCheckStatuses(buildReadinessReport(graph), {
-    "workflow.context_closure": "pass",
-    "workflow.optional_context": "pass",
+    "workflow.context_closure": "fail",
+    "workflow.optional_context": "warn",
   });
 });
 

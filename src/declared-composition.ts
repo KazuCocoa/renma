@@ -1079,7 +1079,7 @@ function resolveRoot(
 ): Asset {
   const normalized = normalizeDependencyReference(reference);
   const root =
-    index.assetsById.get(reference) ?? index.assetsByPath.get(normalized);
+    index.assetsByPath.get(normalized) ?? index.assetsById.get(reference);
   if (!root) {
     throw new Error(
       `Declared composition root did not match any asset id or source path: ${reference}`,

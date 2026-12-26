@@ -4,6 +4,7 @@ import { appendFile, mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { bom } from "../src/commands/bom.js";
 import { main } from "../src/cli.js";
 import {
   formatGraphMarkdown,
@@ -1724,4 +1725,137 @@ test("Skill data references cross into Lens assets and stop at opaque files", as
   assert.ok(
     !report.nodes.some((node) => node.sourcePath === "lenses/unused.txt"),
   );
+});
+
+test("full graph and BOM keep the two ends of duplicate IDs separate", async () => {
+  const root = await fixture();
+  for (const name of ["a", "b"]) {
+    await writeSkill(root, name, {
+      id: "same",
+      requiresContext: [`contexts/test/${name}.md`],
+    });
+    await writeContext(root, "test", name, {});
+    await writeFile(
+      path.join(root, `contexts/test/${name}.md`),
+      markdown({ id: "context.same", title: "# Same" }),
+    );
+  }
+  const report = await bom(root);
+  for (const name of ["a", "b"]) {
+    const skill = `skills/${name}/SKILL.md`;
+    const context = `contexts/test/${name}.md`;
+    assert.deepEqual(
+      report.assets
+        .find((a) => a.sourcePath === skill)
+        ?.dependencies.map((d) => d.targetPath),
+      [context],
+    );
+    assert.deepEqual(
+      report.assets
+        .find((a) => a.sourcePath === context)
+        ?.dependents.map((d) => d.sourcePath),
+      [skill],
+    );
+    const result = await withCapturedConsole(() =>
+      main([
+        "graph",
+        root,
+        "--view",
+        "full",
+        "--focus",
+        skill,
+        "--format",
+        "json",
+      ]),
+    );
+    const focused = JSON.parse(result.stdout);
+    assert.equal(focused.nodeCount, 2);
+    assert.equal(focused.edgeCount, 1);
+    assert.equal(focused.edges[0].targetPath, context);
+  }
+});
+
+test("ambiguous context references are visible but do not expand in either direction", async () => {
+  const root = await fixture();
+  await writeSkill(root, "demo", { requiresContext: ["test.a"] });
+  await writeContext(root, "test", "a", {});
+  await writeFile(
+    path.join(root, "contexts/test/b.md"),
+    markdown({ id: "test.a", title: "# B" }),
+  );
+  for (const [view, focus] of [
+    ["dependencies", "demo"],
+    ["asset-impact", "contexts/test/a.md"],
+    ["asset-impact", "contexts/test/b.md"],
+  ] as const) {
+    const result = await withCapturedConsole(() =>
+      main([
+        "graph",
+        root,
+        "--view",
+        view,
+        "--focus",
+        focus,
+        "--format",
+        "json",
+      ]),
+    );
+    const report = JSON.parse(result.stdout);
+    assert.equal(report.nodeCount, 1);
+    assert.deepEqual(
+      report.edges.map((edge: { resolved: boolean }) => edge.resolved),
+      view === "dependencies" ? [false] : [],
+    );
+  }
+});
+
+test("composition and impact keep exact path focus when an ID equals the path", async () => {
+  const root = await fixture();
+  const focus = "contexts/test/main.md";
+  await writeSkill(root, "demo", { id: focus });
+  await writeContext(root, "test", "main", {});
+  for (const view of ["composition", "impact"]) {
+    const result = await withCapturedConsole(() =>
+      main([
+        "graph",
+        root,
+        "--view",
+        view,
+        "--focus",
+        focus,
+        "--format",
+        "json",
+      ]),
+    );
+    assert.equal(result.code, 0);
+    assert.deepEqual(
+      JSON.parse(result.stdout).nodes.map(
+        (n: { sourcePath: string }) => n.sourcePath,
+      ),
+      [focus],
+    );
+  }
+});
+
+test("graph projections keep distinct nodes for duplicate Skill IDs", async () => {
+  const root = await fixture();
+  for (const name of ["a", "b"]) {
+    await writeSkill(root, name, {
+      id: "same",
+      requiresContext: [`${name}.test`],
+    });
+    await writeContext(root, name, "test", {});
+  }
+  const report = await graph(root);
+  for (const view of ["summary", "workflow", "layered"] as const) {
+    const mermaid = formatGraphMermaid(report, view);
+    const id = (file: string) =>
+      "node_" + report.nodes.findIndex((n) => n.sourcePath === file);
+    for (const name of ["a", "b"]) {
+      const from = id(`skills/${name}/SKILL.md`);
+      const to = id(`contexts/${name}/test.md`);
+      const label = view === "layered" ? "requires_context" : "requires";
+      assert.ok(mermaid.includes(`${from} -->|${label}| ${to}`), mermaid);
+    }
+  }
 });
