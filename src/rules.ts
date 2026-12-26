@@ -23,6 +23,10 @@ import {
   normalizeRepositorySkillRelativePath,
 } from "./discovery.js";
 import { collectHelperCommandEvidence } from "./helper-command-evidence.js";
+import {
+  ensureMarkdownSyntaxForDocument,
+  maskMarkdownStructuralEvidence,
+} from "./markdown-syntax.js";
 import { parseAssetMetadata } from "./metadata.js";
 import { DEFAULT_QUALITY_PROFILE } from "./quality-profile.js";
 import {
@@ -40,6 +44,7 @@ import type {
 import type { ScanConfig } from "./types/configuration.js";
 import type { RepositoryPathState } from "./repository-paths.js";
 import {
+  decodePath,
   localSupportReachabilityDepth,
   staticSupportReferences,
 } from "./static-support.js";
@@ -2002,29 +2007,40 @@ function skillContextReferenceNotDeclaredFindings(
   const bodyLineIndexes = markdownBodyLineIndexes(document);
   const matches = new Map<string, { line: number; text: string }>();
 
+  const syntax = ensureMarkdownSyntaxForDocument(document);
+  const ranges = [
+    ...(syntax?.linkSyntax ?? []),
+    ...(syntax?.definitions ?? []),
+  ];
+  const directory = path.posix.dirname(document.artifact.path);
+  function record(value: string, line: number) {
+    if (/^[A-Za-z][A-Za-z0-9+.-]*:/u.test(value)) return;
+    const normalized = path.posix.normalize(value);
+    const target = normalized.startsWith("../")
+      ? path.posix.join(directory, normalized)
+      : normalized;
+    if (!/^contexts?\/.+\.md$/u.test(target)) return;
+    const previous = matches.get(target);
+    if (!previous || line < previous.line) {
+      matches.set(target, {
+        line,
+        text: document.lines[line - 1]?.trim() ?? "",
+      });
+    }
+  }
+
+  for (const link of syntax?.linkTargets ?? []) {
+    record(decodePath(link.target.split(/[?#]/u, 1)[0] ?? ""), link.startLine);
+  }
   for (const index of bodyLineIndexes) {
-    const line = document.lines[index] ?? "";
-    for (const match of line.matchAll(/\bcontexts?\/[^\s`)'"]+\.md\b/gu)) {
-      const referencedPath = match[0];
-      if (!pathBoundaries(line, match.index, referencedPath.length)) {
-        const relative = path.posix.relative(
-          path.posix.dirname(document.artifact.path),
-          referencedPath,
-        );
-        const start = match.index + referencedPath.length - relative.length;
-        if (
-          start < 0 ||
-          !line.startsWith(relative, start) ||
-          !pathBoundaries(line, start, relative.length)
-        )
-          continue;
-      }
-      if (!matches.has(referencedPath)) {
-        matches.set(referencedPath, {
-          line: index + 1,
-          text: line.trim(),
-        });
-      }
+    const original = document.lines[index] ?? "";
+    if (!original.includes("context")) continue;
+    const line = maskMarkdownStructuralEvidence(original, index + 1, ranges);
+    for (const match of line.matchAll(
+      /(?:\.\.\/)*contexts?\/[^\s`)'"|,、，;；\[\]?#]+\.md\b/gu,
+    )) {
+      if (pathBoundaries(line, match.index, match[0].length))
+        record(match[0], index + 1);
     }
   }
 
@@ -2371,8 +2387,8 @@ function pathBoundaries(line: string, start: number, length: number): boolean {
   const before = line.slice(0, start);
   const after = line.slice(start + length);
   return (
-    /(?:^|[\s"'(<\[{:=>*「『（、。：`])(?:\.\/)?$/u.test(before) &&
-    /^(?:$|[?#\s"'`)>\]},;:!*」』）、。！：]|\.(?:\s|$))/u.test(after)
+    /(?:^|[\s"'(<\[{:=>*|,，;；「『（、。：`])(?:\.\/)?$/u.test(before) &&
+    /^(?:$|[?#\s"'`)>\]},;:!*|，；」』）、。！：]|\.(?:\s|$))/u.test(after)
   );
 }
 
