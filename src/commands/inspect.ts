@@ -367,7 +367,7 @@ async function buildInspectSlice(
 ): Promise<InspectSlice> {
   const absolutePath = path.resolve(target);
   const content = await readFile(absolutePath, "utf8");
-  const lines = content.split(/\r?\n/);
+  const lines = content.split(/\r\n|[\r\n]/);
   const { end, start } = parseLineRange(requestedRange, lines.length);
   const slicedText = lines
     .slice(start - 1, end)
