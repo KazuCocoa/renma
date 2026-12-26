@@ -6,6 +6,7 @@ import type { AssetMetadata, CatalogEntry } from "./model.js";
 import {
   AGENT_SKILL_TOP_LEVEL_KEYS,
   CANONICAL_SKILL_METADATA_KEYS,
+  CONTEXT_LENS_SUPPORTED_VERSIONS,
   RENMA_REQUIRED_METADATA_DEFINITIONS,
   REQUIRED_METADATA_CONFIGURATION_KEY,
   type RequiredMetadataPolicyDefinition,
@@ -57,7 +58,9 @@ export function requiredMetadataPolicyDiagnostics(
     if (!required.has(definition.policyKey)) return [];
     const skill = kind === "skill";
     if (skill && !("skillKey" in definition)) return [];
-    const presence = requiredMetadataPresence(document, metadata, definition);
+    const presence = skill
+      ? canonicalSkillPresence(document, definition)
+      : nonSkillPresence(document, metadata, definition, kind);
     if (presence.state === "valid") return [];
     const serializedKey =
       skill && "skillKey" in definition
@@ -107,16 +110,6 @@ export function requiredMetadataPolicyDiagnostics(
       }),
     ];
   });
-}
-
-function requiredMetadataPresence(
-  document: ParsedDocument,
-  metadata: AssetMetadata,
-  definition: RequiredMetadataPolicyDefinition,
-): RequiredMetadataPresence {
-  return document.artifact.kind === "skill"
-    ? canonicalSkillPresence(document, definition)
-    : nonSkillPresence(document, metadata, definition);
 }
 
 function canonicalSkillPresence(
@@ -218,6 +211,7 @@ function nonSkillPresence(
   document: ParsedDocument,
   metadata: AssetMetadata,
   definition: RequiredMetadataPolicyDefinition,
+  kind: CatalogEntry["kind"],
 ): RequiredMetadataPresence {
   const frontmatter = ensureYamlFrontmatterForDocument(document);
   const fields = frontmatter.fields.filter(
@@ -236,7 +230,23 @@ function nonSkillPresence(
   if (malformedEnvelope(frontmatter)) {
     return { state: "invalid", ...(evidence ? { evidence } : {}) };
   }
-  return normalizedPresence(metadata, definition, first!.value, evidence);
+  const presence = normalizedPresence(
+    metadata,
+    definition,
+    first!.value,
+    evidence,
+  );
+  if (
+    presence.state === "valid" &&
+    kind === "context_lens" &&
+    definition.policyKey === "version" &&
+    !CONTEXT_LENS_SUPPORTED_VERSIONS.some(
+      (version) => version === metadata.version,
+    )
+  ) {
+    return { ...presence, state: "invalid" };
+  }
+  return presence;
 }
 
 function normalizedPresence(

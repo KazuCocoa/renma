@@ -1043,3 +1043,32 @@ function artifact(path: string, kind: ArtifactKind, content: string): Artifact {
     content: operationalContent,
   };
 }
+
+test("declared Lens fields must be nonempty scalars even when projection drops the value", () => {
+  for (const invalid of ["[2]", "{}", "null", '""']) {
+    const lens = parseDocument(
+      artifact(
+        "lenses/test.md",
+        "context_lens",
+        "---\nid: lens.demo\npurpose: Review\nscope: " +
+          invalid +
+          "\nversion: " +
+          invalid +
+          "\napplies_to: [context.t]\n---\n# Review\n",
+      ),
+    );
+    const docs = [lens];
+    const report = summarizeContextLensGovernance(
+      docs,
+      buildCatalog(docs).catalog,
+    );
+    for (const code of [
+      "CONTEXT-LENS-UNSUPPORTED-VERSION",
+      "CONTEXT-LENS-UNSUPPORTED-SCOPE",
+    ])
+      assert.ok(
+        report.diagnostics.some((d) => d.code === code),
+        invalid,
+      );
+  }
+});

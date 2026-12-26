@@ -360,24 +360,27 @@ function requiredFieldDiagnostics(document: ParsedDocument): Diagnostic[] {
 
 function unsupportedValueDiagnostics(document: ParsedDocument): Diagnostic[] {
   const diagnostics: Diagnostic[] = [];
+  const fields = ensureYamlFrontmatterForDocument(document).fields;
+  // Invalid scalar values can be omitted from the normalized metadata.
+  const declared = (key: string) => fields.some((field) => field.key === key);
   const type = textMetadata(document, "type");
-  if (type !== undefined && type !== "context_lens") {
+  if (declared("type") && type !== "context_lens") {
     diagnostics.push({
       code: CONTEXT_LENS_DIAGNOSTIC_CODES.UNSUPPORTED_KIND,
       severity: "error",
       path: document.artifact.path,
-      message: `Context lens definition uses unsupported type "${type}". Expected context_lens.`,
+      message: `Context lens definition uses unsupported type "${type ?? "(invalid value)"}". Expected context_lens.`,
       evidence: fieldEvidence(document, "type"),
     });
   }
 
   const scope = textMetadata(document, NON_SKILL_AUXILIARY_METADATA_KEYS.scope);
-  if (scope !== undefined && !SUPPORTED_LENS_SCOPES.has(scope)) {
+  if (declared("scope") && (!scope || !SUPPORTED_LENS_SCOPES.has(scope))) {
     diagnostics.push({
       code: CONTEXT_LENS_DIAGNOSTIC_CODES.UNSUPPORTED_SCOPE,
       severity: "error",
       path: document.artifact.path,
-      message: `Context lens definition uses unsupported scope "${scope}". Expected one of: ${[
+      message: `Context lens definition uses unsupported scope "${scope ?? "(invalid value)"}". Expected one of: ${[
         ...SUPPORTED_LENS_SCOPES,
       ].join(", ")}.`,
       evidence: fieldEvidence(
@@ -388,12 +391,15 @@ function unsupportedValueDiagnostics(document: ParsedDocument): Diagnostic[] {
   }
 
   const version = textMetadata(document, "version");
-  if (version !== undefined && !SUPPORTED_LENS_VERSIONS.has(version)) {
+  if (
+    declared("version") &&
+    (!version || !SUPPORTED_LENS_VERSIONS.has(version))
+  ) {
     diagnostics.push({
       code: CONTEXT_LENS_DIAGNOSTIC_CODES.UNSUPPORTED_VERSION,
       severity: "error",
       path: document.artifact.path,
-      message: `Context lens definition uses unsupported version "${version}". Expected one of: ${[
+      message: `Context lens definition uses unsupported version "${version ?? "(invalid value)"}". Expected one of: ${[
         ...SUPPORTED_LENS_VERSIONS,
       ].join(", ")}.`,
       evidence: fieldEvidence(document, "version"),
@@ -659,7 +665,12 @@ function fieldEvidence(document: ParsedDocument, field: string): Evidence {
       snippet: metadata.raw,
     };
   }
-  return missingFieldEvidence(document, field);
+  const raw = ensureYamlFrontmatterForDocument(document).fields.find(
+    (item) => item.key === field,
+  );
+  return raw
+    ? lineEvidence(document, raw.startLine)
+    : missingFieldEvidence(document, field);
 }
 
 function listItemEvidence(
