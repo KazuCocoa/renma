@@ -541,3 +541,28 @@ test("required review cycles must fit the supported review date range", () => {
     );
   }
 });
+
+test("a required version uses Lens semantics only for Lens assets", () => {
+  const documents = [
+    "lenses/demo.md",
+    "contexts/demo.md",
+    "contexts/lens.md",
+  ].map((path, index) =>
+    document(
+      path,
+      index === 0 ? "context_lens" : "context",
+      "---\nid: demo." +
+        index +
+        "\n" +
+        (index === 2 ? "type: context_lens\n" : "") +
+        "version: 2\n---\n# Demo\n",
+    ),
+  );
+  const result = buildCatalogWithPolicy(documents, ["version"]);
+  assert.deepEqual(
+    policyDiagnostics(result.diagnostics)
+      .map((d) => d.path)
+      .sort(),
+    ["contexts/lens.md", "lenses/demo.md"],
+  );
+});
