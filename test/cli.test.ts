@@ -12,6 +12,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { compareUtf16CodeUnits } from "../src/canonical-json.js";
+import { RepositoryFixture } from "./repository-fixture.js";
 import { main } from "../src/cli.js";
 import { COMMAND_HELP, commandOptionNames } from "../src/cli-help.js";
 import { buildInspectOutline } from "../src/commands/inspect.js";
@@ -3062,4 +3063,33 @@ test("repository commands reject missing and non-directory roots before emitting
       assert.match(result.stderr, /readable repository directory/);
     }
   }
+});
+
+test("semantic split keeps both ancestor and sibling context within the source repository", async (t) => {
+  const repo = await RepositoryFixture.create({ testContext: t });
+  await repo.skill("outer", { body: "Outer guidance" });
+  const outer = await repo.write(
+    "skills/outer/references/current.md",
+    "# Current\n",
+  );
+  const inner = "skills/outer/examples/nested";
+  await repo.write(inner + "/.git", "gitdir: elsewhere");
+  const innerSource = await repo.write(
+    inner + "/contexts/input.md",
+    "# Inner content\n",
+  );
+  const bundle = async (file: string) =>
+    JSON.parse(
+      (
+        await withCapturedConsole(() =>
+          main(["suggest-semantic-split", file, "--format", "json"]),
+        )
+      ).stdout,
+    );
+  const child = await bundle(innerSource);
+  assert.equal(child.context.skill, null);
+  assert.deepEqual(child.context.siblingFiles, []);
+  const parent = await bundle(outer);
+  assert.match(parent.context.skill.text, /Outer guidance/);
+  assert.deepEqual(parent.context.siblingFiles, []);
 });

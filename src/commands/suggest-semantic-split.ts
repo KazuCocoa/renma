@@ -89,7 +89,11 @@ async function buildSemanticSplitReviewBundle(
     sourcePath,
     source ? { source } : {},
   );
-  const skillDir = await findSkillDir(path.dirname(sourcePath));
+  const boundary = sourceOutline.repositoryBoundary;
+  const skillDir = await findSkillDir(
+    path.dirname(sourcePath),
+    boundary.state === "resolved" ? boundary.root : undefined,
+  );
   const skillPath = skillDir ? path.join(skillDir, "SKILL.md") : null;
   // A capped source can also appear under another name in nearby context.
   const identity =
@@ -234,7 +238,10 @@ function renderReviewPrompt(
   ].join("\n")}\n`;
 }
 
-async function findSkillDir(startDir: string): Promise<null | string> {
+async function findSkillDir(
+  startDir: string,
+  root?: string,
+): Promise<null | string> {
   let current = startDir;
   while (true) {
     try {
@@ -247,7 +254,7 @@ async function findSkillDir(startDir: string): Promise<null | string> {
     }
 
     const parent = path.dirname(current);
-    if (parent === current) {
+    if (current === root || parent === current) {
       return null;
     }
     current = parent;
@@ -259,7 +266,7 @@ async function collectSiblingContext(
   isSource: (file: string) => Promise<boolean>,
   maxBytes: number,
 ): Promise<ContextFile[]> {
-  const files = await walk(skillDir);
+  const files = await walk(skillDir, true);
   const contextFiles: ContextFile[] = [];
 
   for (const filePath of files.sort(compareUtf16CodeUnits)) {
@@ -290,8 +297,19 @@ async function collectSiblingContext(
   return contextFiles;
 }
 
-async function walk(dir: string): Promise<string[]> {
+async function walk(dir: string, isRoot = false): Promise<string[]> {
   const entries = await readdir(dir, { withFileTypes: true });
+  if (
+    !isRoot &&
+    entries.some((entry) =>
+      entry.name === ".git"
+        ? entry.isFile() || entry.isDirectory()
+        : (entry.name === "renma.config.json" ||
+            entry.name === "renma.config.jsonc") &&
+          entry.isFile(),
+    )
+  )
+    return [];
   const files: string[] = [];
 
   for (const entry of entries) {
@@ -301,6 +319,7 @@ async function walk(dir: string): Promise<string[]> {
 
     const entryPath = path.join(dir, entry.name);
     if (entry.isDirectory()) {
+      if (isRoot && !CONTEXT_DIRS.has(entry.name)) continue;
       files.push(...(await walk(entryPath)));
     } else if (entry.isFile()) {
       files.push(entryPath);
