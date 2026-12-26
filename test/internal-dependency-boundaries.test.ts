@@ -108,6 +108,7 @@ const TOP_LEVEL_MODULE_LAYERS: ReadonlyMap<string, LayerClassification> =
       "foundation",
       "shared primitives, configuration, and stable contracts",
       [
+        "asset-id.ts",
         "canonical-json.ts",
         "catalog-findings.ts",
         "ci-policy-mode.ts",
