@@ -1,7 +1,6 @@
-import path from "node:path";
-
 import {
   focusedProvenanceTarget,
+  graphFocusMatches,
   type GraphView,
   type GraphReport,
   type GraphNode,
@@ -235,15 +234,7 @@ function focusGraph(report: GraphReport, focus?: string): GraphReport {
 }
 
 function resolveFocusNode(report: GraphReport, focus: string): GraphNode {
-  const pathMatches = report.nodes.filter(
-    (node) =>
-      normalizePath(node.sourcePath) === normalizePath(focus) ||
-      normalizePath(path.resolve(report.root, node.sourcePath)) ===
-        normalizePath(focus),
-  );
-  const focusMatches = pathMatches.length
-    ? pathMatches
-    : report.nodes.filter((node) => node.id === focus);
+  const focusMatches = graphFocusMatches(report.nodes, report.root, focus);
   if (focusMatches.length > 1) {
     throw new CliUserError(
       "graph --focus is ambiguous; use an exact source path: " + focus,
@@ -457,10 +448,6 @@ function provenanceGraphEdge(
       ? { targetKind: target.kind, targetPath: target.sourcePath }
       : {}),
   };
-}
-
-function normalizePath(value: string): string {
-  return value.split(path.sep).join("/");
 }
 
 export function formatGraphMermaid(

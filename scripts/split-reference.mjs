@@ -1,13 +1,14 @@
 #!/usr/bin/env node
-import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { Buffer } from "node:buffer";
+import { Buffer, isUtf8 } from "node:buffer";
 
 const DEFAULT_MAX_BYTES = 8 * 1024;
 
 try {
   const options = parseArgs(process.argv.slice(2));
   const input = await readFile(options.inputPath);
+  if (!isUtf8(input)) throw new Error("The input must be valid UTF-8.");
   const content = input.toString("utf8");
   const parts = splitByLineBoundary(content, options.maxBytes);
   const outputDir = options.outputDir ?? path.dirname(options.inputPath);
@@ -16,17 +17,22 @@ try {
     path.basename(options.inputPath, path.extname(options.inputPath));
   const extension = path.extname(options.inputPath) || ".md";
 
-  await mkdir(outputDir, { recursive: true });
-  await ensureNoExistingParts(outputDir, prefix, extension, options.force);
-
-  const writtenPaths = [];
-  for (const [index, part] of parts.entries()) {
-    const partPath = path.join(
+  const writtenPaths = parts.map((_, index) =>
+    path.join(
       outputDir,
       `${prefix}-${String(index + 1).padStart(2, "0")}${extension}`,
-    );
-    await writeFile(partPath, part, { flag: options.force ? "w" : "wx" });
-    writtenPaths.push(partPath);
+    ),
+  );
+  if (options.force) {
+    await checkForcedOutputs(options.inputPath, writtenPaths);
+  } else {
+    await ensureNoExistingParts(outputDir, prefix, extension);
+  }
+  await mkdir(outputDir, { recursive: true });
+  for (const [index, part] of parts.entries()) {
+    await writeFile(writtenPaths[index], part, {
+      flag: options.force ? "w" : "wx",
+    });
   }
 
   const reconstructed = Buffer.concat(
@@ -121,8 +127,29 @@ function splitByLineBoundary(content, maxBytes) {
   return parts;
 }
 
-async function ensureNoExistingParts(outputDir, prefix, extension, force) {
-  if (force) return;
+// Check all destinations before the first write, including links to the input.
+async function checkForcedOutputs(inputPath, paths) {
+  const source = await stat(inputPath, { bigint: true });
+  const seen = new Set([source.dev + ":" + source.ino]);
+  for (const file of paths) {
+    let existing;
+    try {
+      existing = await stat(file, { bigint: true });
+    } catch (error) {
+      if (error.code === "ENOENT") continue;
+      throw error;
+    }
+    if (!existing.isFile()) throw new Error("Not a regular part file: " + file);
+    const key = existing.dev + ":" + existing.ino;
+    if (seen.has(key))
+      throw new Error(
+        "Refusing to overwrite the input or another part: " + file,
+      );
+    seen.add(key);
+  }
+}
+
+async function ensureNoExistingParts(outputDir, prefix, extension) {
   const existing = await readdir(outputDir).catch((error) => {
     if (error && error.code === "ENOENT") return [];
     throw error;
@@ -145,8 +172,8 @@ function requiredValue(args, index, option) {
 }
 
 function positiveInteger(value, option) {
-  const parsed = Number.parseInt(value, 10);
-  if (!Number.isInteger(parsed) || parsed <= 0) {
+  const parsed = Number(value);
+  if (!/^\d+$/u.test(value) || !Number.isSafeInteger(parsed) || parsed <= 0) {
     throw new Error(`${option} must be a positive integer.`);
   }
   return parsed;

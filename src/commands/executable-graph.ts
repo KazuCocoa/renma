@@ -12,6 +12,7 @@ import {
   type ExecutableSurfaceInvocation,
 } from "../executable-surface-inventory.js";
 import type { AssetOwnership } from "../types/governance.js";
+import { graphFocusMatches } from "../graph-report.js";
 import type {
   ExecutableGraphNodeRole,
   ExecutableGraphProjection,
@@ -255,18 +256,12 @@ export function executableGraphReport(
 
   let selected: GraphNode | undefined;
   if (focus) {
-    const matches = candidateNodes.filter((node) => node.id === focus);
-    selected = candidateNodes.find(
-      (node) =>
-        normalizePath(node.sourcePath) === normalizePath(focus) ||
-        normalizePath(path.resolve(report.root, node.sourcePath)) ===
-          normalizePath(focus),
-    );
-    if (!selected && matches.length > 1)
+    const matches = graphFocusMatches(candidateNodes, report.root, focus);
+    if (matches.length > 1)
       throw new CliUserError(
         `graph --view executable --focus is ambiguous: ${focus}. Use an exact repository-relative path.`,
       );
-    selected ??= matches[0];
+    selected = matches[0];
     if (!selected) {
       throw new CliUserError(
         `graph --view executable --focus did not match any known Skill, Context, Lens, or executable surface: ${focus}. Run renma scan . --format json and inspect executableSurfaceInventory for unresolved evidence.`,
@@ -575,10 +570,6 @@ function uniqueExecutableEdges(
     });
   }
   return [...unique.values()].sort(compareGraphEdges);
-}
-
-function normalizePath(value: string): string {
-  return value.split(path.sep).join("/");
 }
 
 // Support-file evidence retains the physical path even when projected onto its Skill.

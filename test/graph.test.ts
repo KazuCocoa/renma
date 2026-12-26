@@ -1895,3 +1895,42 @@ test("inspect and layered edges retain declared Lens kinds for incorrect and mis
   assert.match(mermaid, /\|requires_lens\|/);
   assert.match(mermaid, /\|requires_lens unresolved\|/);
 });
+
+test("graph focus accepts the same relative path spellings as declared dependencies", async () => {
+  const root = await fixture();
+  await writeSkill(root, "demo", { requiresContext: ["test.a"] });
+  await writeContext(root, "test", "a", {});
+  for (const view of [
+    "full",
+    "composition",
+    "impact",
+    "dependencies",
+    "asset-impact",
+    "executable",
+  ]) {
+    const run = (focus: string) =>
+      withCapturedConsole(() =>
+        main([
+          "graph",
+          root,
+          "--view",
+          view,
+          "--focus",
+          focus,
+          "--format",
+          "json",
+        ]),
+      );
+    const exact = await run("skills/demo/SKILL.md");
+    assert.equal(exact.code, 0, view);
+    for (const ref of [
+      "./skills//demo/SKILL.md",
+      "skills\\demo\\SKILL.md",
+      path.join(root, "skills/demo/SKILL.md"),
+    ]) {
+      const result = await run(ref);
+      assert.equal(result.code, 0, view + " " + ref);
+      assert.deepEqual(JSON.parse(result.stdout), JSON.parse(exact.stdout));
+    }
+  }
+});
