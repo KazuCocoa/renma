@@ -120,8 +120,8 @@ function analyzeStaticSupportReferences(
   ];
   const bodyStartIndex =
     markdownBodyStartLineForArtifact(document.artifact, document.lines) - 1;
-  for (let index = 0; index < document.lines.length; index += 1) {
-    const line = document.lines[index] ?? "";
+  for (const { raw: line, line: lineNumber } of localSupportLines(document)) {
+    const index = lineNumber - 1;
     const explicitValues: Array<{
       raw: string;
       value: string;
@@ -812,8 +812,7 @@ function* jsonSupportTokens(
     if (content[start] !== '"' || content[end - 1] !== '"') continue;
     if (content[scanner.getTokenOffset()] === ":") continue;
     const value = content.slice(start + 1, end - 1);
-    if (isQuotedSupportPath(value))
-      yield { value, raw: content.slice(start, end), line };
+    yield { value, raw: content.slice(start, end), line };
   }
 }
 
@@ -829,13 +828,12 @@ function* csvSupportTokens(
     if (raw.startsWith('"')) {
       const breaks = raw.match(/\r\n|[\r\n]/gu)?.length ?? 0;
       const value = raw.slice(1, -1);
-      if (!breaks && raw.endsWith('"') && isQuotedSupportPath(value))
-        yield { value, raw, line };
+      if (!breaks && raw.endsWith('"')) yield { value, raw, line };
       line += breaks;
     } else if (raw.startsWith("\n") || raw.startsWith("\r")) {
       line++;
     } else {
-      yield* textSupportTokens(raw, line, artifact);
+      yield { raw, value: raw, line };
     }
   }
 }
@@ -868,6 +866,25 @@ function* textSupportTokens(
   }
 }
 
+// Share field boundaries while keeping Skill-relative paths and basename matching local.
+function structuredSupportFields(artifact: ParsedDocument["artifact"]) {
+  if (artifact.markdownParserEligible) return;
+  if (/\.json[cl]?$/iu.test(artifact.path))
+    return jsonSupportTokens(artifact.content);
+  if (/\.csv$/iu.test(artifact.path)) return csvSupportTokens(artifact);
+}
+
+function* localSupportLines(document: ParsedDocument) {
+  const fields = structuredSupportFields(document.artifact);
+  if (fields) {
+    yield* fields;
+    return;
+  }
+  for (const [index, raw] of document.lines.entries()) {
+    yield { raw, line: index + 1 };
+  }
+}
+
 function* repositoryReferenceTokens(
   document: ParsedDocument,
   bodyStart: number,
@@ -875,12 +892,15 @@ function* repositoryReferenceTokens(
 ): Generator<RepositoryReferenceToken> {
   const dataSource = !document.artifact.markdownParserEligible;
   if (dataSource && directLinksOnly) return;
-  if (dataSource && /\.json[cl]?$/iu.test(document.artifact.path)) {
-    yield* jsonSupportTokens(document.artifact.content);
-    return;
-  }
-  if (dataSource && /\.csv$/iu.test(document.artifact.path)) {
-    yield* csvSupportTokens(document.artifact);
+  const fields = structuredSupportFields(document.artifact);
+  if (fields) {
+    for (const field of fields) {
+      if (!field.raw.startsWith('"')) {
+        yield* textSupportTokens(field.raw, field.line, document.artifact);
+      } else if (isQuotedSupportPath(field.value)) {
+        yield field;
+      }
+    }
     return;
   }
   const syntax = ensureMarkdownSyntaxForDocument(document);
