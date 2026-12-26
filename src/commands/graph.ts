@@ -642,7 +642,7 @@ export function formatGraphMarkdown(
   } else {
     for (const node of report.nodes) {
       lines.push(
-        `| ${tableText(node.id + (node.releaseVersion ? ` @${node.releaseVersion}` : ""))} | ${node.kind} | ${node.sourcePath} | ${formatOwnership(node.ownership)} | ${node.status ?? ""} | ${node.tags.join(", ")} |`,
+        `| ${tableText(node.id + (node.releaseVersion ? ` @${node.releaseVersion}` : ""))} | ${node.kind} | ${tableText(node.sourcePath)} | ${tableText(formatOwnership(node.ownership))} | ${node.status ?? ""} | ${tableText(node.tags.join(", "))} |`,
       );
     }
   }
@@ -660,7 +660,7 @@ export function formatGraphMarkdown(
   } else {
     for (const edge of report.edges) {
       lines.push(
-        `| ${edge.from} | ${tableText(edge.kind + bindingLabel(edge))} | ${edge.to} | ${edge.resolved ? "yes" : "no"} | ${edgeTarget(edge)} |`,
+        `| ${tableText(edge.from)} | ${tableText(edge.kind + bindingLabel(edge))} | ${tableText(edge.to)} | ${edge.resolved ? "yes" : "no"} | ${tableText(edgeTarget(edge))} |`,
       );
     }
   }

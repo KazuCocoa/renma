@@ -19,6 +19,37 @@ import { CONTEXT_LENS_DIAGNOSTIC_CODES } from "../src/context-lens.js";
 import { classifyAssetPath } from "../src/discovery.js";
 import { scan } from "../src/scanner.js";
 
+test("inspect preserves Context callers without labeling them as Skills in Lens chains", async () => {
+  const root = await fixture();
+  await mkdir(path.join(root, "contexts"));
+  await mkdir(path.join(root, "lenses"));
+  await writeFile(
+    path.join(root, "contexts", "caller.md"),
+    "---\nid: context.caller\nrequires_lens: [lens.review]\n---\n# Caller\n",
+  );
+  await writeFile(
+    path.join(root, "contexts", "real.md"),
+    "---\nid: context.real\n---\n# Real\n",
+  );
+  const lens = path.join(root, "lenses", "review.md");
+  await writeFile(
+    lens,
+    "---\nid: lens.review\npurpose: Review\napplies_to: [context.real]\n---\n# Review\n",
+  );
+  const outline = await buildInspectOutline(lens);
+  assert.equal(outline.asset?.inboundDependents[0]?.kind, "requires_lens");
+  assert.deepEqual(outline.asset?.relationshipChains, []);
+  await mkdir(path.join(root, "skills", "demo"), { recursive: true });
+  await writeFile(
+    path.join(root, "skills", "demo", "SKILL.md"),
+    "---\nname: demo\ndescription: Review changes.\nmetadata:\n  renma.id: skill.demo\n  renma.requires-lens: '[\"lens.review\"]'\n---\n# Demo\n",
+  );
+  const mixed = await buildInspectOutline(lens);
+  assert.deepEqual(mixed.asset?.relationshipChains, [
+    { skill: "skill.demo", lens: "lens.review", context: "context.real" },
+  ]);
+});
+
 test("scan discovers default artifacts and emits deterministic findings", async () => {
   const root = await fixture();
   await mkdir(path.join(root, "skills", "demo"), { recursive: true });

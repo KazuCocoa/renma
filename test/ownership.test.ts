@@ -4,6 +4,8 @@ import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { graph, formatGraphMarkdown } from "../src/commands/graph.js";
+import { RepositoryFixture } from "./repository-fixture.js";
 import { main } from "../src/cli.js";
 import {
   formatOwnershipMarkdown,
@@ -520,3 +522,26 @@ function markdown(metadata: {
     "",
   ].join("\n");
 }
+
+test("graph and ownership escape delimiters in asset and edge cells", async (t) => {
+  const repo = await RepositoryFixture.create({ testContext: t });
+  await repo.write(
+    "contexts/demo.md",
+    "---\nid: 'context.a|b'\nowner: 'docs|api'\ntags: ['a|b']\n---\n# Demo\n",
+  );
+  await repo.skill("demo", {
+    metadata: { "requires-context": '["context.a|b"]' },
+  });
+  const full = formatGraphMarkdown(await graph(repo.root), "full");
+  for (const output of [
+    full,
+    formatOwnershipMarkdown(await ownership(repo.root)),
+  ]) {
+    const row = output
+      .split("\n")
+      .find((line) => line.startsWith("| context.a\\|b "));
+    assert.ok(row?.includes("docs\\|api"));
+    assert.ok(row?.includes("a\\|b"));
+  }
+  assert.ok(full.includes("| requires | context.a\\|b | yes | context.a\\|b "));
+});
