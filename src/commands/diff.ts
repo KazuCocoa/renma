@@ -1748,7 +1748,8 @@ async function gitOutput(cwd: string, args: string[]): Promise<string> {
     const { stdout } = await execFile("git", ["-C", cwd, ...args], {
       maxBuffer: 1024 * 1024 * 20,
     });
-    return stdout.trim();
+    // Git terminates --show-toplevel with LF. All preceding bytes belong to the path.
+    return stdout.replace(/\n$/, "");
   } catch (error) {
     if (error instanceof Error) {
       const output = [
