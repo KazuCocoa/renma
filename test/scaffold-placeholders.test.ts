@@ -5,6 +5,10 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 
+import {
+  parseRenmaFrontmatter,
+  parseAgentSkillFrontmatter,
+} from "../src/yaml-frontmatter.js";
 import { main } from "../src/cli.js";
 import { readiness } from "../src/commands/readiness.js";
 import { buildScaffoldBundle } from "../src/commands/scaffold.js";
@@ -306,3 +310,79 @@ function markerText(name: RenmaScaffoldPlaceholderName): string {
   assert.ok(marker);
   return marker.text;
 }
+
+test("scaffold YAML preserves string metadata and Unicode identities", () => {
+  for (const name of ["true", "123", "翻訳"]) {
+    const bundle = buildScaffoldBundle({
+      kind: "skill",
+      targetPath: `skills/${name}/SKILL.md`,
+      format: "json",
+      owner: "@qa",
+    });
+    const parsed = parseAgentSkillFrontmatter(bundle.content);
+    assert.deepEqual(parsed.errors, []);
+    assert.equal(parsed.values.name, name);
+    assert.equal(bundle.id, name);
+    assert.equal(
+      (parsed.values.metadata as Record<string, unknown>)["renma.id"],
+      name,
+    );
+  }
+  for (const [kind, targetPath, id] of [
+    ["context", "contexts/翻訳.md", "context.翻訳"],
+    ["context", "contexts/開発.md", "context.開発"],
+    ["context_lens", "lenses/確認.md", "lens.確認"],
+  ] as const) {
+    const metadata = {
+      owner: "@qa",
+      title: "Setup: iOS",
+      tags: ["true", "123", "a # b", "@test"],
+    };
+    const bundle = buildScaffoldBundle({
+      kind,
+      targetPath,
+      format: "json",
+      ...metadata,
+    });
+    const parsed = parseRenmaFrontmatter(bundle.content);
+    assert.deepEqual(parsed.errors, []);
+    assert.equal(parsed.values.id, id);
+    assert.equal(parsed.values.owner, metadata.owner);
+    assert.equal(parsed.values.title, metadata.title);
+    assert.deepEqual(parsed.values.tags, metadata.tags);
+  }
+});
+
+test("punctuation-only filenames require an explicit scaffold ID", () => {
+  const options = {
+    kind: "context",
+    targetPath: "contexts/---.md",
+    format: "json",
+  } as const;
+  assert.throws(() => buildScaffoldBundle(options), /--id/);
+  assert.throws(
+    () => buildScaffoldBundle({ ...options, targetPath: "contexts/.md" }),
+    /--id/,
+  );
+  const explicit = buildScaffoldBundle({ ...options, id: "true" });
+  assert.equal(parseRenmaFrontmatter(explicit.content).values.id, "true");
+});
+
+test("absolute scaffold paths infer IDs inside the nearest repository", async (t) => {
+  const workspace = await mkdtemp(path.join(os.tmpdir(), "renma-ids-"));
+  t.after(() => rm(workspace, { recursive: true, force: true }));
+  const root = path.join(workspace, "skills", "contexts", "lenses", "project");
+  await mkdir(path.join(root, ".git"), { recursive: true });
+  for (const [kind, file, id] of [
+    ["skill", "skills/翻訳/SKILL.md", "翻訳"],
+    ["context", "contexts/翻訳.md", "context.翻訳"],
+    ["context_lens", "lenses/翻訳.md", "lens.翻訳"],
+  ] as const) {
+    const bundle = buildScaffoldBundle({
+      kind,
+      targetPath: path.join(root, file),
+      format: "json",
+    });
+    assert.equal(bundle.id, id);
+  }
+});
