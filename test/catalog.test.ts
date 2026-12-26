@@ -455,6 +455,46 @@ requires_context:
   );
 });
 
+test("blank YAML list items do not shift dependency and lifecycle evidence", () => {
+  const document = parseDocument(
+    artifact(
+      "contexts/demo.md",
+      "context",
+      `---
+id: context.demo
+requires_context:
+  - ""
+  - context.first
+  - "  "
+  - context.second
+superseded_by: [
+  "",
+  context.replacement
+]
+---
+# Demo
+`,
+    ),
+  );
+  const { catalog } = buildCatalog([document]);
+  const byTarget = new Map(
+    catalog.dependencies.map((dependency) => [
+      dependency.to,
+      dependency.evidence,
+    ]),
+  );
+  assert.equal(byTarget.size, 3);
+  for (const [target, line] of [
+    ["context.first", 5],
+    ["context.second", 7],
+    ["context.replacement", 10],
+  ] as const) {
+    const evidence = byTarget.get(target);
+    assert.equal(evidence?.startLine, line, target);
+    assert.ok(evidence?.snippet?.includes(target), target);
+  }
+});
+
 test("buildCatalog uses metadata field evidence on dependency edges", () => {
   const { catalog } = buildCatalog([
     parseDocument(
