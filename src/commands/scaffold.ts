@@ -67,6 +67,15 @@ interface ScaffoldBundle {
 export async function runScaffoldCommand(
   options: ScaffoldOptions,
 ): Promise<number> {
+  if (
+    options.format === "file" &&
+    path.sep === "/" &&
+    options.targetPath.includes("\\")
+  ) {
+    throw new CliUserError(
+      "Use forward slashes for scaffold target paths on this platform.",
+    );
+  }
   const handoff = options.handoffPath
     ? await readSkillAuthoringHandoff(options.handoffPath)
     : undefined;
@@ -645,8 +654,7 @@ function inferId(kind: ScaffoldKind, targetPath: string): string {
   }
 
   if (kind === "context_lens") {
-    const lensRoot = normalized.indexOf("lenses");
-    const parts = normalized.slice(lensRoot >= 0 ? lensRoot + 1 : 0);
+    const parts = normalized[0] === "lenses" ? normalized.slice(1) : normalized;
     return parts[0] === "lens" ? parts.join(".") : ["lens", ...parts].join(".");
   }
 
