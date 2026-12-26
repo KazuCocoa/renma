@@ -2567,3 +2567,42 @@ test("suppressed support paths and replacement changes keep distinct identities"
     "contexts/b.md",
   ]);
 });
+
+test("Markdown diff and CI show structured ownership and literal asset values", () => {
+  const endpoint = (owner: string) =>
+    snapshot("ref", {
+      nodes: [
+        {
+          id: "helper`script",
+          sourcePath: "contexts/scripts/check.js",
+          kind: "script",
+          statusReason: "Review `" + owner + "`\non Monday",
+          ownership: {
+            declaredOwner: null,
+            effectiveOwner: owner,
+            source: "inherited",
+            candidates: [
+              {
+                id: "context.demo",
+                sourcePath: "contexts/demo.md",
+                declaredOwner: owner,
+                references: [],
+              },
+            ],
+          },
+        },
+      ],
+    });
+  const report = buildDiffReport("/repo", endpoint("one"), endpoint("two"));
+  for (const text of [
+    formatDiff(report, "markdown"),
+    formatCiReport(buildCiReportFromDiff(report), "markdown"),
+  ]) {
+    assert.match(
+      text,
+      /ownership: .*"effectiveOwner":"one".* -> .*"effectiveOwner":"two"/,
+    );
+    assert.ok(text.includes("``helper`script``"));
+    assert.ok(text.includes("``Review `two`\\non Monday``"));
+  }
+});
