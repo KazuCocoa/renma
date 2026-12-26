@@ -4,6 +4,7 @@ import path from "node:path";
 import { compareUtf16CodeUnits } from "../canonical-json.js";
 import { classifyContent } from "../discovery.js";
 import type { InspectOutline } from "../evidence/inspect.js";
+import { formatMarkdownInlineCode } from "../renderers/markdown-inline-code.js";
 import { formatVersionedJsonDocument } from "../report.js";
 import { buildInspectOutline } from "./inspect.js";
 
@@ -176,15 +177,15 @@ function renderReviewPrompt(
     "Infer the best split direction as a human maintainer would. For example, choose platform-specific files only if the content itself separates macOS/Linux, Windows, etc. If the better boundary is setup phase, troubleshooting area, tool, workflow mode, audience, prerequisite, verification, or something else, choose that instead.",
     "",
     "Use deterministic inspection helpers when the outline is not enough. Prefer these helpers over ad hoc cat/sed calls so token usage stays low:",
-    `- Outline: \`${semanticSplitReviewBundle.helperCommands.outline}\``,
-    `- Exact slice: \`${semanticSplitReviewBundle.helperCommands.sliceExample}\``,
+    `- Outline: ${formatMarkdownInlineCode(semanticSplitReviewBundle.helperCommands.outline)}`,
+    `- Exact slice: ${formatMarkdownInlineCode(semanticSplitReviewBundle.helperCommands.sliceExample)}`,
     "",
     "Do not rewrite files. Return only a proposal.",
     "",
     "Return strict JSON with this shape:",
     "",
     fence(`{
-  "source": "${source.path}",
+  "source": ${JSON.stringify(source.path)},
   "shouldSplit": true,
   "splitDirection": "one sentence describing the semantic boundary",
   "suggestedFiles": [
@@ -367,7 +368,7 @@ async function readLimitedBytes(filePath: string, maxBytes: number) {
 }
 
 function previewMarkdown(text: string): string {
-  const lines = text.split(/\n/);
+  const lines = text.split(/\r\n?|\n/u);
   const preview: string[] = [];
 
   for (const line of lines) {
