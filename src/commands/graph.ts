@@ -709,38 +709,25 @@ function graphViewReport(report: GraphReport, view: GraphView): GraphReport {
   if (view === "full" || view === "layered") return { ...report, view };
 
   const nodeMap = new Map<string, GraphNode>();
-  const groupMembers = new Map<string, Set<string>>();
-  const nodeProjection = new Map<string, string>();
-
+  const projectedByPath = new Map<string, GraphNode>();
   for (const node of report.nodes) {
     const projection = projectedNode(node, view);
-    nodeProjection.set(node.id, projection.id);
-    nodeProjection.set(node.sourcePath, projection.id);
-    if (!nodeMap.has(projection.id)) {
-      nodeMap.set(projection.id, projection);
-      if (projection.groupedCount !== undefined) {
-        groupMembers.set(projection.id, new Set());
-      }
-    }
-    if (projection.groupedCount !== undefined) {
-      groupMembers.get(projection.id)?.add(node.id);
-    }
-  }
-
-  for (const [id, members] of groupMembers) {
-    const node = nodeMap.get(id);
-    if (node) node.groupedCount = members.size;
+    const key = projection.sourcePath;
+    const group = nodeMap.get(key) ?? projection;
+    if (group.groupedCount !== undefined) group.groupedCount++;
+    nodeMap.set(key, group);
+    projectedByPath.set(node.sourcePath, group);
   }
 
   const edgeMap = new Map<string, GraphEdge>();
   for (const edge of report.edges) {
-    const from = nodeProjection.get(edge.from) ?? edge.from;
-    const targetId = edge.targetId
-      ? (nodeProjection.get(edge.targetId) ?? edge.targetId)
+    const source = projectedByPath.get(edge.sourcePath);
+    const target = edge.targetPath
+      ? projectedByPath.get(edge.targetPath)
       : undefined;
-    const targetPath = edge.targetPath
-      ? (nodeProjection.get(edge.targetPath) ?? edge.targetPath)
-      : undefined;
+    const from = source?.id ?? edge.from;
+    const targetId = target?.id ?? edge.targetId;
+    const targetPath = target?.sourcePath ?? edge.targetPath;
     const to = edge.resolved
       ? (targetId ?? edge.to)
       : unresolvedGroupId(edge.to, view);
@@ -757,12 +744,13 @@ function graphViewReport(report: GraphReport, view: GraphView): GraphReport {
     }
 
     if (
-      from === to &&
+      source &&
+      source === target &&
       !edge.bindings?.length &&
       !edge.bindingDiagnostics?.length
     )
       continue;
-    const key = `${from}\0${edge.kind}\0${to}\0${edge.resolved ? "1" : "0"}${edge.bindings?.length || edge.bindingDiagnostics?.length ? JSON.stringify([edge.sourcePath, edge.declaration, edge.declarationIndex, edge.to]) : ""}`;
+    const key = `${source?.sourcePath ?? from}\0${edge.kind}\0${targetPath ?? to}\0${edge.resolved ? "1" : "0"}${edge.bindings?.length || edge.bindingDiagnostics?.length ? JSON.stringify([edge.sourcePath, edge.declaration, edge.declarationIndex, edge.to]) : ""}`;
     if (!edgeMap.has(key)) {
       edgeMap.set(key, {
         ...(edge.bindings ? { bindings: edge.bindings } : {}),

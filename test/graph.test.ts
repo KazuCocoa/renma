@@ -1837,22 +1837,25 @@ test("composition and impact keep exact path focus when an ID equals the path", 
   }
 });
 
-test("layered Mermaid uses distinct nodes for duplicate Skill IDs", async () => {
+test("graph projections keep distinct nodes for duplicate Skill IDs", async () => {
   const root = await fixture();
   for (const name of ["a", "b"]) {
     await writeSkill(root, name, {
       id: "same",
-      requiresContext: [`test.${name}`],
+      requiresContext: [`${name}.test`],
     });
-    await writeContext(root, "test", name, {});
+    await writeContext(root, name, "test", {});
   }
   const report = await graph(root);
-  const mermaid = formatGraphMermaid(report, "layered");
-  const id = (file: string) =>
-    "node_" + report.nodes.findIndex((n) => n.sourcePath === file);
-  for (const name of ["a", "b"]) {
-    const from = id(`skills/${name}/SKILL.md`);
-    const to = id(`contexts/test/${name}.md`);
-    assert.ok(mermaid.includes(`${from} -->|requires_context| ${to}`));
+  for (const view of ["summary", "workflow", "layered"] as const) {
+    const mermaid = formatGraphMermaid(report, view);
+    const id = (file: string) =>
+      "node_" + report.nodes.findIndex((n) => n.sourcePath === file);
+    for (const name of ["a", "b"]) {
+      const from = id(`skills/${name}/SKILL.md`);
+      const to = id(`contexts/${name}/test.md`);
+      const label = view === "layered" ? "requires_context" : "requires";
+      assert.ok(mermaid.includes(`${from} -->|${label}| ${to}`), mermaid);
+    }
   }
 });
