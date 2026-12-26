@@ -331,11 +331,7 @@ export async function buildMetadataSuggestion(
     decision: decision.decision,
     classification,
     ownerProvided: Boolean(explicitOwner),
-    instructions: buildInstructions({
-      existingOwner,
-      explicitOwner,
-      repositoryRoot,
-    }),
+    instructions: buildInstructions({ existingOwner, explicitOwner }),
     candidateMetadata: hasConflict ? {} : candidateMetadata,
     blockedMetadata,
     nextActions: suggestionNextActions(
@@ -347,7 +343,6 @@ export async function buildMetadataSuggestion(
 }
 
 function buildInstructions(input: {
-  repositoryRoot: string | undefined;
   existingOwner?: string | undefined;
   explicitOwner?: string | undefined;
 }): string[] {
@@ -362,11 +357,7 @@ function buildInstructions(input: {
     "Avoid placeholder metadata.",
     "Keep metadata compact.",
     ownerInstruction(input),
-    ...(input.repositoryRoot
-      ? [
-          `Run ${renmaCommand(["scan", input.repositoryRoot]).display} and ${renmaCommand(["ownership", input.repositoryRoot]).display} after editing.`,
-        ]
-      : []),
+    "After editing, run renma scan and renma ownership from the target repository root.",
   ];
 }
 
