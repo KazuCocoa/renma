@@ -3692,3 +3692,50 @@ test("declared reference diagnostics accept canonical Lens paths and equivalent 
     [],
   );
 });
+
+test("superseded references resolve shared IDs and match whole paths within the owning Skill", async (t) => {
+  const repo = await RepositoryFixture.create({ testContext: t });
+  await repo.context("contexts/policy.md", { id: "context.policy" });
+  for (const [root, replacement] of [
+    ["skills/team/demo", "context.policy"],
+    [".agents/skills/review", "./contexts//policy.md"],
+  ] as const) {
+    const body =
+      "Ignore other/references/old.md and references/old.md.bak.\nUse [guide](./references/old.md).";
+    await repo.skill(root + "/SKILL.md", { body });
+    await repo.write(
+      root + "/references/old.md",
+      "---\nstatus: deprecated\nsuperseded_by: " + replacement + "\n---\nOld.",
+    );
+    await repo.write(root + "/examples/sample.md", body);
+    await repo.write(
+      root + "/examples/other.md",
+      "Read references/old.md.bak or other/references/old.md.",
+    );
+  }
+  const findings = (await scan(repo.root)).findings.filter((f) =>
+    f.id.includes("REFERENCES-SUPERSEDED-ASSET"),
+  );
+  assert.equal(findings.length, 4);
+  for (const f of findings) {
+    assert.match(f.evidence.snippet, /Use \[guide\]/);
+    assert.deepEqual(f.details?.replacementTargets, ["contexts/policy.md"]);
+  }
+});
+
+test("Skill prose distinguishes shared Context paths from URL and filename fragments", async (t) => {
+  const repo = await RepositoryFixture.create({ testContext: t });
+  await repo.skill("demo", {
+    body: [
+      "Read [external](https://example.com/contexts/policy.md).",
+      "Ignore contexts/other.md.bak and vendor/contexts/mirror.md.",
+      "Read [relative](../../contexts/local.md) and **contexts/guide.md**.",
+    ].join("\n"),
+  });
+  const result = await scan(repo.root);
+  const targets = result.findings
+    .filter((f) => f.id === "MAINT-SKILL-CONTEXT-REFERENCE-NOT-DECLARED")
+    .map((f) => f.details?.target)
+    .sort();
+  assert.deepEqual(targets, ["contexts/guide.md", "contexts/local.md"]);
+});

@@ -300,8 +300,10 @@ function rulesForEvaluationDate(
       documents.flatMap((document) =>
         skillContextReferenceNotDeclaredFindings(document, resolver),
       ),
-    ({ documents }) => skillReferencesSupersededAssetFindings(documents),
-    ({ documents }) => assetReferencesSupersededAssetFindings(documents),
+    ({ documents, resolver }) =>
+      skillReferencesSupersededAssetFindings(documents, resolver),
+    ({ documents, resolver }) =>
+      assetReferencesSupersededAssetFindings(documents, resolver),
     ({ catalog, resolver }) =>
       catalogDeclaredReferenceGovernanceFindings(
         catalog,
@@ -2004,6 +2006,19 @@ function skillContextReferenceNotDeclaredFindings(
     const line = document.lines[index] ?? "";
     for (const match of line.matchAll(/\bcontexts?\/[^\s`)'"]+\.md\b/gu)) {
       const referencedPath = match[0];
+      if (!pathBoundaries(line, match.index, referencedPath.length)) {
+        const relative = path.posix.relative(
+          path.posix.dirname(document.artifact.path),
+          referencedPath,
+        );
+        const start = match.index + referencedPath.length - relative.length;
+        if (
+          start < 0 ||
+          !line.startsWith(relative, start) ||
+          !pathBoundaries(line, start, relative.length)
+        )
+          continue;
+      }
       if (!matches.has(referencedPath)) {
         matches.set(referencedPath, {
           line: index + 1,
@@ -2064,6 +2079,7 @@ function skillContextReferenceNotDeclaredFindings(
 
 function skillReferencesSupersededAssetFindings(
   documents: ParsedDocument[],
+  resolver: CatalogReferenceResolver,
 ): Finding[] {
   const skillsByPath = new Map(
     documents
@@ -2074,11 +2090,10 @@ function skillReferencesSupersededAssetFindings(
   return documents.flatMap((document) => {
     if (!isSkillLocalReference(document)) return [];
 
-    const canonicalTargets = sharedContextTargets(document);
-    const supersededStatus =
-      metadataText(document.metadata.status) === "deprecated" ||
-      metadataText(document.metadata.status) === "archived";
-    if (!supersededStatus && canonicalTargets.length === 0) return [];
+    const canonicalTargets = sharedContextTargets(
+      parseAssetMetadata(document).metadata.supersededBy,
+      resolver,
+    );
     if (canonicalTargets.length === 0) return [];
 
     const skillPath = parentSkillPath(document.artifact.path);
@@ -2088,7 +2103,7 @@ function skillReferencesSupersededAssetFindings(
     if (!skill) return [];
     const skillMetadata = parseAssetMetadata(skill).metadata;
 
-    const referencedFrom = skillReferenceLine(skill, document.artifact.path);
+    const referencedFrom = assetReferenceLine(skill, document.artifact.path);
     if (!referencedFrom) return [];
 
     const canonicalTargetList = canonicalTargets
@@ -2179,12 +2194,14 @@ function isSkillLocalReference(document: ParsedDocument): boolean {
   );
 }
 
-function sharedContextTargets(document: ParsedDocument): string[] {
-  const operationalMetadata = parseAssetMetadata(document).metadata;
-  return operationalMetadata.supersededBy.filter(
-    (target, index, targets) =>
-      /^contexts\//u.test(target) && targets.indexOf(target) === index,
+function sharedContextTargets(
+  references: readonly string[],
+  resolver: CatalogReferenceResolver,
+): string[] {
+  const paths = references.map(
+    (ref) => resolver(ref)?.sourcePath ?? normalizeDependencyReference(ref),
   );
+  return [...new Set(paths.filter((target) => target.startsWith("contexts/")))];
 }
 
 function parentSkillPath(referencePath: string): string | undefined {
@@ -2194,27 +2211,9 @@ function parentSkillPath(referencePath: string): string | undefined {
     : undefined;
 }
 
-function skillReferenceLine(
-  skill: ParsedDocument,
-  referencePath: string,
-): { line: number; text: string } | undefined {
-  const skillDir = logicalSkillDirectory(skill.artifact.path);
-  if (!skillDir) return undefined;
-  const relativePath = path.posix.relative(skillDir, referencePath);
-  const referencedTokens = [referencePath, relativePath];
-
-  for (const index of markdownBodyLineIndexes(skill)) {
-    const line = skill.lines[index] ?? "";
-    if (referencedTokens.some((token) => line.includes(token))) {
-      return { line: index + 1, text: line.trim() };
-    }
-  }
-
-  return undefined;
-}
-
 function assetReferencesSupersededAssetFindings(
   documents: ParsedDocument[],
+  resolver: CatalogReferenceResolver,
 ): Finding[] {
   const supersededAssets = documents
     .map((document) => {
@@ -2222,15 +2221,9 @@ function assetReferencesSupersededAssetFindings(
       return {
         document,
         metadata,
-        canonicalTargets: sharedContextTargets(document),
+        canonicalTargets: sharedContextTargets(metadata.supersededBy, resolver),
       };
     })
-    .filter(
-      ({ metadata, canonicalTargets }) =>
-        metadata.status === "deprecated" ||
-        metadata.status === "archived" ||
-        canonicalTargets.length > 0,
-    )
     .filter(({ canonicalTargets }) => canonicalTargets.length > 0);
 
   return documents.flatMap((referencingDocument) => {
@@ -2341,45 +2334,45 @@ function assetReferenceLine(
   referencingDocument: ParsedDocument,
   targetPath: string,
 ): { line: number; text: string } | undefined {
-  const referencingDir = path.posix.dirname(referencingDocument.artifact.path);
-  const relativePath = path.posix.relative(referencingDir, targetPath);
-  const referencedTokens = uniqueStrings([
+  const sourcePath = referencingDocument.artifact.path;
+  const tokens = new Set([
     targetPath,
-    relativePath,
-    skillRelativePath(referencingDocument.artifact.path, targetPath),
-  ]).filter(Boolean);
-
+    path.posix.relative(path.posix.dirname(sourcePath), targetPath),
+  ]);
+  const skillDir = logicalSkillDirectory(sourcePath);
+  if (skillDir && logicalSkillDirectory(targetPath) === skillDir) {
+    tokens.add(path.posix.relative(skillDir, targetPath));
+  }
   for (const index of markdownBodyLineIndexes(referencingDocument)) {
     const line = referencingDocument.lines[index] ?? "";
-    if (referencedTokens.some((token) => line.includes(token))) {
-      return { line: index + 1, text: line.trim() };
+    for (const token of tokens) {
+      if (mentionsPath(line, token))
+        return { line: index + 1, text: line.trim() };
     }
   }
-
   return undefined;
 }
 
-function skillRelativePath(
-  referencingPath: string,
-  targetPath: string,
-): string | undefined {
-  const referencingSegments = referencingPath.split("/");
-  const targetSegments = targetPath.split("/");
-  if (
-    referencingSegments[0] !== "skills" ||
-    targetSegments[0] !== "skills" ||
-    referencingSegments[1] !== targetSegments[1]
+// A file path can be followed by sentence punctuation, but not another
+// extension, and must not match a suffix of an unrelated directory.
+function mentionsPath(line: string, token: string): boolean {
+  if (!token) return false;
+  for (
+    let pos = line.indexOf(token);
+    pos !== -1;
+    pos = line.indexOf(token, pos + 1)
   ) {
-    return undefined;
+    if (pathBoundaries(line, pos, token.length)) return true;
   }
-
-  return targetSegments.slice(2).join("/");
+  return false;
 }
 
-function uniqueStrings(values: Array<string | undefined>): string[] {
-  return values.filter(
-    (value, index): value is string =>
-      Boolean(value) && values.indexOf(value) === index,
+function pathBoundaries(line: string, start: number, length: number): boolean {
+  const before = line.slice(0, start);
+  const after = line.slice(start + length);
+  return (
+    /(?:^|[\s"'(<\[{:=>*「『（、。：`])(?:\.\/)?$/u.test(before) &&
+    /^(?:$|[?#\s"'`)>\]},;:!*」』）、。！：]|\.(?:\s|$))/u.test(after)
   );
 }
 
