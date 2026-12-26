@@ -2276,3 +2276,45 @@ function instrumentation(counts: InstrumentationCounts) {
     },
   };
 }
+
+test("duplicate IDs preserve content changes, removals and edges in diff and CI", () => {
+  const skill = (name: string) => ({
+    ...node("skill.same", `skills/${name}/SKILL.md`, "skill", "team", "stable"),
+    contentHash: name,
+  });
+  const a = skill("a");
+  const b = skill("b");
+  const endpoint = (nodes: (typeof a)[]) =>
+    snapshot("ref", {
+      nodes,
+      edges: nodes.map((n) =>
+        graphEdge(n.id, "context.shared", "requires", n.sourcePath, false),
+      ),
+    });
+  const both = endpoint([a, b]);
+  const changed = buildDiffReport(
+    "/repo",
+    both,
+    endpoint([b, { ...a, contentHash: "edited" }]),
+  );
+  assert.deepEqual(
+    changed.catalog.changedAssets.map((item) => item.path),
+    [a.sourcePath],
+  );
+  assert.equal(
+    buildCiReportFromDiff(changed).diff.summary.contentChangedAssets,
+    1,
+  );
+
+  const single = endpoint([b]);
+  const removed = buildDiffReport("/repo", both, single);
+  assert.deepEqual(
+    removed.catalog.removedAssets.map((item) => item.path),
+    [a.sourcePath],
+  );
+  assert.deepEqual(removed.catalog.changedAssets, []);
+  assert.equal(removed.graph.removedEdges.length, 1);
+  const added = buildDiffReport("/repo", single, both);
+  assert.deepEqual(added.catalog.addedAssets, removed.catalog.removedAssets);
+  assert.equal(added.graph.newUnresolvedEdges.length, 1);
+});

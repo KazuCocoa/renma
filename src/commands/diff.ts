@@ -622,10 +622,18 @@ function buildDiffReportProjection(
   const toReadiness = toSnapshot.readiness;
   const fromFindings = findingMap(fromReadiness.findings ?? []);
   const toFindings = findingMap(toReadiness.findings ?? []);
-  const fromAssets = assetMap(fromSnapshot.graph.nodes);
-  const toAssets = assetMap(toSnapshot.graph.nodes);
-  const fromEdges = edgeMap(fromSnapshot.graph.edges);
-  const toEdges = edgeMap(toSnapshot.graph.edges);
+  // Both endpoints must use path identity when either contains a duplicate.
+  // Unique IDs still match across renames.
+  const duplicates = new Set<string>();
+  for (const { nodes } of [fromSnapshot.graph, toSnapshot.graph]) {
+    for (const [id, count] of counts(nodes.map(assetId))) {
+      if (count > 1) duplicates.add(id);
+    }
+  }
+  const fromAssets = assetMap(fromSnapshot.graph.nodes, duplicates);
+  const toAssets = assetMap(toSnapshot.graph.nodes, duplicates);
+  const fromEdges = edgeMap(fromSnapshot.graph.edges, duplicates);
+  const toEdges = edgeMap(toSnapshot.graph.edges, duplicates);
   const fromEndpoint = endpoint(fromSnapshot);
   const toEndpoint = endpoint(toSnapshot);
   const fromScanBoundary =
@@ -1470,13 +1478,28 @@ function checkChanges(
     .sort(compareBy((change) => change.id));
 }
 
-function assetMap(nodes: unknown[]): Map<string, AssetDelta> {
+function assetId(node: unknown): string {
+  return firstString(node, ["id", "path", "sourcePath"]);
+}
+
+function assetKey(
+  id: string,
+  path: string | undefined,
+  duplicates: ReadonlySet<string>,
+): string {
+  return duplicates.has(id) ? `${id}\0${path ?? ""}` : id;
+}
+
+function assetMap(
+  nodes: unknown[],
+  duplicates: ReadonlySet<string>,
+): Map<string, AssetDelta> {
   return stableMap(
     nodes.map((node) => {
       const ownership = objectField(node, "ownership");
       const writableBy = objectField(node, "writableBy");
       const asset: AssetDelta = {
-        id: firstString(node, ["id", "path", "sourcePath"]),
+        id: assetId(node),
         path: firstOptionalString(node, ["sourcePath", "path"]),
         kind: firstOptionalString(node, ["kind"]),
         ...(firstOptionalString(node, ["contentHash"])
@@ -1503,7 +1526,7 @@ function assetMap(nodes: unknown[]): Map<string, AssetDelta> {
             }
           : {}),
       };
-      return [asset.id, asset] as const;
+      return [assetKey(asset.id, asset.path, duplicates), asset] as const;
     }),
   );
 }
@@ -1518,15 +1541,23 @@ function markdownValue(value: unknown): string {
     : "(none)";
 }
 
-function edgeMap(edges: unknown[]): Map<string, EdgeDelta> {
+function edgeMap(
+  edges: unknown[],
+  duplicates: ReadonlySet<string>,
+): Map<string, EdgeDelta> {
   return stableMap(
     edges.map((edge) => {
-      const identitySource = firstString(edge, [
+      const source = firstString(edge, [
         "source",
         "sourceId",
         "from",
         "sourcePath",
       ]);
+      const identitySource = assetKey(
+        source,
+        firstOptionalString(edge, ["sourcePath"]),
+        duplicates,
+      );
       const identityTarget = firstString(edge, [
         "declaredTarget",
         "to",
@@ -1536,7 +1567,7 @@ function edgeMap(edges: unknown[]): Map<string, EdgeDelta> {
       ]);
       const resolved = booleanField(edge, "resolved");
       const normalized = {
-        source: firstString(edge, ["source", "sourceId", "from", "sourcePath"]),
+        source,
         target: resolved
           ? firstString(edge, [
               "targetId",
