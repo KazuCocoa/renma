@@ -228,8 +228,18 @@ export function buildExecutionContract(
     fullGraph,
     subject.sourcePath,
   );
+  // Context and Lens invocations are independent of the Skill's call chain,
+  // even when a document ID is also a Skill ID or a script path.
+  const documentPaths = new Set(
+    fullGraph.nodes
+      .filter((node) => node.kind === "context" || node.kind === "context_lens")
+      .map((node) => node.sourcePath),
+  );
   const resolvedInvokes = executableGraph.edges.filter(
-    (edge) => edge.kind === "invokes" && edge.resolved,
+    (edge) =>
+      edge.kind === "invokes" &&
+      edge.resolved &&
+      !documentPaths.has(edge.sourcePath),
   );
   const depths = invocationDepths(subject.id, resolvedInvokes);
   const reachableScriptPaths = new Set(

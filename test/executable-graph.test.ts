@@ -474,3 +474,65 @@ async function captureGraph(argv: string[]): Promise<{
     process.stderr.write = stderrWrite;
   }
 }
+
+test("executable focus distinguishes paths even when Skill IDs collide", async (t) => {
+  const f = await RepositoryFixture.create({ testContext: t });
+  for (const name of ["a", "b"]) {
+    await f.skill(name, {
+      id: "skill.dup",
+      body: "Run \`node scripts/" + name + ".mjs\`.",
+    });
+    await f.write(
+      "skills/" + name + "/scripts/" + name + ".mjs",
+      "console.log(1);",
+    );
+  }
+  const args = [
+    "graph",
+    f.root,
+    "--view",
+    "executable",
+    "--format",
+    "json",
+    "--focus",
+  ];
+  const result = await captureGraph([...args, "skills/a/SKILL.md"]);
+  assert.equal(result.code, 0);
+  assert.equal(
+    JSON.parse(result.stdout).executable.invocationEvidence.length,
+    1,
+  );
+  assert.doesNotMatch(result.stdout, /skills\/b\//);
+  assert.equal((await captureGraph([...args, "skill.dup"])).code, 2);
+});
+
+test("document IDs cannot inject invocations into a Skill contract", async (t) => {
+  const f = await RepositoryFixture.create({ testContext: t });
+  await f.skill("demo", {
+    id: "skill.demo",
+    body: "Run \`node scripts/one.mjs\`.",
+  });
+  await f.write("skills/demo/scripts/one.mjs", "console.log(1);");
+  await f.write("contexts/scripts/two.mjs", "console.log(2);");
+  for (const id of ["skill.demo", "skills/demo/scripts/one.mjs"]) {
+    await f.write(
+      "contexts/demo.md",
+      "---\nid: " +
+        id +
+        "\nowner: team\ntitle: Example\nstatus: stable\n---\nRun \`node scripts/two.mjs\`.",
+    );
+    const result = await captureGraph([
+      "execution-contract",
+      f.root,
+      "--entrypoint",
+      "skills/demo/SKILL.md",
+      "--format",
+      "json",
+    ]);
+    assert.equal(result.code, 0, result.stderr);
+    const relationships = JSON.parse(result.stdout).executableEvidence
+      .relationships;
+    assert.equal(relationships.length, 1);
+    assert.match(JSON.stringify(relationships), /one.mjs/);
+  }
+});
