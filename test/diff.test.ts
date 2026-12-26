@@ -2318,3 +2318,30 @@ test("duplicate IDs preserve content changes, removals and edges in diff and CI"
   assert.deepEqual(added.catalog.addedAssets, removed.catalog.removedAssets);
   assert.equal(added.graph.newUnresolvedEdges.length, 1);
 });
+
+test("diff keeps distinct declarations for the same unresolved target", () => {
+  const edge = graphEdge(
+    "skill.demo",
+    "context.shared",
+    "requires",
+    "skills/demo/SKILL.md",
+    false,
+  );
+  const context = { ...edge, declaration: "requires_context" };
+  const skill = { ...edge, declaration: "requires_skill" };
+  const single = snapshot("base", { edges: [context] });
+  const both = snapshot("head", { edges: [context, skill] });
+  const reversed = snapshot("head", { edges: [skill, context] });
+  for (const endpoint of [both, reversed]) {
+    const added = buildDiffReport("/repo", single, endpoint);
+    assert.equal(added.graph.newUnresolvedEdges.length, 1);
+    assert.equal(buildCiReportFromDiff(added).status, "fail");
+    assert.equal(
+      buildDiffReport("/repo", endpoint, single).graph.removedEdges.length,
+      1,
+    );
+  }
+  const reordered = buildDiffReport("/repo", both, reversed);
+  assert.deepEqual(reordered.graph.newUnresolvedEdges, []);
+  assert.deepEqual(reordered.graph.removedEdges, []);
+});
