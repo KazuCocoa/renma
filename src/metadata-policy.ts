@@ -1,10 +1,11 @@
 import { LEGACY_RENMA_SKILL_FIELDS } from "./agent-skills.js";
-import { isIsoDate, parseDayDuration } from "./freshness.js";
+import { isIsoDate, isValidReviewCycle } from "./freshness.js";
 import { DIAGNOSTIC_IDS, withDiagnosticId } from "./diagnostic-ids.js";
 import { parseCanonicalCatalogListValue } from "./metadata.js";
 import type { AssetMetadata, CatalogEntry } from "./model.js";
 import {
   AGENT_SKILL_TOP_LEVEL_KEYS,
+  CANONICAL_SKILL_METADATA_KEYS,
   RENMA_REQUIRED_METADATA_DEFINITIONS,
   REQUIRED_METADATA_CONFIGURATION_KEY,
   type RequiredMetadataPolicyDefinition,
@@ -158,13 +159,27 @@ function canonicalSkillPresence(
   if (frontmatter.fields.some((field) => LEGACY_SKILL_FIELDS.has(field.key))) {
     return { state: "invalid", ...(evidence ? { evidence } : {}) };
   }
-  return canonicalSkillNormalizedPresence(definition, first!.value, evidence);
+  const dates =
+    definition.policyKey === "review_cycle"
+      ? frontmatter.metadataFields.filter(
+          (field) =>
+            field.key === CANONICAL_SKILL_METADATA_KEYS.last_reviewed_at,
+        )
+      : [];
+  const date = dates.length === 1 ? dates[0]?.value : undefined;
+  return canonicalSkillNormalizedPresence(
+    definition,
+    first!.value,
+    evidence,
+    typeof date === "string" ? date.trim() : undefined,
+  );
 }
 
 function canonicalSkillNormalizedPresence(
   definition: RequiredMetadataPolicyDefinition,
   rawValue: unknown,
   evidence: Evidence | undefined,
+  lastReviewedAt?: string,
 ): RequiredMetadataPresence {
   if (definition.policyValueKind === "list") {
     if (typeof rawValue === "string" && rawValue.trim().length === 0) {
@@ -192,7 +207,7 @@ function canonicalSkillNormalizedPresence(
   }
   const normalized = rawValue.trim();
   return {
-    state: validTextSemantics(definition.policyKey, normalized)
+    state: validTextSemantics(definition.policyKey, normalized, lastReviewedAt)
       ? "valid"
       : "invalid",
     ...(evidence ? { evidence } : {}),
@@ -275,7 +290,11 @@ function normalizedPresence(
   if (
     typeof normalized === "string" &&
     normalized.trim().length > 0 &&
-    validTextSemantics(definition.policyKey, normalized)
+    validTextSemantics(
+      definition.policyKey,
+      normalized,
+      metadata.lastReviewedAt,
+    )
   ) {
     return { state: "valid", ...(evidence ? { evidence } : {}) };
   }
@@ -293,6 +312,7 @@ function normalizedPresence(
 function validTextSemantics(
   field: RequiredMetadataPolicyField,
   value: string,
+  lastReviewedAt?: string,
 ): boolean {
   switch (field) {
     case "status":
@@ -309,7 +329,7 @@ function validTextSemantics(
     case "expires_at":
       return isIsoDate(value);
     case "review_cycle":
-      return parseDayDuration(value) !== undefined;
+      return isValidReviewCycle(value, lastReviewedAt);
     default:
       return true;
   }
