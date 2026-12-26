@@ -91,8 +91,17 @@ async function buildSemanticSplitReviewBundle(
   );
   const skillDir = await findSkillDir(path.dirname(sourcePath));
   const skillPath = skillDir ? path.join(skillDir, "SKILL.md") : null;
+  // A capped source can also appear under another name in nearby context.
+  const identity =
+    source && skillDir ? await stat(sourcePath, { bigint: true }) : undefined;
+  async function isSource(file: string): Promise<boolean> {
+    if (file === sourcePath) return true;
+    if (!identity) return false;
+    const info = await stat(file, { bigint: true });
+    return info.dev === identity.dev && info.ino === identity.ino;
+  }
   const skill =
-    skillPath && !(source && skillPath === sourcePath)
+    skillPath && !(source && (await isSource(skillPath)))
       ? await readLimitedText(
           skillPath,
           options.maxContextBytes ?? DEFAULT_MAX_CONTEXT_BYTES,
@@ -110,7 +119,7 @@ async function buildSemanticSplitReviewBundle(
   const siblingContext = skillDir
     ? await collectSiblingContext(
         skillDir,
-        sourcePath,
+        isSource,
         options.maxContextBytes ?? DEFAULT_MAX_CONTEXT_BYTES,
       )
     : [];
@@ -247,14 +256,14 @@ async function findSkillDir(startDir: string): Promise<null | string> {
 
 async function collectSiblingContext(
   skillDir: string,
-  sourcePath: string,
+  isSource: (file: string) => Promise<boolean>,
   maxBytes: number,
 ): Promise<ContextFile[]> {
   const files = await walk(skillDir);
   const contextFiles: ContextFile[] = [];
 
   for (const filePath of files.sort(compareUtf16CodeUnits)) {
-    if (filePath === sourcePath || path.basename(filePath) === "SKILL.md") {
+    if (path.basename(filePath) === "SKILL.md") {
       continue;
     }
 
@@ -264,6 +273,7 @@ async function collectSiblingContext(
       continue;
     }
 
+    if (await isSource(filePath)) continue;
     const text = await readLimitedText(filePath, Math.min(maxBytes, 4 * 1024));
     contextFiles.push({
       bytesRead: text.bytesRead,

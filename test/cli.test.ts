@@ -1,6 +1,13 @@
 import { captureProcessOutput as withCapturedConsole } from "./process-output.js";
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
+import {
+  link,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  writeFile,
+} from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -2934,4 +2941,28 @@ test("semantic split bounds source text at UTF-8 boundaries in both formats", as
   );
   assert.equal(JSON.parse(exact.stdout).source.truncated, false);
   assert.match(exact.stdout, /Beyond the limit/);
+});
+
+test("semantic split excludes aliases of the limited source from nearby files", async () => {
+  const root = await fixture();
+  const skill = path.join(root, "skills/demo");
+  await mkdir(path.join(skill, "references"), { recursive: true });
+  const file = path.join(skill, "SKILL.md");
+  await writeFile(file, "# A\n## Beyond the limit\n");
+  const alias = path.join(skill, "alias.md");
+  await link(file, alias);
+  await link(file, path.join(skill, "references/other.md"));
+  const result = await withCapturedConsole(() =>
+    main([
+      "suggest-semantic-split",
+      alias,
+      "--max-source-bytes",
+      "4",
+      "--format",
+      "json",
+    ]),
+  );
+  assert.equal(result.code, 0);
+  assert.doesNotMatch(result.stdout, /Beyond the limit/);
+  assert.equal(JSON.parse(result.stdout).source.truncated, true);
 });
