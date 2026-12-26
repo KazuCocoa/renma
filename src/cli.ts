@@ -1,4 +1,4 @@
-import { opendir } from "node:fs/promises";
+import { opendirSync } from "node:fs";
 import { parseArgs } from "node:util";
 import packageJson from "../package.json" with { type: "json" };
 import { runMetadataKeysCommand } from "./commands/metadata-keys.js";
@@ -351,8 +351,7 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
       command !== "ci-report"
     ) {
       try {
-        const directory = await opendir(target);
-        await directory.close();
+        opendirSync(target).closeSync();
       } catch {
         return usageError(
           command,
