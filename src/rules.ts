@@ -2,6 +2,10 @@ import { compareUtf16CodeUnits } from "./canonical-json.js";
 import { isGovernedRepositoryScriptPath } from "./executable-path-contract.js";
 import path from "node:path";
 import { resolvedAgentSkillDescription } from "./agent-skills.js";
+import {
+  createCatalogReferenceResolver,
+  normalizeDependencyReference,
+} from "./dependency-resolution.js";
 import { declaredCompositionFindings } from "./declared-composition.js";
 import type { Catalog, CatalogEntry, Dependency } from "./model.js";
 import {
@@ -199,6 +203,7 @@ interface RuleContext {
     ParsedDocument,
     readonly RenmaScaffoldPlaceholderResidue[]
   >;
+  resolver: CatalogReferenceResolver;
   catalog?: Catalog;
   config: ScanConfig;
 }
@@ -213,6 +218,7 @@ export function runRules(
   options: RuleOptions = {},
 ): Finding[] {
   const context: RuleContext = {
+    resolver: createCatalogReferenceResolver(catalog?.entries ?? []),
     documents,
     config,
     ...(catalog === undefined ? {} : { catalog }),
@@ -290,14 +296,18 @@ function rulesForEvaluationDate(
       ),
     ({ documents }) =>
       documents.flatMap((document) => contextPathNonSemanticFindings(document)),
-    ({ documents }) =>
+    ({ documents, resolver }) =>
       documents.flatMap((document) =>
-        skillContextReferenceNotDeclaredFindings(document),
+        skillContextReferenceNotDeclaredFindings(document, resolver),
       ),
     ({ documents }) => skillReferencesSupersededAssetFindings(documents),
     ({ documents }) => assetReferencesSupersededAssetFindings(documents),
-    ({ catalog }) =>
-      catalogDeclaredReferenceGovernanceFindings(catalog, evaluationDate),
+    ({ catalog, resolver }) =>
+      catalogDeclaredReferenceGovernanceFindings(
+        catalog,
+        evaluationDate,
+        resolver,
+      ),
   ];
 }
 
@@ -316,10 +326,10 @@ function evaluationDay(value: Date | string | undefined): string {
 function catalogDeclaredReferenceGovernanceFindings(
   catalog: Catalog | undefined,
   today: string,
+  resolver: CatalogReferenceResolver,
 ): Finding[] {
   if (!catalog) return [];
 
-  const resolver = createCatalogReferenceResolver(catalog.entries);
   const findings: Finding[] = [
     ...declaredCompositionFindings(catalog, today),
     ...duplicateAssetIdFindings(catalog.entries),
@@ -535,8 +545,8 @@ function unknownReferenceFindings(
   resolver: CatalogReferenceResolver,
 ): Finding[] {
   return dependencies.flatMap((dependency) => {
-    if (resolver.resolve(dependency.to)) return [];
-    const source = resolver.resolve(dependency.from);
+    if (resolver(dependency.to)) return [];
+    const source = resolver(dependency.from);
 
     return [
       {
@@ -593,9 +603,9 @@ function referenceDeprecatedAssetFindings(
   resolver: CatalogReferenceResolver,
 ): Finding[] {
   return dependencies.flatMap((dependency) => {
-    const target = resolver.resolve(dependency.to);
+    const target = resolver(dependency.to);
     if (!target) return [];
-    const source = resolver.resolve(dependency.from);
+    const source = resolver(dependency.from);
     if (
       dependency.kind === "applies_to" &&
       source?.kind === "context_lens" &&
@@ -682,7 +692,7 @@ function orphanedContextLensFindings(
   for (const entry of entries) {
     if (entry.kind !== "skill") continue;
     for (const reference of [...entry.requiredLens, ...entry.optionalLens]) {
-      const target = resolver.resolve(reference);
+      const target = resolver(reference);
       if (target?.kind === "context_lens") {
         referencedLensPaths.add(target.sourcePath);
       }
@@ -759,8 +769,8 @@ function contextLensAppliesToInactiveContextFindings(
   return dependencies.flatMap((dependency) => {
     if (dependency.kind !== "applies_to") return [];
 
-    const source = resolver.resolve(dependency.from);
-    const target = resolver.resolve(dependency.to);
+    const source = resolver(dependency.from);
+    const target = resolver(dependency.to);
     if (source?.kind !== "context_lens" || target?.kind !== "context") {
       return [];
     }
@@ -839,8 +849,8 @@ function orphanedContextAssetFindings(
   const referencedPaths = new Set<string>();
 
   for (const dependency of dependencies) {
-    const target = resolver.resolve(dependency.to);
-    const source = resolver.resolve(dependency.from);
+    const target = resolver(dependency.to);
+    const source = resolver(dependency.from);
     if (!target) continue;
     if (source?.sourcePath === target.sourcePath) continue;
     referencedPaths.add(target.sourcePath);
@@ -911,32 +921,9 @@ function isActiveAsset(entry: CatalogEntry): boolean {
   return isLifecycleUsable(entry.metadata.status);
 }
 
-interface CatalogReferenceResolver {
-  resolve(reference: string): CatalogEntry | undefined;
-}
-
-function createCatalogReferenceResolver(
-  entries: CatalogEntry[],
-): CatalogReferenceResolver {
-  const byId = new Map<string, CatalogEntry>();
-  const byPath = new Map<string, CatalogEntry>();
-
-  for (const entry of entries) {
-    if (!byId.has(entry.id)) byId.set(entry.id, entry);
-    const normalizedPath = normalizeReference(entry.sourcePath);
-    if (!byPath.has(normalizedPath)) byPath.set(normalizedPath, entry);
-  }
-
-  return {
-    resolve(reference: string): CatalogEntry | undefined {
-      return byId.get(reference) ?? byPath.get(normalizeReference(reference));
-    },
-  };
-}
-
-function normalizeReference(reference: string): string {
-  return reference.replace(/\\/g, "/").replace(/^\.\//, "");
-}
+type CatalogReferenceResolver = ReturnType<
+  typeof createCatalogReferenceResolver
+>;
 
 function isFirstClassSharedContext(entry: CatalogEntry): boolean {
   return entry.kind === "context" && entry.sourcePath.startsWith("contexts/");
@@ -1998,11 +1985,18 @@ function contextPathNonSemanticFindings(document: ParsedDocument): Finding[] {
 
 function skillContextReferenceNotDeclaredFindings(
   document: ParsedDocument,
+  resolver: CatalogReferenceResolver,
 ): Finding[] {
   if (document.artifact.kind !== "skill") return [];
 
   const operationalMetadata = parseAssetMetadata(document).metadata;
-  const declaredContexts = new Set(operationalMetadata.requiresContext);
+  const declaredContexts = new Set(
+    operationalMetadata.requiresContext.map(
+      (reference) =>
+        resolver(reference)?.sourcePath ??
+        normalizeDependencyReference(reference),
+    ),
+  );
   const bodyLineIndexes = markdownBodyLineIndexes(document);
   const matches = new Map<string, { line: number; text: string }>();
 
@@ -2020,7 +2014,10 @@ function skillContextReferenceNotDeclaredFindings(
   }
 
   return [...matches.entries()]
-    .filter(([referencedPath]) => !declaredContexts.has(referencedPath))
+    .filter(
+      ([referencedPath]) =>
+        !declaredContexts.has(normalizeDependencyReference(referencedPath)),
+    )
     .map(([referencedPath, match]) => ({
       id: DIAGNOSTIC_IDS.MAINT_SKILL_CONTEXT_REFERENCE_NOT_DECLARED,
       title: "Skill references a shared context without declaring it",
@@ -3214,6 +3211,7 @@ function declaredDependencyLayoutFindings(
     }
     if (
       target.startsWith("contexts/") ||
+      target.startsWith("lenses/") ||
       normalizeRepositorySkillRelativePath(target) !== undefined ||
       target.startsWith("tools/")
     ) {
@@ -3229,7 +3227,7 @@ function declaredDependencyLayoutFindings(
       confidence: "medium",
       evidence: catalogEntryScopeEvidence(source, target),
       whyItMatters:
-        "Declared context references should resolve through canonical contexts/**, skills/**, .agents/skills/**, or tools/** repository paths.",
+        "Declared context references should resolve through canonical contexts/**, lenses/**, skills/**, .agents/skills/**, or tools/** repository paths.",
       remediation:
         "Rewrite declared required or optional context dependency values to canonical repo-root paths without changing the Skill's operational metadata format.",
       verificationSteps: [
