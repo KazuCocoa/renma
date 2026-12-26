@@ -2477,3 +2477,93 @@ test("CI counts each inactive target on one line", () => {
     assert.equal(buildCiReportFromDiff(report).status, "fail");
   }
 });
+
+test("diff distinguishes same-line body references even when suppressed", () => {
+  const id = DIAGNOSTIC_IDS.MAINT_SKILL_CONTEXT_REFERENCE_NOT_DECLARED;
+  const endpoint = (...targets: string[]) => {
+    const findings = targets.map((target) => {
+      const item = finding(id, "low", "skills/demo/SKILL.md", 8, undefined, {
+        target,
+      });
+      item.evidence.snippet = targets.join(" and ");
+      return item;
+    });
+    return snapshot("ref", {
+      findings,
+      suppressedFindings: findings.map((finding) => ({
+        finding,
+        suppression: {
+          id,
+          matchedPath: finding.evidence.path,
+          reason: "reviewed",
+          expires: "never",
+        },
+      })),
+    });
+  };
+  const a = "contexts/a.md";
+  const b = "contexts/b.md";
+  const both = endpoint(a, b);
+  const added = buildDiffReport("/repo", endpoint(), both);
+  assert.equal(added.summary.findingsDelta, 2);
+  assert.deepEqual(
+    added.findings.added.map((f) => f.details?.target),
+    [a, b],
+  );
+  assert.equal(added.findings.suppressed.added.length, 2);
+  const one = buildDiffReport("/repo", endpoint(a), both);
+  assert.deepEqual(
+    one.findings.added.map((f) => f.details?.target),
+    [b],
+  );
+  assert.equal(one.findings.removed.length, 0);
+  assert.equal(
+    buildDiffReport("/repo", both, endpoint(b, a)).findings.added.length,
+    0,
+  );
+});
+
+test("suppressed support paths and replacement changes keep distinct identities", () => {
+  const endpoint = (replacement: string, ...paths: string[]) =>
+    snapshot("ref", {
+      findings: [
+        finding(
+          DIAGNOSTIC_IDS.MAINT_SKILL_REFERENCES_SUPERSEDED_ASSET,
+          "low",
+          "skills/demo/SKILL.md",
+          4,
+          undefined,
+          {
+            targetPath: "skills/demo/references/old.md",
+            replacementTargets: [replacement],
+          },
+        ),
+      ],
+      suppressedFindings: paths.map((target) => ({
+        finding: finding(
+          DIAGNOSTIC_IDS.SUPPORT_MISSING_PATH,
+          "high",
+          "skills/demo/SKILL.md",
+          5,
+          undefined,
+          { target },
+        ),
+        suppression: {
+          id: DIAGNOSTIC_IDS.SUPPORT_MISSING_PATH,
+          matchedPath: "skills/**",
+          reason: "fixture",
+          expires: "never",
+        },
+      })),
+    });
+  const report = buildDiffReport(
+    "/repo",
+    endpoint("contexts/a.md"),
+    endpoint("contexts/b.md", "a.md", "b.md"),
+  );
+  assert.equal(report.findings.suppressed.added.length, 2);
+  assert.equal(report.findings.removed.length, 1);
+  assert.deepEqual(report.findings.added[0]?.details?.replacementTargets, [
+    "contexts/b.md",
+  ]);
+});

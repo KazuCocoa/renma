@@ -278,7 +278,7 @@ interface FindingDelta {
   riskClass?: string | undefined;
   title: string;
   evidence?: EvidenceDelta | undefined;
-  /** Retained for required-metadata or repository severity-policy evidence. */
+  /** Retained for policy evidence and references sharing the same source line. */
   details?: Record<string, unknown> | undefined;
 }
 
@@ -1621,6 +1621,7 @@ function findingMap(
         detailsRecord &&
         (deltaFinding.id ===
           DIAGNOSTIC_IDS.META_POLICY_REQUIRED_FIELD_MISSING ||
+          isBodyReference(deltaFinding.id) ||
           detailsRecord.severitySource === "repository_configuration")
           ? detailsRecord
           : undefined;
@@ -1637,7 +1638,8 @@ function findingMap(
       const targetIdentified =
         identity.length > 0 &&
         (isConflictFinding(deltaFinding.id) ||
-          isInactiveReference(deltaFinding.id));
+          isInactiveReference(deltaFinding.id) ||
+          isBodyReference(deltaFinding.id));
       return [
         [
           deltaFinding.id,
@@ -1668,7 +1670,15 @@ function isInactiveReference(id: string) {
   );
 }
 
-/** One YAML field may report several distinct targets or policy requirements. */
+function isBodyReference(id: string) {
+  return (
+    id === DIAGNOSTIC_IDS.MAINT_SKILL_CONTEXT_REFERENCE_NOT_DECLARED ||
+    id === DIAGNOSTIC_IDS.MAINT_SKILL_REFERENCES_SUPERSEDED_ASSET ||
+    id === DIAGNOSTIC_IDS.MAINT_ASSET_REFERENCES_SUPERSEDED_ASSET
+  );
+}
+
+/** One line may report several distinct targets or policy requirements. */
 function findingDetailIdentity(
   findingId: string,
   details: unknown,
@@ -1695,6 +1705,18 @@ function findingDetailIdentity(
         );
       }),
     ];
+  }
+  if (
+    isBodyReference(findingId) ||
+    findingId === DIAGNOSTIC_IDS.SUPPORT_MISSING_PATH ||
+    findingId === DIAGNOSTIC_IDS.SUPPORT_SYMLINK_PATH
+  ) {
+    const target = firstOptionalString(details, ["targetPath", "target"]);
+    if (!target) return [];
+    const replacements = objectField(details, "replacementTargets");
+    return Array.isArray(replacements)
+      ? [target, JSON.stringify(replacements)]
+      : [target];
   }
   if (findingId !== DIAGNOSTIC_IDS.META_POLICY_REQUIRED_FIELD_MISSING) {
     const target = firstOptionalString(details, [
