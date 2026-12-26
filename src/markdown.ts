@@ -106,18 +106,24 @@ function projectFrontmatterMetadata(
     if (duplicateKeys.has(field.key)) continue;
     const normalized = normalizeMetadataField(field);
     if (normalized === undefined) continue;
-    values[field.key] = normalized;
+    // Keep projected list values and their evidence in the same order after
+    // dropping blank entries. The YAML frontmatter retains the authored list.
+    values[field.key] = Array.isArray(normalized)
+      ? normalized.filter((value) => value.trim())
+      : normalized;
     fields[field.key] = yamlMetadataFieldEvidence(path, lines, field);
-    if (field.sequenceItems !== undefined) {
-      listItems[field.key] = field.sequenceItems.map((item) =>
-        frontmatterFieldEvidence(
-          path,
-          field.key,
-          lines,
-          item.startLine - 1,
-          item.endLine - 1,
-        ),
-      );
+    if (field.sequenceItems !== undefined && Array.isArray(normalized)) {
+      listItems[field.key] = field.sequenceItems
+        .filter((_, index) => normalized[index]?.trim())
+        .map((item) =>
+          frontmatterFieldEvidence(
+            path,
+            field.key,
+            lines,
+            item.startLine - 1,
+            item.endLine - 1,
+          ),
+        );
     }
   }
   return { values, fields, listItems };
