@@ -275,7 +275,7 @@ function resolveFocus(
 ): Asset {
   const normalized = normalizeDependencyReference(reference);
   const focus =
-    index.assetsById.get(reference) ?? index.assetsByPath.get(normalized);
+    index.assetsByPath.get(normalized) ?? index.assetsById.get(reference);
   if (!focus) {
     throw new Error(
       `Declared impact focus did not match any asset id or source path: ${reference}`,

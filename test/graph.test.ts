@@ -1808,3 +1808,51 @@ test("ambiguous context references are visible but do not expand in either direc
     );
   }
 });
+
+test("composition and impact keep exact path focus when an ID equals the path", async () => {
+  const root = await fixture();
+  const focus = "contexts/test/main.md";
+  await writeSkill(root, "demo", { id: focus });
+  await writeContext(root, "test", "main", {});
+  for (const view of ["composition", "impact"]) {
+    const result = await withCapturedConsole(() =>
+      main([
+        "graph",
+        root,
+        "--view",
+        view,
+        "--focus",
+        focus,
+        "--format",
+        "json",
+      ]),
+    );
+    assert.equal(result.code, 0);
+    assert.deepEqual(
+      JSON.parse(result.stdout).nodes.map(
+        (n: { sourcePath: string }) => n.sourcePath,
+      ),
+      [focus],
+    );
+  }
+});
+
+test("layered Mermaid uses distinct nodes for duplicate Skill IDs", async () => {
+  const root = await fixture();
+  for (const name of ["a", "b"]) {
+    await writeSkill(root, name, {
+      id: "same",
+      requiresContext: [`test.${name}`],
+    });
+    await writeContext(root, "test", name, {});
+  }
+  const report = await graph(root);
+  const mermaid = formatGraphMermaid(report, "layered");
+  const id = (file: string) =>
+    "node_" + report.nodes.findIndex((n) => n.sourcePath === file);
+  for (const name of ["a", "b"]) {
+    const from = id(`skills/${name}/SKILL.md`);
+    const to = id(`contexts/test/${name}.md`);
+    assert.ok(mermaid.includes(`${from} -->|requires_context| ${to}`));
+  }
+});

@@ -532,14 +532,14 @@ export function formatGraphMermaid(
 }
 
 function formatLayeredGraphMermaid(report: GraphReport): string {
-  const nodeIds = new Map<string, string>();
+  const nodeIds = new Map(
+    report.nodes.map((node, index) => [node.sourcePath, `node_${index}`]),
+  );
   const missingIds = new Map<string, string>();
-  const nodesById = new Map(report.nodes.map((node) => [node.id, node]));
+  const nodesByPath = new Map(
+    report.nodes.map((node) => [node.sourcePath, node]),
+  );
   const lines = ["graph TD"];
-
-  report.nodes.forEach((node, index) => {
-    nodeIds.set(node.id, `node_${index}`);
-  });
 
   for (const edge of report.edges) {
     if (edge.resolved) continue;
@@ -556,7 +556,7 @@ function formatLayeredGraphMermaid(report: GraphReport): string {
     lines.push(`  subgraph ${layer.id}["${layer.label}"]`);
     for (const node of nodes) {
       lines.push(
-        `    ${nodeIds.get(node.id)}["${escapeMermaidLabel(layeredNodeLabel(node))}"]`,
+        `    ${nodeIds.get(node.sourcePath)}["${escapeMermaidLabel(layeredNodeLabel(node))}"]`,
       );
     }
     for (const [target, id] of missing) {
@@ -566,14 +566,14 @@ function formatLayeredGraphMermaid(report: GraphReport): string {
   }
 
   for (const edge of report.edges) {
-    const source = nodeIds.get(edge.from);
+    const source = nodeIds.get(edge.sourcePath);
     if (!source) continue;
 
-    if (edge.resolved && edge.targetId) {
-      const target = nodeIds.get(edge.targetId);
+    if (edge.resolved && edge.targetPath) {
+      const target = nodeIds.get(edge.targetPath);
       if (target) {
         lines.push(
-          `  ${source} -->|${escapeMermaidEdgeLabel(layeredEdgeLabel(edge, nodesById) + bindingLabel(edge))}| ${target}`,
+          `  ${source} -->|${escapeMermaidEdgeLabel(layeredEdgeLabel(edge, nodesByPath) + bindingLabel(edge))}| ${target}`,
         );
       }
       continue;
@@ -582,7 +582,7 @@ function formatLayeredGraphMermaid(report: GraphReport): string {
     const missing = missingIds.get(edge.to);
     if (missing) {
       lines.push(
-        `  ${source} -.->|${escapeMermaidEdgeLabel(`${layeredEdgeLabel(edge, nodesById)} unresolved${bindingLabel(edge)}`)}| ${missing}`,
+        `  ${source} -.->|${escapeMermaidEdgeLabel(`${layeredEdgeLabel(edge, nodesByPath)} unresolved${bindingLabel(edge)}`)}| ${missing}`,
       );
     }
   }
@@ -848,30 +848,30 @@ function layeredNodeLabel(node: GraphNode): string {
 
 function layeredEdgeLabel(
   edge: GraphEdge,
-  nodesById: Map<string, GraphNode>,
+  nodesByPath: Map<string, GraphNode>,
 ): string {
   if (
     edge.declaration === "requires_skill" ||
     edge.declaration === "optional_skill"
   )
     return edge.declaration;
-  const sourceKind = nodesById.get(edge.from)?.kind;
+  const sourceKind = nodesByPath.get(edge.sourcePath)?.kind;
   if (sourceKind !== "skill") return edge.kind;
 
   if (edge.kind === "requires") {
-    if (edgeTargetsKind(edge, nodesById, "context_lens")) {
+    if (edgeTargetsKind(edge, nodesByPath, "context_lens")) {
       return "requires_lens";
     }
-    if (edgeTargetsKind(edge, nodesById, "context")) {
+    if (edgeTargetsKind(edge, nodesByPath, "context")) {
       return "requires_context";
     }
   }
 
   if (edge.kind === "optional") {
-    if (edgeTargetsKind(edge, nodesById, "context_lens")) {
+    if (edgeTargetsKind(edge, nodesByPath, "context_lens")) {
       return "optional_lens";
     }
-    if (edgeTargetsKind(edge, nodesById, "context")) {
+    if (edgeTargetsKind(edge, nodesByPath, "context")) {
       return "optional_context";
     }
   }
@@ -881,12 +881,12 @@ function layeredEdgeLabel(
 
 function edgeTargetsKind(
   edge: GraphEdge,
-  nodesById: Map<string, GraphNode>,
+  nodesByPath: Map<string, GraphNode>,
   kind: AssetKind,
 ): boolean {
   const targetKind =
     edge.targetKind ??
-    (edge.targetId ? nodesById.get(edge.targetId)?.kind : undefined);
+    (edge.targetPath ? nodesByPath.get(edge.targetPath)?.kind : undefined);
   if (targetKind === kind) return true;
 
   const target = normalizeDependencyReference(edge.to);
