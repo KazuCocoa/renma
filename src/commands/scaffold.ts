@@ -1,5 +1,5 @@
 import { stringify } from "yaml";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, rmdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { compareUtf16CodeUnits } from "../canonical-json.js";
 import { CLI_EXIT, CliUserError } from "../cli-errors.js";
@@ -87,12 +87,21 @@ export async function runScaffoldCommand(
     return CLI_EXIT.success;
   }
 
-  await mkdir(path.dirname(options.targetPath), { recursive: true });
-  await writeFile(options.targetPath, bundle.content, { flag: "wx" });
-  for (const resource of bundle.resources) {
-    await mkdir(path.join(path.dirname(options.targetPath), resource), {
-      recursive: true,
-    });
+  const parent = path.dirname(options.targetPath);
+  await mkdir(parent, { recursive: true });
+  const created: string[] = [];
+  try {
+    for (const resource of bundle.resources) {
+      const directory = await mkdir(path.join(parent, resource), {
+        recursive: true,
+      });
+      if (directory) created.push(directory);
+    }
+    await writeFile(options.targetPath, bundle.content, { flag: "wx" });
+  } catch (error) {
+    // Only undo new, still-empty resource directories. Preserve the original error.
+    await Promise.allSettled(created.map((directory) => rmdir(directory)));
+    throw error;
   }
   process.stdout.write(
     `Created ${options.targetPath}\n${
