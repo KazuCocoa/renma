@@ -6,11 +6,11 @@ import {
 } from "../src/dependency-resolution.js";
 import type { Asset, Dependency } from "../src/model.js";
 
-test("prepared resolution retains first-match ordering and unique-path ambiguity", () => {
+test("prepared resolution rejects ID and path collisions in either order", () => {
   const pathMatch = asset("by-path", "contexts/shared.md");
   const idMatch = asset("contexts/shared.md", "contexts/other.md");
   const resolve = prepareDependencyTargetResolver([pathMatch, idMatch]);
-  assert.equal(resolve(dependency("contexts/shared.md")), pathMatch);
+  assert.equal(resolve(dependency("contexts/shared.md")), undefined);
   assert.equal(
     resolve(dependency("contexts/shared.md", "requires_skill")),
     undefined,
@@ -23,7 +23,7 @@ test("prepared resolution retains first-match ordering and unique-path ambiguity
     prepareDependencyTargetResolver([idMatch, pathMatch])(
       dependency("contexts/shared.md"),
     ),
-    idMatch,
+    undefined,
   );
 });
 

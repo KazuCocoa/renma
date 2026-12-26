@@ -697,3 +697,21 @@ test("declared composition resolves a 6,000-asset cycle without recursion", () =
   assert.deepEqual(report.requiredCycles[0]?.assetIds, ids);
   assert.equal(report.requiredCycles[0]?.edges.length, ids.length);
 });
+
+test("an ID colliding with a different path is unresolved in composition", () => {
+  const path = "contexts/a.md";
+  const catalog = makeCatalog(
+    [
+      asset("skill.root", "skill"),
+      { ...asset("context.first", "context"), sourcePath: path },
+      { ...asset(path, "context"), sourcePath: "contexts/z.md" },
+    ],
+    [dependency("skill.root", path, "requires_context", 1)],
+  );
+  const report = resolveDeclaredComposition(catalog, "skill.root");
+  assert.equal(report.unresolvedRequired[0]?.resolutionReason, "ambiguous");
+  assert.deepEqual(report.unresolvedRequired[0]?.candidatePaths, [
+    path,
+    "contexts/z.md",
+  ]);
+});

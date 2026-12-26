@@ -12,7 +12,7 @@ export function conflictDiagnostics(entries: CatalogEntry[]): Diagnostic[] {
   for (const entry of entries) {
     for (const [index, targetId] of entry.metadata.conflicts.entries()) {
       const target = resolve(targetId);
-      if (target?.id === entry.id) {
+      if (target?.sourcePath === entry.sourcePath) {
         diagnostics.push({
           severity: "warning",
           path: entry.sourcePath,
@@ -32,7 +32,7 @@ export function conflictDiagnostics(entries: CatalogEntry[]): Diagnostic[] {
         continue;
       }
 
-      conflictPairs.add(pairKey(entry.id, target.id));
+      conflictPairs.add(pairKey(entry.sourcePath, target.sourcePath));
     }
   }
 
@@ -52,15 +52,13 @@ function requiredConflictDiagnostics(
   for (const entry of entries) {
     if (entry.kind !== "skill") continue;
 
-    const requiredIds = entry.requiredContext.map(
-      (ref) => resolve(ref)?.id ?? ref,
-    );
+    const required = entry.requiredContext.map(resolve);
     for (
       let leftIndex = 0;
       leftIndex < entry.requiredContext.length;
       leftIndex += 1
     ) {
-      const left = requiredIds[leftIndex];
+      const left = required[leftIndex];
       if (left === undefined) continue;
 
       for (
@@ -68,15 +66,16 @@ function requiredConflictDiagnostics(
         rightIndex < entry.requiredContext.length;
         rightIndex += 1
       ) {
-        const right = requiredIds[rightIndex];
+        const right = required[rightIndex];
         if (right === undefined) continue;
-        if (!conflictPairs.has(pairKey(left, right))) continue;
+        if (!conflictPairs.has(pairKey(left.sourcePath, right.sourcePath)))
+          continue;
 
         diagnostics.push({
           code: DIAGNOSTIC_IDS.COMPOSITION_DECLARED_CONFLICT,
           severity: "warning",
           path: entry.sourcePath,
-          message: `Skill requires conflicting context assets "${left}" and "${right}".`,
+          message: `Skill requires conflicting context assets "${left.id}" and "${right.id}".`,
           evidence: metadataListEvidence(entry, "requires_context", rightIndex),
         });
       }

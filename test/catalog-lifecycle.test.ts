@@ -197,3 +197,19 @@ test("supersession paths retain inactive targets and cycles", () => {
     1,
   );
 });
+
+test("supersession follows paths across duplicate IDs without inventing a self reference", () => {
+  const a = {
+    ...contextEntry({
+      id: "same",
+      status: "deprecated",
+      supersededBy: ["contexts/b.md"],
+    }),
+    sourcePath: "contexts/a.md",
+  };
+  const b = {
+    ...contextEntry({ id: "same", status: "stable" }),
+    sourcePath: "contexts/b.md",
+  };
+  assert.deepEqual(lifecycleDiagnostics([a, b]), []);
+});

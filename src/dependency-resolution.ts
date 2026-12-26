@@ -8,19 +8,12 @@ export function normalizeDependencyReference(reference: string): string {
     .replace(/^\.\//, "");
 }
 
-/** Catalog declarations prefer exact IDs and accept repository-relative paths. */
+/** An ID and path pointing at different files cannot select one target. */
 export function createCatalogReferenceResolver(
   entries: readonly CatalogEntry[],
 ) {
-  const byId = new Map<string, CatalogEntry>();
-  const byPath = new Map<string, CatalogEntry>();
-  for (const entry of entries) {
-    if (!byId.has(entry.id)) byId.set(entry.id, entry);
-    const path = normalizeDependencyReference(entry.sourcePath);
-    if (!byPath.has(path)) byPath.set(path, entry);
-  }
-  return (reference: string) =>
-    byId.get(reference) ?? byPath.get(normalizeDependencyReference(reference));
+  const resolve = prepareDependencyTargetResolver(entries);
+  return (to: string) => resolve({ to });
 }
 
 /** Resolve a declared dependency by asset ID or normalized repository-relative path. */
@@ -28,41 +21,14 @@ export function resolveDependencyTarget(
   dependency: Dependency,
   assets: Asset[],
 ): Asset | undefined {
-  if (
-    dependency.declaration === "requires_skill" ||
-    dependency.declaration === "optional_skill"
-  ) {
-    return resolveUniqueDependencyTarget(dependency, assets);
-  }
-  const target = normalizeDependencyReference(dependency.to);
-  return assets.find(
-    (asset) =>
-      asset.id === dependency.to ||
-      normalizeDependencyReference(asset.sourcePath) === target,
-  );
+  return prepareDependencyTargetResolver(assets)(dependency);
 }
 
-/**
- * Resolve only when exact ID/path evidence identifies one asset. This is used
- * by lifecycle gates, which must not select from duplicate or ambiguous input.
- */
 export function resolveUniqueDependencyTarget(
   dependency: Dependency,
   assets: Asset[],
 ): Asset | undefined {
-  const target = normalizeDependencyReference(dependency.to);
-  const matches = assets.filter(
-    (asset) =>
-      asset.id === dependency.to ||
-      normalizeDependencyReference(asset.sourcePath) === target,
-  );
-  const uniquePaths = new Map(
-    matches.map((asset) => [
-      normalizeDependencyReference(asset.sourcePath),
-      asset,
-    ]),
-  );
-  return uniquePaths.size === 1 ? [...uniquePaths.values()][0] : undefined;
+  return prepareDependencyTargetResolver(assets, { unique: true })(dependency);
 }
 
 interface IndexedAssetMatch<T extends Asset> {
@@ -76,7 +42,7 @@ interface IndexedAssetMatch<T extends Asset> {
 export function prepareDependencyTargetResolver<T extends Asset>(
   assets: readonly T[],
   options: { unique?: boolean; onAssetIndexed?: (asset: T) => void } = {},
-): (dependency: Dependency) => T | undefined {
+): (dependency: Pick<Dependency, "to" | "declaration">) => T | undefined {
   const byId = new Map<string, IndexedAssetMatch<T>>();
   const byPath = new Map<string, IndexedAssetMatch<T>>();
   assets.forEach((asset, position) => {
@@ -96,18 +62,18 @@ export function prepareDependencyTargetResolver<T extends Asset>(
     const idMatch = byId.get(dependency.to);
     const pathMatch = byPath.get(normalizeDependencyReference(dependency.to));
     if (
+      idMatch &&
+      pathMatch &&
+      (idMatch.ambiguous || idMatch.normalizedPath !== pathMatch.normalizedPath)
+    )
+      return undefined;
+
+    if (
       options.unique ||
       dependency.declaration === "requires_skill" ||
       dependency.declaration === "optional_skill"
     ) {
-      if (
-        idMatch?.ambiguous ||
-        (idMatch &&
-          pathMatch &&
-          idMatch.normalizedPath !== pathMatch.normalizedPath)
-      )
-        return undefined;
-
+      if (idMatch?.ambiguous) return undefined;
       // Unique resolution keeps the last matching asset for the one path.
       const latest =
         !idMatch ||
