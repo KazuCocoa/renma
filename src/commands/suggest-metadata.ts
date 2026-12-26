@@ -1,5 +1,6 @@
 import { lstat, realpath, stat } from "node:fs/promises";
 import path from "node:path";
+import { slugifyIdSegment } from "../asset-id.js";
 import { CliUserError } from "../cli-errors.js";
 import type { SkillParentResolution } from "../catalog.js";
 import { renmaCommand } from "../command-invocation.js";
@@ -581,10 +582,9 @@ function inferRootedId(
   }
   if (rootIndex < 0) return undefined;
 
-  const idParts = transform(parts.slice(rootIndex + 1))
-    .map(slugify)
-    .filter(Boolean);
-  if (idParts.length === 0) return undefined;
+  const segments = transform(parts.slice(rootIndex + 1)).map(slugifyIdSegment);
+  if (!segments.at(-1)) return undefined;
+  const idParts = segments.filter(Boolean);
   if (idParts[0] === prefix) return idParts.join(".");
   return [prefix, ...idParts].join(".");
 }
@@ -621,14 +621,6 @@ function lastIndexOf(values: string[], target: string): number {
     if (values[index] === target) return index;
   }
   return -1;
-}
-
-function slugify(value: string): string {
-  return value
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
 }
 
 function readErrorReason(error: unknown): string {

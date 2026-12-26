@@ -3,6 +3,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { compareUtf16CodeUnits } from "../canonical-json.js";
 import { CLI_EXIT, CliUserError } from "../cli-errors.js";
+import { slugifyIdSegment } from "../asset-id.js";
 import { normalizeAgentSkillDirectoryName } from "../agent-skills.js";
 import {
   classifyAbsoluteSkillEntrypointPath,
@@ -616,7 +617,7 @@ function inferId(kind: ScaffoldKind, targetPath: string): string {
   const withoutExtension = relativePath.replace(/\.[^/.]+$/, "");
   if (
     kind !== "skill" &&
-    !slugify(withoutExtension.split(/[\\/]/).at(-1) ?? "")
+    !slugifyIdSegment(withoutExtension.split(/[\\/]/).at(-1) ?? "")
   ) {
     throw new CliUserError(
       "Cannot infer an ID from this filename. Supply --id.",
@@ -626,7 +627,7 @@ function inferId(kind: ScaffoldKind, targetPath: string): string {
     .split(/[\\/]+/)
     .filter(Boolean)
     .filter((part) => kind !== "skill" || part !== "SKILL")
-    .map(slugify)
+    .map(slugifyIdSegment)
     .filter(Boolean);
 
   if (kind === "skill") {
@@ -655,13 +656,4 @@ function titleFromId(id: string): string {
     .split("-")
     .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
     .join(" ");
-}
-
-function slugify(value: string): string {
-  return value
-    .trim()
-    .normalize("NFC")
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}\p{M}]+/gu, "-")
-    .replace(/^-+|-+$/g, "");
 }
