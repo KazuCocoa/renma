@@ -1859,3 +1859,28 @@ test("graph projections keep distinct nodes for duplicate Skill IDs", async () =
     }
   }
 });
+
+test("inspect and layered edges retain declared Lens kinds for incorrect and missing targets", async () => {
+  const root = await fixture();
+  await mkdir(path.join(root, ".git"));
+  await writeSkill(root, "demo", { requiresLens: ["context.real", "unknown"] });
+  await writeContext(root, "context", "real", {});
+  const result = await withCapturedConsole(() =>
+    main([
+      "inspect",
+      path.join(root, "skills/demo/SKILL.md"),
+      "--format",
+      "json",
+    ]),
+  );
+  assert.equal(result.code, 0, result.stderr);
+  assert.deepEqual(
+    JSON.parse(result.stdout).asset.outboundDependencies.map(
+      (edge: { kind: string }) => edge.kind,
+    ),
+    ["requires_lens", "requires_lens"],
+  );
+  const mermaid = formatGraphMermaid(await graph(root), "layered");
+  assert.match(mermaid, /\|requires_lens\|/);
+  assert.match(mermaid, /\|requires_lens unresolved\|/);
+});

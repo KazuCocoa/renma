@@ -1,3 +1,4 @@
+import { isCompositionRelationship } from "../declared-composition.js";
 import {
   normalizeDependencyReference,
   prepareDependencyTargetResolver,
@@ -243,10 +244,7 @@ function inspectRelationshipKind(
   source: CatalogEntry | undefined,
   target: CatalogEntry | undefined,
 ): string {
-  if (
-    dependency.declaration === "requires_skill" ||
-    dependency.declaration === "optional_skill"
-  )
+  if (isCompositionRelationship(dependency.declaration))
     return dependency.declaration;
   if (
     source?.kind === "skill" &&

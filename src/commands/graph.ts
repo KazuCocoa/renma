@@ -33,6 +33,7 @@ import { compareUtf16CodeUnits } from "../canonical-json.js";
 import { CliUserError } from "../cli-errors.js";
 import type { ConfigOverrides } from "../config.js";
 import {
+  isCompositionRelationship,
   prepareDeclaredCompositionIndex,
   resolveDeclaredCompositionFromIndex,
   resolveCompositionDeclaration,
@@ -838,11 +839,7 @@ function layeredEdgeLabel(
   edge: GraphEdge,
   nodesByPath: Map<string, GraphNode>,
 ): string {
-  if (
-    edge.declaration === "requires_skill" ||
-    edge.declaration === "optional_skill"
-  )
-    return edge.declaration;
+  if (isCompositionRelationship(edge.declaration)) return edge.declaration;
   const sourceKind = nodesByPath.get(edge.sourcePath)?.kind;
   if (sourceKind !== "skill") return edge.kind;
 
