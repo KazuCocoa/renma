@@ -1480,7 +1480,7 @@ ID cannot be resolved to one static built-in Finding severity, Renma reports the
 policy transition as `review_required` and lets `diagnostics.ci_policy` govern
 it instead of guessing a non-blocking direction.
 
-Use a date in `YYYY-MM-DD` for temporary workarounds, or `"never"` when the exception is intentionally permanent. Permanent suppressions should still use narrow path patterns and a clear reason. Suppression path patterns are repository-relative and support exact paths, directory-prefix matches for non-glob patterns, `*` within one path segment, and `**` across directories.
+Use a date in `YYYY-MM-DD` for temporary workarounds, or `"never"` when the exception is intentionally permanent. Permanent suppressions should still use narrow path patterns and a clear reason. Suppression path patterns are repository-relative and support exact paths, directory-prefix matches for non-glob patterns, `*` within one path segment, and `**` across directories. A leading `**/` matches zero or more directories, so `**/skills/**` includes both `skills/` and `.agents/skills/`.
 
 If `--config` is not provided, Renma checks the repository root for exactly
 `renma.config.jsonc` and `renma.config.json`. Both present is an ambiguity error
