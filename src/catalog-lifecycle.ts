@@ -1,3 +1,4 @@
+import { createCatalogReferenceResolver } from "./dependency-resolution.js";
 import { stronglyConnectedComponents } from "./graph-components.js";
 import type { AssetStatus, CatalogEntry } from "./model.js";
 import {
@@ -11,6 +12,7 @@ const MISSING_SUPERSEDED_BY_MESSAGE =
 
 export function lifecycleDiagnostics(entries: CatalogEntry[]): Diagnostic[] {
   const diagnostics: Diagnostic[] = [];
+  const resolve = createCatalogReferenceResolver(entries);
   const entriesById = new Map(entries.map((entry) => [entry.id, entry]));
 
   for (const entry of entries) {
@@ -32,7 +34,8 @@ export function lifecycleDiagnostics(entries: CatalogEntry[]): Diagnostic[] {
     }
 
     for (const [index, targetId] of entry.metadata.supersededBy.entries()) {
-      if (targetId === entry.id) {
+      const target = resolve(targetId);
+      if (target?.id === entry.id) {
         diagnostics.push({
           severity: "warning",
           path: entry.sourcePath,
@@ -42,7 +45,6 @@ export function lifecycleDiagnostics(entries: CatalogEntry[]): Diagnostic[] {
         continue;
       }
 
-      const target = entriesById.get(targetId);
       if (!target) {
         diagnostics.push({
           severity: "warning",
@@ -64,12 +66,13 @@ export function lifecycleDiagnostics(entries: CatalogEntry[]): Diagnostic[] {
     }
   }
 
-  diagnostics.push(...supersessionCycleDiagnostics(entriesById));
+  diagnostics.push(...supersessionCycleDiagnostics(entriesById, resolve));
   return diagnostics;
 }
 
 function supersessionCycleDiagnostics(
   entriesById: Map<string, CatalogEntry>,
+  resolve: ReturnType<typeof createCatalogReferenceResolver>,
 ): Diagnostic[] {
   const edges: { from: string; to: string }[] = [];
   for (const entry of entriesById.values()) {
@@ -79,10 +82,10 @@ function supersessionCycleDiagnostics(
     )
       continue;
     for (const to of entry.metadata.supersededBy) {
-      const target = entriesById.get(to);
+      const target = resolve(to);
       if (!target || !isGovernedContext(target)) continue;
       if (isDeclaredActiveLifecycleStatus(target.metadata.status)) continue;
-      edges.push({ from: entry.id, to });
+      edges.push({ from: entry.id, to: target.id });
     }
   }
 
@@ -91,9 +94,14 @@ function supersessionCycleDiagnostics(
     // Report one actual cycle edge per component, never a path leading into it.
     const entry = entriesById.get(component[0]!)!;
     const members = new Set(component);
-    const index = entry.metadata.supersededBy.findIndex(
-      (id) => members.has(id) && (members.size === 1 || id !== entry.id),
-    );
+    const index = entry.metadata.supersededBy.findIndex((ref) => {
+      const id = resolve(ref)?.id;
+      return (
+        id !== undefined &&
+        members.has(id) &&
+        (members.size === 1 || id !== entry.id)
+      );
+    });
     if (index < 0) continue;
     diagnostics.push({
       severity: "warning",

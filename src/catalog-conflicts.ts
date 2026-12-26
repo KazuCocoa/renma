@@ -1,3 +1,4 @@
+import { createCatalogReferenceResolver } from "./dependency-resolution.js";
 import { compareUtf16CodeUnits } from "./canonical-json.js";
 import type { CatalogEntry } from "./model.js";
 import { DIAGNOSTIC_IDS } from "./diagnostic-ids.js";
@@ -5,12 +6,13 @@ import type { Diagnostic, Evidence } from "./types/diagnostics.js";
 
 export function conflictDiagnostics(entries: CatalogEntry[]): Diagnostic[] {
   const diagnostics: Diagnostic[] = [];
-  const entriesById = new Map(entries.map((entry) => [entry.id, entry]));
+  const resolve = createCatalogReferenceResolver(entries);
   const conflictPairs = new Set<string>();
 
   for (const entry of entries) {
     for (const [index, targetId] of entry.metadata.conflicts.entries()) {
-      if (targetId === entry.id) {
+      const target = resolve(targetId);
+      if (target?.id === entry.id) {
         diagnostics.push({
           severity: "warning",
           path: entry.sourcePath,
@@ -20,7 +22,7 @@ export function conflictDiagnostics(entries: CatalogEntry[]): Diagnostic[] {
         continue;
       }
 
-      if (!entriesById.has(targetId)) {
+      if (!target) {
         diagnostics.push({
           severity: "warning",
           path: entry.sourcePath,
@@ -30,29 +32,35 @@ export function conflictDiagnostics(entries: CatalogEntry[]): Diagnostic[] {
         continue;
       }
 
-      conflictPairs.add(pairKey(entry.id, targetId));
+      conflictPairs.add(pairKey(entry.id, target.id));
     }
   }
 
-  diagnostics.push(...requiredConflictDiagnostics(entries, conflictPairs));
+  diagnostics.push(
+    ...requiredConflictDiagnostics(entries, conflictPairs, resolve),
+  );
   return diagnostics;
 }
 
 function requiredConflictDiagnostics(
   entries: CatalogEntry[],
   conflictPairs: Set<string>,
+  resolve: ReturnType<typeof createCatalogReferenceResolver>,
 ): Diagnostic[] {
   const diagnostics: Diagnostic[] = [];
 
   for (const entry of entries) {
     if (entry.kind !== "skill") continue;
 
+    const requiredIds = entry.requiredContext.map(
+      (ref) => resolve(ref)?.id ?? ref,
+    );
     for (
       let leftIndex = 0;
       leftIndex < entry.requiredContext.length;
       leftIndex += 1
     ) {
-      const left = entry.requiredContext[leftIndex];
+      const left = requiredIds[leftIndex];
       if (left === undefined) continue;
 
       for (
@@ -60,7 +68,7 @@ function requiredConflictDiagnostics(
         rightIndex < entry.requiredContext.length;
         rightIndex += 1
       ) {
-        const right = entry.requiredContext[rightIndex];
+        const right = requiredIds[rightIndex];
         if (right === undefined) continue;
         if (!conflictPairs.has(pairKey(left, right))) continue;
 

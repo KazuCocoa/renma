@@ -174,3 +174,26 @@ test("converging supersession paths remain acyclic", () => {
     false,
   );
 });
+
+test("supersession paths retain inactive targets and cycles", () => {
+  const diagnostics = lifecycleDiagnostics([
+    contextEntry({
+      id: "context.a",
+      status: "deprecated",
+      supersededBy: ["./context//b.md"],
+    }),
+    contextEntry({
+      id: "context.b",
+      status: "deprecated",
+      supersededBy: ["context.a"],
+    }),
+  ]);
+  assert.equal(
+    diagnostics.filter((d) => d.message.includes("inactive asset")).length,
+    2,
+  );
+  assert.equal(
+    diagnostics.filter((d) => d.message.includes("forms a cycle")).length,
+    1,
+  );
+});

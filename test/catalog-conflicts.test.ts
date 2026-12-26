@@ -122,3 +122,13 @@ function skillEntry(requiredContext: string[]): CatalogEntry {
     conflicts: [],
   };
 }
+
+test("conflicting Context paths match required paths and IDs", () => {
+  const diagnostics = conflictDiagnostics([
+    contextEntry({ id: "context.a", conflicts: ["./context//b.md"] }),
+    contextEntry({ id: "context.b" }),
+    skillEntry(["context/a.md", "context.b"]),
+  ]);
+  assert.equal(diagnostics.length, 1);
+  assert.match(diagnostics[0]!.message, /requires conflicting context assets/);
+});
