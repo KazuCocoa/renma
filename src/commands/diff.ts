@@ -21,6 +21,7 @@ import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { promisify } from "node:util";
 import { execFile as execFileCallback } from "node:child_process";
 import { CLI_EXIT, CliUserError } from "../cli-errors.js";
+import { normalizeDependencyReference } from "../dependency-resolution.js";
 import { graphFromRepositorySnapshot } from "./graph.js";
 import type { GraphReport } from "../graph-report.js";
 import { type ReadinessReport } from "../readiness-report.js";
@@ -620,8 +621,6 @@ function buildDiffReportProjection(
 ): DiffReport | DiffReportWithoutSkillDiscovery {
   const fromReadiness = fromSnapshot.readiness;
   const toReadiness = toSnapshot.readiness;
-  const fromFindings = findingMap(fromReadiness.findings ?? []);
-  const toFindings = findingMap(toReadiness.findings ?? []);
   // Both endpoints must use path identity when either contains a duplicate.
   // Unique IDs still match across renames.
   const duplicates = new Set<string>();
@@ -630,6 +629,8 @@ function buildDiffReportProjection(
       if (count > 1) duplicates.add(id);
     }
   }
+  const fromFindings = findingMap(fromReadiness.findings ?? [], duplicates);
+  const toFindings = findingMap(toReadiness.findings ?? [], duplicates);
   const fromAssets = assetMap(fromSnapshot.graph.nodes, duplicates);
   const toAssets = assetMap(toSnapshot.graph.nodes, duplicates);
   const fromEdges = edgeMap(fromSnapshot.graph.edges, duplicates);
@@ -648,8 +649,8 @@ function buildDiffReportProjection(
     );
   const fromSuppressed = fromSnapshot.suppressedFindings ?? [];
   const toSuppressed = toSnapshot.suppressedFindings ?? [];
-  const fromSuppressedMap = suppressedFindingMap(fromSuppressed);
-  const toSuppressedMap = suppressedFindingMap(toSuppressed);
+  const fromSuppressedMap = suppressedFindingMap(fromSuppressed, duplicates);
+  const toSuppressedMap = suppressedFindingMap(toSuppressed, duplicates);
   const addedFindings = [...toFindings]
     .filter(([key]) => !fromFindings.has(key))
     .map(([, finding]) => finding);
@@ -1388,6 +1389,7 @@ function endpoint(snapshot: DiffSnapshot): DiffEndpoint {
 
 function suppressedFindingMap(
   values: readonly SuppressedFindingEvidence[],
+  duplicates: ReadonlySet<string>,
 ): Map<string, SuppressedFindingEvidence> {
   return new Map(
     values.map((evidence) => [
@@ -1396,7 +1398,11 @@ function suppressedFindingMap(
         evidence.finding.severity,
         evidence.finding.riskClass ?? "",
         evidence.finding.evidence.path,
-        ...findingDetailIdentity(evidence.finding.id, evidence.finding.details),
+        ...findingDetailIdentity(
+          evidence.finding.id,
+          evidence.finding.details,
+          duplicates,
+        ),
         evidence.finding.evidence.startLine,
         evidence.finding.evidence.endLine,
         evidence.suppression.id,
@@ -1590,7 +1596,10 @@ function edgeMap(
   );
 }
 
-function findingMap(findings: unknown[]): Map<string, FindingDelta> {
+function findingMap(
+  findings: unknown[],
+  duplicates: ReadonlySet<string>,
+): Map<string, FindingDelta> {
   return stableMap(
     findings.map((finding) => {
       const evidence = evidenceDelta(objectField(finding, "evidence"));
@@ -1619,15 +1628,25 @@ function findingMap(findings: unknown[]): Map<string, FindingDelta> {
         ...deltaFinding,
         ...(details ? { details } : {}),
       };
+      const identity = findingDetailIdentity(
+        deltaFinding.id,
+        detailsRecord,
+        duplicates,
+      );
+      // A sibling added to an inline list changes the snippet for every target.
+      const targetIdentified =
+        identity.length > 0 &&
+        (isConflictFinding(deltaFinding.id) ||
+          isInactiveReference(deltaFinding.id));
       return [
         [
           deltaFinding.id,
           deltaFinding.severity,
           evidence?.path ?? "",
-          ...findingDetailIdentity(deltaFinding.id, detailsRecord),
+          ...identity,
           evidence?.startLine ?? "",
           evidence?.endLine ?? "",
-          evidence?.snippet ?? "",
+          targetIdentified ? "" : (evidence?.snippet ?? ""),
         ].join("\0"),
         projectedFinding,
       ] as const;
@@ -1635,15 +1654,47 @@ function findingMap(findings: unknown[]): Map<string, FindingDelta> {
   );
 }
 
+function isConflictFinding(id: string) {
+  return (
+    id === DIAGNOSTIC_IDS.COMPOSITION_DECLARED_CONFLICT ||
+    id === DIAGNOSTIC_IDS.COMPOSITION_OPTIONAL_CONFLICT
+  );
+}
+
+function isInactiveReference(id: string) {
+  return (
+    id === DIAGNOSTIC_IDS.MAINT_REFERENCE_DEPRECATED_ASSET ||
+    id === DIAGNOSTIC_IDS.MAINT_CONTEXT_LENS_APPLIES_TO_INACTIVE_CONTEXT
+  );
+}
+
 /** One YAML field may report several distinct targets or policy requirements. */
-function findingDetailIdentity(findingId: string, details: unknown): string[] {
-  if (
-    findingId === DIAGNOSTIC_IDS.COMPOSITION_DECLARED_CONFLICT ||
-    findingId === DIAGNOSTIC_IDS.COMPOSITION_OPTIONAL_CONFLICT
-  ) {
-    return ["rootPath", "rootId", "left", "right"].map(
-      (key) => optionalStringField(details, key) ?? "",
-    );
+function findingDetailIdentity(
+  findingId: string,
+  details: unknown,
+  duplicates: ReadonlySet<string>,
+): string[] {
+  if (isConflictFinding(findingId)) {
+    return [
+      stringField(details, "rootPath"),
+      stringField(details, "rootId"),
+      ...["left", "right"].map((side) => {
+        const id = stringField(details, side);
+        if (!duplicates.has(id)) return id;
+        // A path-qualified route disambiguates otherwise identical conflict pairs.
+        const provenance = objectField(details, side + "Provenance");
+        const ref = Array.isArray(provenance)
+          ? provenance
+              .map((edge) => stringField(edge, "declaredTarget"))
+              .find((target) => target && target !== id)
+          : undefined;
+        return assetKey(
+          id,
+          ref ? normalizeDependencyReference(ref) : undefined,
+          duplicates,
+        );
+      }),
+    ];
   }
   if (findingId !== DIAGNOSTIC_IDS.META_POLICY_REQUIRED_FIELD_MISSING) {
     const target = firstOptionalString(details, [
@@ -1651,7 +1702,11 @@ function findingDetailIdentity(findingId: string, details: unknown): string[] {
       "targetId",
       "target",
     ]);
-    if (!target || !findingId.startsWith("META-")) return [];
+    if (
+      !target ||
+      (!findingId.startsWith("META-") && !isInactiveReference(findingId))
+    )
+      return [];
     return [
       target,
       firstOptionalString(details, [

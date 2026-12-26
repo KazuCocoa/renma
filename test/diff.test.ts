@@ -2403,3 +2403,77 @@ test(
     assert.equal(report.root, await realpath(repo.root));
   },
 );
+
+test("distinct paths sharing a conflict ID remain visible to CI and suppression diffs", () => {
+  const nodes = ["b", "c", "d"].map((n) =>
+    node("context.same", "contexts/" + n + ".md", "context", "team", "stable"),
+  );
+  const endpoint = (...names: string[]) => {
+    const findings = names.map((name) =>
+      finding(
+        "COMPOSITION-DECLARED-CONFLICT",
+        "high",
+        "contexts/a.md",
+        6,
+        undefined,
+        {
+          rootPath: "skills/demo/SKILL.md",
+          rootId: "demo",
+          left: "context.a",
+          right: "context.same",
+          rightProvenance: [{ declaredTarget: "contexts/" + name + ".md" }],
+        },
+      ),
+    );
+    return snapshot("ref", {
+      nodes,
+      findings,
+      suppressedFindings: findings.map((finding) => ({
+        finding,
+        suppression: {
+          id: "known",
+          matchedPath: finding.evidence.path,
+          expires: "2027-01-01",
+          reason: "reviewed",
+        },
+      })),
+    });
+  };
+  const one = endpoint("b");
+  const added = buildDiffReport("/repo", one, endpoint("b", "c"));
+  assert.equal(added.summary.highOrCriticalFindingsDelta, 1);
+  assert.equal(added.findings.suppressed.added.length, 1);
+  assert.equal(buildCiReportFromDiff(added).status, "fail");
+  const replaced = buildDiffReport("/repo", one, endpoint("d"));
+  assert.equal(replaced.findings.added.length, 1);
+  assert.equal(replaced.findings.removed.length, 1);
+  assert.equal(
+    buildDiffReport("/repo", endpoint("b", "c"), endpoint("c", "b")).findings
+      .added.length,
+    0,
+  );
+});
+
+test("CI counts each inactive target on one line", () => {
+  for (const id of [
+    DIAGNOSTIC_IDS.MAINT_REFERENCE_DEPRECATED_ASSET,
+    DIAGNOSTIC_IDS.MAINT_CONTEXT_LENS_APPLIES_TO_INACTIVE_CONTEXT,
+  ]) {
+    const inactive = (target: string, snippet = "[a, b]") => {
+      const item = finding(id, "high", "lenses/review.md", 6, undefined, {
+        target,
+      });
+      item.evidence.snippet = snippet;
+      return item;
+    };
+    const report = buildDiffReport(
+      "/repo",
+      snapshot("base", { findings: [inactive("a", "[a]")] }),
+      snapshot("head", { findings: [inactive("a"), inactive("b")] }),
+    );
+    assert.equal(report.summary.highOrCriticalFindingsDelta, 1);
+    assert.equal(report.findings.added.length, 1);
+    assert.equal(report.findings.removed.length, 0);
+    assert.equal(buildCiReportFromDiff(report).status, "fail");
+  }
+});
