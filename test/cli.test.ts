@@ -2906,3 +2906,32 @@ async function fixture(): Promise<string> {
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
+
+test("semantic split bounds source text at UTF-8 boundaries in both formats", async () => {
+  const root = await fixture();
+  const source = path.join(root, "skills/demo/SKILL.md");
+  await mkdir(path.dirname(source), { recursive: true });
+  const text = "# Intro\nあいう\n## Later\nBeyond the limit";
+  await writeFile(source, text);
+  const args = ["suggest-semantic-split", source, "--max-source-bytes"];
+  for (const format of ["prompt", "json"]) {
+    const result = await withCapturedConsole(() =>
+      main([...args, "12", "--format", format]),
+    );
+    assert.equal(result.code, 0);
+    assert.match(result.stdout, /あ/);
+    assert.doesNotMatch(result.stdout, /い|Later|Beyond the limit|\uFFFD/);
+    assert.match(result.stdout, /truncated/);
+    if (format === "json") {
+      const report = JSON.parse(result.stdout);
+      assert.equal(report.source.truncated, true);
+      assert.equal(report.source.outline.bytes, 11);
+      assert.equal(report.context.skill, null);
+    }
+  }
+  const exact = await withCapturedConsole(() =>
+    main([...args, String(Buffer.byteLength(text)), "--format", "json"]),
+  );
+  assert.equal(JSON.parse(exact.stdout).source.truncated, false);
+  assert.match(exact.stdout, /Beyond the limit/);
+});

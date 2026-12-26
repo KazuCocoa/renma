@@ -72,10 +72,14 @@ export async function runInspectCommand(
 
 export async function buildInspectOutline(
   target: string,
-  options: { repositoryMarkerSearchBoundary?: string } = {},
+  options: {
+    repositoryMarkerSearchBoundary?: string;
+    source?: { text: string; truncated: boolean };
+  } = {},
 ): Promise<InspectOutline> {
   const targetEvidence = await collectTargetDocumentEvidence(target, {
     unresolvedArtifactPath: "absolute",
+    ...(options.source && { content: options.source.text }),
     ...(options.repositoryMarkerSearchBoundary === undefined
       ? {}
       : {
@@ -83,8 +87,10 @@ export async function buildInspectOutline(
             options.repositoryMarkerSearchBoundary,
         }),
   });
-  const repositoryEvidence =
-    await collectTargetRepositoryEvidence(targetEvidence);
+  // A full repository snapshot would reintroduce metadata beyond the source limit.
+  const repositoryEvidence = options.source?.truncated
+    ? undefined
+    : await collectTargetRepositoryEvidence(targetEvidence);
   const { absolutePath, content, document } = targetEvidence;
   const lineCount = document.lines.length;
   const repository = inspectRepositoryForTarget(
@@ -130,14 +136,14 @@ export async function buildInspectOutline(
 
 function inspectRepositoryForTarget(
   target: TargetDocumentEvidence,
-  repository: TargetRepositoryEvidence,
+  repository: TargetRepositoryEvidence | undefined,
 ): {
   asset: InspectAssetSummary | null;
   contextLens: ContextLensSummary;
   governance: AssetGovernanceEvidence | null;
   classification: KnownAssetClassificationEvidence;
 } {
-  if (repository.state === "unavailable") {
+  if (!repository || repository.state === "unavailable") {
     return {
       asset: null,
       contextLens: zeroContextLensSummary(),

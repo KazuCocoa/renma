@@ -1,4 +1,5 @@
-import { readdir, readFile, stat } from "node:fs/promises";
+import { createReadStream } from "node:fs";
+import { readdir, stat } from "node:fs/promises";
 import path from "node:path";
 import { compareUtf16CodeUnits } from "../canonical-json.js";
 import type { InspectOutline } from "../evidence/inspect.js";
@@ -50,6 +51,7 @@ interface SemanticSplitReviewBundle {
   mutatesFiles: false;
   source: {
     outline: InspectOutline;
+    truncated?: boolean;
     path: string;
   };
 }
@@ -79,15 +81,23 @@ async function buildSemanticSplitReviewBundle(
   options: SuggestSemanticSplitOptions,
 ): Promise<SemanticSplitReviewBundle> {
   const sourcePath = path.resolve(target);
-  const sourceOutline = await buildInspectOutline(sourcePath);
+  const source =
+    options.maxSourceBytes === undefined
+      ? undefined
+      : await readLimitedText(sourcePath, options.maxSourceBytes);
+  const sourceOutline = await buildInspectOutline(
+    sourcePath,
+    source ? { source } : {},
+  );
   const skillDir = await findSkillDir(path.dirname(sourcePath));
   const skillPath = skillDir ? path.join(skillDir, "SKILL.md") : null;
-  const skill = skillPath
-    ? await readLimitedText(
-        skillPath,
-        options.maxContextBytes ?? DEFAULT_MAX_CONTEXT_BYTES,
-      )
-    : null;
+  const skill =
+    skillPath && !(source && skillPath === sourcePath)
+      ? await readLimitedText(
+          skillPath,
+          options.maxContextBytes ?? DEFAULT_MAX_CONTEXT_BYTES,
+        )
+      : null;
   const skillContext =
     skill && skillPath
       ? {
@@ -119,6 +129,7 @@ async function buildSemanticSplitReviewBundle(
     mutatesFiles: false,
     source: {
       outline: sourceOutline,
+      ...(source && { truncated: source.truncated }),
       path: sourcePath,
     },
   };
@@ -191,6 +202,11 @@ function renderReviewPrompt(
     "- Return JSON only. Do not include Markdown outside the JSON.",
     "",
     "## Source Outline",
+    ...(source.truncated
+      ? [
+          "The source was truncated at the byte limit. Inspect the remaining lines before proposing a split.",
+        ]
+      : []),
     "",
     fence(JSON.stringify(source.outline, null, 2)),
     "",
@@ -288,13 +304,22 @@ async function readLimitedText(
   filePath: string,
   maxBytes: number,
 ): Promise<LimitedText> {
-  const buffer = await readFile(filePath);
-  const slice = buffer.subarray(0, maxBytes);
-  return {
-    bytesRead: slice.byteLength,
-    text: slice.toString("utf8"),
-    truncated: buffer.byteLength > maxBytes,
-  };
+  // The inclusive end reads one extra byte to distinguish an exact fit.
+  const chunks: Buffer[] = [];
+  for await (const chunk of createReadStream(filePath, {
+    start: 0,
+    end: maxBytes,
+  })) {
+    chunks.push(chunk);
+  }
+  const buffer = Buffer.concat(chunks);
+  const truncated = buffer.length > maxBytes;
+  // Streaming mode holds back any incomplete UTF-8 sequence at the boundary.
+  const text = new TextDecoder("utf-8", { ignoreBOM: true }).decode(
+    buffer.subarray(0, maxBytes),
+    { stream: truncated },
+  );
+  return { bytesRead: Buffer.byteLength(text), text, truncated };
 }
 
 function previewMarkdown(text: string): string {

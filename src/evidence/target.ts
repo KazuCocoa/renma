@@ -68,6 +68,8 @@ export type TargetRepositoryEvidence =
 export interface CollectTargetDocumentOptions {
   /** Preserve each command's established unresolved-path evidence shape. */
   unresolvedArtifactPath: "absolute" | "input";
+  /** Use an already-read source when the command bounds the input. */
+  content?: string;
   /** Internal fixture seam; normal command execution searches to filesystem root. */
   repositoryMarkerSearchBoundary?: string;
 }
@@ -83,7 +85,7 @@ export async function collectTargetDocumentEvidence(
   options: CollectTargetDocumentOptions,
 ): Promise<TargetDocumentEvidence> {
   const absolutePath = path.resolve(target);
-  const content = await readFile(absolutePath, "utf8");
+  const content = options.content ?? (await readFile(absolutePath, "utf8"));
   const outputPath = target.replaceAll("\\", "/");
   const repositoryBoundary = repositoryClassificationPath(target, {
     ...(options.repositoryMarkerSearchBoundary === undefined

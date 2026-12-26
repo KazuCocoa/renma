@@ -3324,6 +3324,11 @@ renma suggest-semantic-split docs/large-runbook.md --max-context-bytes 32768
 
 Use this as an editing aid when an asset has grown beyond one clear responsibility.
 
+`--max-source-bytes` limits the source outline to a UTF-8 prefix. The prompt
+flags truncation and JSON reports `source.truncated` when a limit is set.
+A partial outline omits repository metadata. The limit excludes prompt
+instructions and nearby files, which have their own `--max-context-bytes` limit.
+
 Output is a prompt by default. With `--format json`, output includes source context, sibling-file context, helper commands, and a structured review bundle. The command does not apply a split itself; it gives a human or coding agent enough context to draft a proposal.
 
 ## Output Formats
