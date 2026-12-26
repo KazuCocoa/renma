@@ -1009,7 +1009,7 @@ function graphEdgesCheck(unresolvedEdges: GraphEdge[]): ReadinessCheck {
 
 interface WorkflowContextIndex {
   skillCount: number;
-  nodesById: ReadonlyMap<string, GraphNode>;
+  nodesById: ReadonlyMap<string, GraphNode | undefined>;
   nodesByPath: ReadonlyMap<string, GraphNode>;
   requiredEdges: readonly GraphEdge[];
   optionalEdges: readonly GraphEdge[];
@@ -1018,18 +1018,21 @@ interface WorkflowContextIndex {
 function prepareWorkflowContextIndex(
   report: GraphReport,
 ): WorkflowContextIndex {
-  const nodesById = new Map<string, GraphNode>();
+  const nodesById = new Map<string, GraphNode | undefined>();
   const nodesByPath = new Map<string, GraphNode>();
   let skillCount = 0;
   for (const node of report.nodes) {
-    nodesById.set(node.id, node);
+    nodesById.set(node.id, nodesById.has(node.id) ? undefined : node);
     nodesByPath.set(normalizeGraphPath(node.sourcePath), node);
     if (node.kind === "skill") skillCount++;
   }
   const requiredEdges: GraphEdge[] = [];
   const optionalEdges: GraphEdge[] = [];
   for (const edge of report.edges) {
-    if (nodesById.get(edge.from)?.kind !== "skill") continue;
+    const source =
+      nodesByPath.get(normalizeGraphPath(edge.sourcePath)) ??
+      nodesById.get(edge.from);
+    if (source?.kind !== "skill") continue;
     if (edge.kind === "requires") requiredEdges.push(edge);
     if (edge.kind === "optional") optionalEdges.push(edge);
   }
@@ -1159,15 +1162,10 @@ function resolveWorkflowContextTarget(
   edge: GraphEdge,
   { nodesById, nodesByPath }: WorkflowContextIndex,
 ): GraphNode | undefined {
-  if (edge.targetId !== undefined) {
-    const byTargetId = nodesById.get(edge.targetId);
-    if (byTargetId !== undefined) return byTargetId;
-  }
-  if (edge.targetPath !== undefined) {
-    const byTargetPath = nodesByPath.get(normalizeGraphPath(edge.targetPath));
-    if (byTargetPath !== undefined) return byTargetPath;
-  }
-  return nodesById.get(edge.to) ?? nodesByPath.get(normalizeGraphPath(edge.to));
+  if (edge.targetPath !== undefined)
+    return nodesByPath.get(normalizeGraphPath(edge.targetPath));
+  if (edge.targetId !== undefined) return nodesById.get(edge.targetId);
+  return nodesByPath.get(normalizeGraphPath(edge.to)) ?? nodesById.get(edge.to);
 }
 
 function workflowFindingCheck(

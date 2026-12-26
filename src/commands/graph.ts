@@ -48,7 +48,6 @@ import {
 import {
   normalizeDependencyReference,
   prepareDependencyTargetResolver,
-  resolveUniqueDependencyTarget,
 } from "../dependency-resolution.js";
 
 import type { Asset, AssetKind, Dependency, Catalog } from "../model.js";
@@ -213,14 +212,17 @@ function focusGraph(report: GraphReport, focus?: string): GraphReport {
 
   const edges = report.edges.filter(
     (edge) =>
-      edge.from === node.id || edge.to === node.id || edge.targetId === node.id,
+      edge.sourcePath === node.sourcePath ||
+      edge.targetPath === node.sourcePath,
   );
-  const nodeIds = new Set<string>([node.id]);
+  const paths = new Set([node.sourcePath]);
   for (const edge of edges) {
-    nodeIds.add(edge.from);
-    nodeIds.add(edge.targetId ?? edge.to);
+    paths.add(edge.sourcePath);
+    if (edge.targetPath) paths.add(edge.targetPath);
   }
-  const nodes = report.nodes.filter((candidate) => nodeIds.has(candidate.id));
+  const nodes = report.nodes.filter((candidate) =>
+    paths.has(candidate.sourcePath),
+  );
 
   return {
     ...report,
@@ -232,9 +234,21 @@ function focusGraph(report: GraphReport, focus?: string): GraphReport {
 }
 
 function resolveFocusNode(report: GraphReport, focus: string): GraphNode {
-  const node = report.nodes.find((candidate) =>
-    matchesFocus(candidate, report.root, focus),
+  const pathMatches = report.nodes.filter(
+    (node) =>
+      normalizePath(node.sourcePath) === normalizePath(focus) ||
+      normalizePath(path.resolve(report.root, node.sourcePath)) ===
+        normalizePath(focus),
   );
+  const focusMatches = pathMatches.length
+    ? pathMatches
+    : report.nodes.filter((node) => node.id === focus);
+  if (focusMatches.length > 1) {
+    throw new CliUserError(
+      "graph --focus is ambiguous; use an exact source path: " + focus,
+    );
+  }
+  const node = focusMatches[0];
   if (!node) {
     throw new CliUserError(
       `graph --focus did not match any asset id or source path: ${focus}`,
@@ -250,39 +264,28 @@ function staticDependencyGraphReport(
   focus: string,
   view: "dependencies" | "asset-impact",
 ): GraphReport {
-  const pathMatches = report.nodes.filter(
-    (node) =>
-      normalizePath(node.sourcePath) === normalizePath(focus) ||
-      normalizePath(path.resolve(report.root, node.sourcePath)) ===
-        normalizePath(focus),
-  );
-  const focusMatches = pathMatches.length
-    ? pathMatches
-    : report.nodes.filter((node) => node.id === focus);
-  if (focusMatches.length !== 1) {
-    if (focusMatches.length === 0) resolveFocusNode(report, focus);
-    throw new CliUserError(
-      `graph --focus is ambiguous; use an exact source path: ${focus}`,
-    );
-  }
-  const focusNode = focusMatches[0]!;
+  const focusNode = resolveFocusNode(report, focus);
   const index = prepareDeclaredCompositionIndex(catalog);
+  const uniqueTarget = prepareDependencyTargetResolver(catalog.assets, {
+    unique: true,
+  });
   const arcs = catalog.dependencies.flatMap((dependency) => {
     const source = index.assetsByPath.get(
       normalizeDependencyReference(dependency.sourcePath),
     );
     if (!source || source.id !== dependency.from) return [];
-    let target: Asset | undefined;
-    if (dependency.kind === "statically_references") {
-      target = resolveUniqueDependencyTarget(dependency, catalog.assets);
-    } else if (
-      ["requires", "optional", "applies_to"].includes(dependency.kind)
-    ) {
-      const declaration = resolveCompositionDeclaration(index, dependency);
-      if (declaration?.kindMismatch) return [];
-      target = declaration?.target;
-    } else {
+    if (
+      !["statically_references", "requires", "optional", "applies_to"].includes(
+        dependency.kind,
+      )
+    )
       return [];
+    // Static closure needs exact file evidence even where the full graph
+    // retains a local Context or Lens candidate for review.
+    const target = uniqueTarget(dependency);
+    if (target && dependency.kind !== "statically_references") {
+      const declaration = resolveCompositionDeclaration(index, dependency);
+      if (!declaration || declaration.kindMismatch) return [];
     }
     return [{ source, target, edge: toEdge(dependency, target) }];
   });
@@ -453,15 +456,6 @@ function provenanceGraphEdge(
       ? { targetKind: target.kind, targetPath: target.sourcePath }
       : {}),
   };
-}
-
-function matchesFocus(node: GraphNode, root: string, focus: string): boolean {
-  const normalizedFocus = normalizePath(focus);
-  return (
-    node.id === focus ||
-    normalizePath(node.sourcePath) === normalizedFocus ||
-    normalizePath(path.resolve(root, node.sourcePath)) === normalizedFocus
-  );
 }
 
 function normalizePath(value: string): string {

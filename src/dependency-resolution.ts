@@ -47,20 +47,22 @@ export function resolveUniqueDependencyTarget(
   return uniquePaths.size === 1 ? [...uniquePaths.values()][0] : undefined;
 }
 
-interface IndexedAssetMatch {
-  first: { asset: Asset; position: number };
-  last: { asset: Asset; position: number };
+interface IndexedAssetMatch<T extends Asset> {
+  first: { asset: T; position: number };
+  last: { asset: T; position: number };
   normalizedPath: string;
   ambiguous: boolean;
 }
 
 /** Prepare repeated lookups over one fixed asset list, preserving source order. */
-export function prepareDependencyTargetResolver(
-  assets: readonly Asset[],
-): (dependency: Dependency) => Asset | undefined {
-  const byId = new Map<string, IndexedAssetMatch>();
-  const byPath = new Map<string, IndexedAssetMatch>();
+export function prepareDependencyTargetResolver<T extends Asset>(
+  assets: readonly T[],
+  options: { unique?: boolean; onAssetIndexed?: (asset: T) => void } = {},
+): (dependency: Dependency) => T | undefined {
+  const byId = new Map<string, IndexedAssetMatch<T>>();
+  const byPath = new Map<string, IndexedAssetMatch<T>>();
   assets.forEach((asset, position) => {
+    options.onAssetIndexed?.(asset);
     const normalizedPath = normalizeDependencyReference(asset.sourcePath);
     addIndexedAssetMatch(byId, asset.id, asset, position, normalizedPath);
     addIndexedAssetMatch(
@@ -76,6 +78,7 @@ export function prepareDependencyTargetResolver(
     const idMatch = byId.get(dependency.to);
     const pathMatch = byPath.get(normalizeDependencyReference(dependency.to));
     if (
+      options.unique ||
       dependency.declaration === "requires_skill" ||
       dependency.declaration === "optional_skill"
     ) {
@@ -106,10 +109,10 @@ export function prepareDependencyTargetResolver(
   };
 }
 
-function addIndexedAssetMatch(
-  index: Map<string, IndexedAssetMatch>,
+function addIndexedAssetMatch<T extends Asset>(
+  index: Map<string, IndexedAssetMatch<T>>,
   key: string,
-  asset: Asset,
+  asset: T,
   position: number,
   normalizedPath: string,
 ): void {

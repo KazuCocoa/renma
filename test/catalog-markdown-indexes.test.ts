@@ -43,11 +43,11 @@ test("catalog dependency indexes preserve direct filtering and resolution", () =
 
         for (const entry of entries) {
           assert.deepEqual(
-            indexes.outboundBySourceId.get(entry.id) ?? [],
+            indexes.outboundBySourcePath.get(entry.sourcePath) ?? [],
             dependencies.filter((dependency) => dependency.from === entry.id),
           );
           assert.deepEqual(
-            indexes.inboundByResolvedTargetId.get(entry.id) ?? [],
+            indexes.inboundByResolvedTargetPath.get(entry.sourcePath) ?? [],
             dependencies.filter(
               (dependency) =>
                 resolveDependencyTarget(dependency, entries)?.id === entry.id,
@@ -81,10 +81,14 @@ test("dependency indexes preserve first asset match across ID and path candidate
 
   assert.equal(resolveDependencyTarget(dependency, catalog.assets), pathMatch);
   const indexes = prepareCatalogDependencyIndexes(catalog);
-  assert.deepEqual(indexes.inboundByResolvedTargetId.get(pathMatch.id), [
-    dependency,
-  ]);
-  assert.equal(indexes.inboundByResolvedTargetId.has(idMatch.id), false);
+  assert.deepEqual(
+    indexes.inboundByResolvedTargetPath.get(pathMatch.sourcePath),
+    [dependency],
+  );
+  assert.equal(
+    indexes.inboundByResolvedTargetPath.has(idMatch.sourcePath),
+    false,
+  );
 });
 
 test("large catalog Markdown prepares and looks up dependency buckets once", () => {
@@ -193,3 +197,19 @@ function catalogResult(catalog: Catalog): CatalogResult {
     diagnostics: [],
   };
 }
+
+test("catalog buckets keep duplicate IDs separate by resolved path", () => {
+  const a = catalogEntry(0);
+  const b = { ...catalogEntry(1), id: a.id };
+  const edge: Dependency = {
+    from: a.id,
+    sourcePath: a.sourcePath,
+    to: b.sourcePath,
+    kind: "requires",
+  };
+  const index = prepareCatalogDependencyIndexes(catalogFrom([a, b], [edge]));
+  assert.deepEqual(index.outboundBySourcePath.get(a.sourcePath), [edge]);
+  assert.equal(index.outboundBySourcePath.has(b.sourcePath), false);
+  assert.deepEqual(index.inboundByResolvedTargetPath.get(b.sourcePath), [edge]);
+  assert.equal(index.inboundByResolvedTargetPath.has(a.sourcePath), false);
+});

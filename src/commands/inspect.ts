@@ -1,4 +1,7 @@
-import { resolveUniqueDependencyTarget } from "../dependency-resolution.js";
+import {
+  normalizeDependencyReference,
+  prepareDependencyTargetResolver,
+} from "../dependency-resolution.js";
 import { compareUtf16CodeUnits } from "../canonical-json.js";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
@@ -155,33 +158,28 @@ function inspectRepositoryForTarget(
     };
   }
 
-  const resolver = createInspectRelationshipResolver(snapshot.catalog.entries);
-  const inboundDependents = snapshot.catalog.dependencies
-    .filter((dependency) => {
-      if (
-        dependency.declaration === "requires_skill" ||
-        dependency.declaration === "optional_skill"
-      ) {
-        const target = resolver.resolveTarget(dependency);
-        return (
-          target !== undefined &&
-          normalizeReference(target.sourcePath) ===
-            normalizeReference(entry.sourcePath)
-        );
-      }
-      return resolver.matches(dependency.to, entry);
-    })
-    .map((dependency) => inspectRelationship(dependency, resolver))
-    .sort(compareInspectRelationships);
-  const outboundDependencies = snapshot.catalog.dependencies
-    .filter((dependency) =>
-      entry.kind === "skill"
-        ? normalizeReference(dependency.sourcePath) ===
-          normalizeReference(entry.sourcePath)
-        : resolver.matches(dependency.from, entry),
-    )
-    .map((dependency) => inspectRelationship(dependency, resolver))
-    .sort(compareInspectRelationships);
+  const entries = snapshot.catalog.entries;
+  const sources = new Map(
+    entries.map((asset) => [
+      normalizeDependencyReference(asset.sourcePath),
+      asset,
+    ]),
+  );
+  const resolveTarget = prepareDependencyTargetResolver(entries);
+  const inboundDependents: InspectRelationship[] = [];
+  const outboundDependencies: InspectRelationship[] = [];
+  for (const dependency of snapshot.catalog.dependencies) {
+    const source = sources.get(
+      normalizeDependencyReference(dependency.sourcePath),
+    );
+    const target = resolveTarget(dependency);
+    if (source !== entry && target !== entry) continue;
+    const relationship = inspectRelationship(dependency, source, target);
+    if (source === entry) outboundDependencies.push(relationship);
+    if (target === entry) inboundDependents.push(relationship);
+  }
+  inboundDependents.sort(compareInspectRelationships);
+  outboundDependencies.sort(compareInspectRelationships);
 
   return {
     asset: {
@@ -219,13 +217,9 @@ function inspectRepositoryForTarget(
 
 function inspectRelationship(
   dependency: Dependency,
-  resolver: InspectRelationshipResolver,
+  source: CatalogEntry | undefined,
+  target: CatalogEntry | undefined,
 ): InspectRelationship {
-  const source =
-    resolver.resolve(dependency.sourcePath) ??
-    resolver.resolve(dependency.from);
-  const target = resolver.resolveTarget(dependency);
-
   return {
     from: dependency.from,
     kind: inspectRelationshipKind(dependency, source, target),
@@ -265,64 +259,6 @@ function inspectRelationshipKind(
   }
 
   return dependency.kind;
-}
-
-interface InspectRelationshipResolver {
-  matches(reference: string, entry: CatalogEntry): boolean;
-  resolve(reference: string): CatalogEntry | undefined;
-  resolveTarget(dependency: Dependency): CatalogEntry | undefined;
-}
-
-function createInspectRelationshipResolver(
-  entries: CatalogEntry[],
-): InspectRelationshipResolver {
-  const byId = new Map<string, CatalogEntry>();
-  const byPath = new Map<string, CatalogEntry>();
-
-  for (const entry of entries) {
-    if (!byId.has(entry.id)) byId.set(entry.id, entry);
-    for (const reference of [
-      entry.sourcePath,
-      normalizeReference(entry.sourcePath),
-      `./${entry.sourcePath}`,
-    ]) {
-      const normalized = normalizeReference(reference);
-      if (!byPath.has(normalized)) byPath.set(normalized, entry);
-    }
-  }
-
-  const resolve = (reference: string): CatalogEntry | undefined =>
-    byId.get(reference) ?? byPath.get(normalizeReference(reference));
-
-  return {
-    matches(reference: string, entry: CatalogEntry): boolean {
-      const resolved = resolve(reference);
-      if (!resolved) return false;
-      return sameCatalogEntry(resolved, entry);
-    },
-    resolve,
-    resolveTarget(dependency) {
-      if (
-        dependency.declaration === "requires_skill" ||
-        dependency.declaration === "optional_skill"
-      ) {
-        const target = resolveUniqueDependencyTarget(dependency, entries);
-        return entries.find((entry) => entry === target);
-      }
-      return resolve(dependency.to);
-    },
-  };
-}
-
-function sameCatalogEntry(left: CatalogEntry, right: CatalogEntry): boolean {
-  return (
-    left.id === right.id ||
-    normalizeReference(left.sourcePath) === normalizeReference(right.sourcePath)
-  );
-}
-
-function normalizeReference(reference: string): string {
-  return reference.replace(/\\/g, "/").replace(/^\.\//, "");
 }
 
 function relationshipChains(

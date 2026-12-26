@@ -4,6 +4,7 @@ import { appendFile, mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { bom } from "../src/commands/bom.js";
 import { main } from "../src/cli.js";
 import {
   formatGraphMarkdown,
@@ -1724,4 +1725,86 @@ test("Skill data references cross into Lens assets and stop at opaque files", as
   assert.ok(
     !report.nodes.some((node) => node.sourcePath === "lenses/unused.txt"),
   );
+});
+
+test("full graph and BOM keep the two ends of duplicate IDs separate", async () => {
+  const root = await fixture();
+  for (const name of ["a", "b"]) {
+    await writeSkill(root, name, {
+      id: "same",
+      requiresContext: [`contexts/test/${name}.md`],
+    });
+    await writeContext(root, "test", name, {});
+    await writeFile(
+      path.join(root, `contexts/test/${name}.md`),
+      markdown({ id: "context.same", title: "# Same" }),
+    );
+  }
+  const report = await bom(root);
+  for (const name of ["a", "b"]) {
+    const skill = `skills/${name}/SKILL.md`;
+    const context = `contexts/test/${name}.md`;
+    assert.deepEqual(
+      report.assets
+        .find((a) => a.sourcePath === skill)
+        ?.dependencies.map((d) => d.targetPath),
+      [context],
+    );
+    assert.deepEqual(
+      report.assets
+        .find((a) => a.sourcePath === context)
+        ?.dependents.map((d) => d.sourcePath),
+      [skill],
+    );
+    const result = await withCapturedConsole(() =>
+      main([
+        "graph",
+        root,
+        "--view",
+        "full",
+        "--focus",
+        skill,
+        "--format",
+        "json",
+      ]),
+    );
+    const focused = JSON.parse(result.stdout);
+    assert.equal(focused.nodeCount, 2);
+    assert.equal(focused.edgeCount, 1);
+    assert.equal(focused.edges[0].targetPath, context);
+  }
+});
+
+test("ambiguous context references are visible but do not expand in either direction", async () => {
+  const root = await fixture();
+  await writeSkill(root, "demo", { requiresContext: ["test.a"] });
+  await writeContext(root, "test", "a", {});
+  await writeFile(
+    path.join(root, "contexts/test/b.md"),
+    markdown({ id: "test.a", title: "# B" }),
+  );
+  for (const [view, focus] of [
+    ["dependencies", "demo"],
+    ["asset-impact", "contexts/test/a.md"],
+    ["asset-impact", "contexts/test/b.md"],
+  ] as const) {
+    const result = await withCapturedConsole(() =>
+      main([
+        "graph",
+        root,
+        "--view",
+        view,
+        "--focus",
+        focus,
+        "--format",
+        "json",
+      ]),
+    );
+    const report = JSON.parse(result.stdout);
+    assert.equal(report.nodeCount, 1);
+    assert.deepEqual(
+      report.edges.map((edge: { resolved: boolean }) => edge.resolved),
+      view === "dependencies" ? [false] : [],
+    );
+  }
 });
