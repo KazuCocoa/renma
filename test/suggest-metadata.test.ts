@@ -517,6 +517,9 @@ test("suggest-metadata reports directory target concisely", async () => {
 test("suggest-metadata preserves Unicode filenames and skips unusable ID leaves", async () => {
   const root = await fixture();
   for (const [relative, expected] of [
+    ["contexts/dev/contexts/topic.md", "context.dev.contexts.topic"],
+    ["contexts/contexts.md", "context.contexts"],
+    ["lenses/dev/lenses/topic.md", "lens.dev.lenses.topic"],
     ["contexts/team/開発.md", "context.team.開発"],
     ["contexts/team/翻訳.md", "context.team.翻訳"],
     ["contexts/テスト/Cafe\u0301.md", "context.テスト.café"],
