@@ -288,6 +288,8 @@ function skillLocalGovernancePromptLines(
     case "outside-recognized-asset-boundary":
     case "independent-governance-intent-unconfirmed":
     case "deterministic-metadata-candidate":
+    case "unsupported-frontmatter-format":
+    case "invalid-existing-frontmatter":
     case "metadata-already-sufficient":
     case "conflicting-or-incomplete-skill-evidence":
     case "canonical-agent-skill-no-change":
