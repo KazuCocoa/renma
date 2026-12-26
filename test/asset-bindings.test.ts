@@ -1189,3 +1189,20 @@ test("direct comparison requires an explicit ref for a ref-only binding", () => 
     "version-mismatch",
   );
 });
+
+test("MDX snapshot files retain identity, relationships and reference diagnostics", () => {
+  const content =
+    '---\nid: context.main\nversion: "1.0.0"\nrequires_context: [context.other]\n---\n[No alias](renma-asset:missing)\n';
+  for (const name of ["main.md", "main.mdx", "main.MDX", ".md", ".mdx"]) {
+    const doc = inspectAssetBindings([file(`contexts/${name}`, content)])
+      .documents[0]!;
+    assert.equal(doc.identity.id, "context.main");
+    assert.equal(doc.identity.version, "1.0.0");
+    assert.equal(doc.relationships.length, 1);
+    assert.equal(doc.references.length, 1);
+    assert.equal(doc.declarationValid, false);
+    assert.ok(
+      doc.diagnostics.some((d) => d.code === "RN-BINDING-UNDECLARED-ALIAS"),
+    );
+  }
+});

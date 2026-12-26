@@ -12,6 +12,7 @@ import {
 } from "../catalog.js";
 import {
   classifyAssetPath,
+  isMarkdownAssetPath,
   repositoryClassificationPath,
   type RepositoryClassificationPathResolution,
 } from "../discovery.js";
@@ -115,7 +116,7 @@ export async function collectTargetDocumentEvidence(
     path: repositoryRelativePath || unresolvedPath,
     sizeBytes: Buffer.byteLength(content),
     contentClassification: "text",
-    markdownParserEligible: /\.mdx?$/i.test(unresolvedPath),
+    markdownParserEligible: isMarkdownAssetPath(unresolvedPath),
   } satisfies Artifact);
   const metadata = parseAssetMetadata(document).metadata;
   const classification = classifyAssetPath(repositoryRelativePath, {

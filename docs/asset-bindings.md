@@ -177,7 +177,7 @@ const selected = compareAssetBinding(
 );
 ```
 
-The API accepts UTF-8 Markdown snapshot files with unique, normalized,
+The API accepts UTF-8 Markdown and MDX snapshot files with unique, normalized,
 repository-relative paths. Invalid paths, duplicates or invalid UTF-8 throw.
 Supply the full relevant snapshot; missing inputs produce missing-target results.
 The API performs no filesystem access or network operations and does not mutate

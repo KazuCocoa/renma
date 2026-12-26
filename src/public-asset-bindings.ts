@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { buildCatalog } from "./catalog.js";
 import {
   classifyAssetPath,
+  isMarkdownAssetPath,
   normalizeAssetRepositoryRelativePath,
 } from "./discovery.js";
 import { parseDocument } from "./markdown.js";
@@ -60,7 +61,7 @@ export function inspectAssetBindings(
         sizeBytes: file.bytes.byteLength,
         contentHash: createHash("sha256").update(file.bytes).digest("hex"),
         contentClassification: "text",
-        markdownParserEligible: /\.md$/iu.test(file.path),
+        markdownParserEligible: isMarkdownAssetPath(file.path),
       });
     });
   return buildCatalog(documents).assetBindings;
