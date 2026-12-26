@@ -746,3 +746,34 @@ async function fixture(t: test.TestContext): Promise<string> {
   t.after(() => rm(root, { force: true, recursive: true }));
   return root;
 }
+
+test("configuration rejects malformed UTF-8 without changing valid glob text", async (t) => {
+  for (const name of ["renma.config.json", "renma.config.jsonc"]) {
+    const root = await fixture(t);
+    const file = path.join(root, name);
+    await writeFile(
+      file,
+      Buffer.from('{"globs":["contexts/\xff.md"]}', "latin1"),
+    );
+    await assert.rejects(
+      loadConfig(root, {}),
+      (error) =>
+        error instanceof ConfigError && /valid UTF-8/.test(error.message),
+    );
+    await writeFile(file, '{"globs":["contexts/\uFFFD.md"]}');
+    assert.deepEqual((await loadConfig(root, {})).config.globs, [
+      "contexts/\uFFFD.md",
+    ]);
+  }
+});
+
+test("config parse errors count CR, LF and CRLF consistently", async (t) => {
+  const root = await fixture(t);
+  for (const newline of ["\r", "\n", "\r\n"]) {
+    await writeFile(
+      path.join(root, "renma.config.json"),
+      ["{", "  !", "}"].join(newline),
+    );
+    await assert.rejects(loadConfig(root, {}), /line 2, column 3/);
+  }
+});

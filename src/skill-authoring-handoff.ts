@@ -1,3 +1,4 @@
+import { isUtf8 } from "node:buffer";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { normalizeAgentSkillDirectoryName } from "./agent-skills.js";
@@ -104,16 +105,21 @@ export interface SkillAuthoringHandoff {
 export async function readSkillAuthoringHandoff(
   handoffPath: string,
 ): Promise<SkillAuthoringHandoff> {
-  let source: string;
+  let bytes: Buffer;
   try {
-    source = await readFile(handoffPath, "utf8");
+    bytes = await readFile(handoffPath);
   } catch (error) {
     throw classifySkillAuthoringHandoffReadError(error, handoffPath);
   }
 
+  if (!isUtf8(bytes)) {
+    throw new CliUserError(
+      `Skill authoring handoff "${handoffPath}" must be valid UTF-8.`,
+    );
+  }
   let input: unknown;
   try {
-    input = JSON.parse(source);
+    input = JSON.parse(bytes.toString("utf8"));
   } catch (error) {
     throw new CliUserError(
       `Skill authoring handoff "${handoffPath}" is not valid JSON: ${errorMessage(error)}.`,

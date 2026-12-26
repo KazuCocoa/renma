@@ -453,10 +453,21 @@ test("malformed and inconsistent handoffs are caller errors with no writes", asy
   const cases: Array<{
     name: string;
     mutate?: (handoff: SkillAuthoringHandoff) => void;
-    raw?: string;
+    raw?: string | Buffer;
     targetRelative?: string;
     expected: RegExp;
   }> = [
+    {
+      name: "invalid UTF-8 inside a handoff string",
+      raw: Buffer.from(
+        JSON.stringify(gateReadyHandoff()).replace(
+          "Evidence Review",
+          "Evidence \xff",
+        ),
+        "latin1",
+      ),
+      expected: /valid UTF-8/,
+    },
     {
       name: "invalid JSON",
       raw: "{not-json",

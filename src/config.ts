@@ -1,3 +1,4 @@
+import { isUtf8 } from "node:buffer";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import {
@@ -354,15 +355,19 @@ function legacyConfigError(configPath: string): ConfigError {
 
 async function readConfigFile(configPath: string): Promise<unknown> {
   const format = configFormat(configPath);
-  let raw: string;
+  let bytes: Buffer;
   try {
-    raw = await readFile(configPath, "utf8");
+    bytes = await readFile(configPath);
   } catch (error) {
     throw new ConfigError(
       `Could not read config file ${configPath}: ${errorMessage(error)}`,
     );
   }
 
+  if (!isUtf8(bytes)) {
+    throw new ConfigError(`Config file ${configPath} must be valid UTF-8.`);
+  }
+  const raw = bytes.toString("utf8");
   const errors: ParseError[] = [];
   const tree = parseTree(raw, errors, {
     allowEmptyContent: false,
@@ -458,12 +463,8 @@ function sourceLocation(
   source: string,
   offset: number,
 ): { line: number; column: number } {
-  const prefix = source.slice(0, offset);
-  const lastLineBreak = prefix.lastIndexOf("\n");
-  return {
-    line: prefix.split("\n").length,
-    column: offset - lastLineBreak,
-  };
+  const lines = source.slice(0, offset).split(/\r\n?|\n/u);
+  return { line: lines.length, column: lines.at(-1)!.length + 1 };
 }
 
 function normalizeConfig(
