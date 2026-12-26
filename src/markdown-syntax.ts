@@ -525,3 +525,20 @@ function isClosingFence(
     markerLength >= openingLength && sourceSpanLineCount >= valueLineCount + 2
   );
 }
+
+/** Hide parser-resolved links and definitions before scanning prose for paths. */
+export function maskMarkdownStructuralEvidence(
+  line: string,
+  lineNumber: number,
+  ranges: readonly MarkdownSourceColumnRange[],
+): string {
+  const masked = line.split("");
+  for (const range of ranges) {
+    if (lineNumber < range.startLine || lineNumber > range.endLine) continue;
+    const start = lineNumber === range.startLine ? range.startColumn - 1 : 0;
+    const end =
+      lineNumber === range.endLine ? range.endColumn - 1 : masked.length;
+    masked.fill(" ", Math.max(0, start), Math.min(masked.length, end));
+  }
+  return masked.join("");
+}

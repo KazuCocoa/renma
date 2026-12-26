@@ -14,7 +14,7 @@ import { markdownBodyStartLineForArtifact } from "./frontmatter-envelope.js";
 import {
   ensureMarkdownSyntaxForDocument,
   type MarkdownLinkTargetRecord,
-  type MarkdownSourceColumnRange,
+  maskMarkdownStructuralEvidence,
 } from "./markdown-syntax.js";
 import { collectHelperCommandEvidence } from "./helper-command-evidence.js";
 import type { SkillParentIndex } from "./catalog.js";
@@ -1172,22 +1172,6 @@ function basenameReferenceTokens(line: string): BasenameReferenceToken[] {
   );
 }
 
-function maskMarkdownStructuralEvidence(
-  line: string,
-  lineNumber: number,
-  ranges: readonly MarkdownSourceColumnRange[],
-): string {
-  const masked = line.split("");
-  for (const range of ranges) {
-    if (lineNumber < range.startLine || lineNumber > range.endLine) continue;
-    const start = lineNumber === range.startLine ? range.startColumn - 1 : 0;
-    const end =
-      lineNumber === range.endLine ? range.endColumn - 1 : masked.length;
-    masked.fill(" ", Math.max(0, start), Math.min(masked.length, end));
-  }
-  return masked.join("");
-}
-
 function addBasenameReferenceToken(
   tokens: Map<string, BasenameReferenceToken>,
   line: string,
@@ -1241,7 +1225,7 @@ function normalizePotentialBasename(value: string): string | undefined {
   return cleaned;
 }
 
-function decodePath(value: string): string {
+export function decodePath(value: string): string {
   try {
     return decodeURIComponent(value);
   } catch {

@@ -3739,3 +3739,35 @@ test("Skill prose distinguishes shared Context paths from URL and filename fragm
     .sort();
   assert.deepEqual(targets, ["contexts/guide.md", "contexts/local.md"]);
 });
+
+test("Skill Context mentions use Markdown destinations and separate adjacent paths", async (t) => {
+  const repo = await RepositoryFixture.create({ testContext: t });
+  await repo.skill("demo", {
+    body: [
+      "[contexts/a.md](contexts/a.md)",
+      "[contexts/label.md](../../contexts/real%20name.md#section)",
+      "[contexts/remote.md](https://example.com/contexts/remote.md)",
+      "[remote](https://example.org/../../contexts/remote.md)",
+      "contexts/b.md,contexts/c.md、contexts/d.md。",
+      "|contexts/e.md|contexts/f.md|",
+      "Read [the guide][guide].",
+      "",
+      "[guide]: ./contexts/guide.md",
+      "[unused]: contexts/unused.md",
+    ].join("\n"),
+  });
+  const findings = (await scan(repo.root)).findings.filter(
+    (f) => f.id === "MAINT-SKILL-CONTEXT-REFERENCE-NOT-DECLARED",
+  );
+  assert.deepEqual(
+    findings.map((f) => f.details?.target).sort(),
+    ["a", "b", "c", "d", "e", "f", "guide", "real name"].map(
+      (name) => "contexts/" + name + ".md",
+    ),
+  );
+  assert.equal(
+    findings.find((f) => f.details?.target === "contexts/guide.md")?.evidence
+      .snippet,
+    "Read [the guide][guide].",
+  );
+});
