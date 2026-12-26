@@ -957,6 +957,9 @@ function expectedReadableTargetError(
     if (code === "ENOENT") {
       return `Could not read ${label} target ${target}: file does not exist.`;
     }
+    if (code === "ENOTDIR") {
+      return `Could not read ${label} target ${target}: a path component is not a directory.`;
+    }
     if (code === "EISDIR") {
       return `Could not read ${label} target ${target}: target is a directory.`;
     }

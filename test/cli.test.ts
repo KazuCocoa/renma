@@ -1980,6 +1980,8 @@ test("command help lists every accepted command option", async () => {
 test("expected inspect and semantic-split target errors are concise usage errors", async () => {
   const root = await fixture();
   const cases = [
+    ["inspect", "README.md/child.md"],
+    ["suggest-semantic-split", "README.md/child.md"],
     ["inspect", "does-not-exist.md"],
     ["inspect", root],
     ["inspect", "README.md", "--lines", "nope"],

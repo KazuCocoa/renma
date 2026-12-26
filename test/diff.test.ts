@@ -11,6 +11,7 @@ import {
   formatCiReport,
 } from "../src/commands/ci-report.js";
 import { buildDiffReport, diff, formatDiff } from "../src/commands/diff.js";
+import { RepositoryFixture } from "./repository-fixture.js";
 import { ConfigError } from "../src/config.js";
 import { DIAGNOSTIC_IDS } from "../src/diagnostic-ids.js";
 import {
@@ -2387,3 +2388,18 @@ test("CI counts additional revoked dependencies on the same metadata line", () =
     "pass",
   );
 });
+
+test(
+  "diff preserves trailing spaces in a Git root",
+  { skip: process.platform === "win32" },
+  async (t) => {
+    const parent = await RepositoryFixture.create({ testContext: t });
+    const repo = RepositoryFixture.at(join(parent.root, "repo with space "));
+    await repo.context("contexts/demo.md", { id: "context.demo" });
+    await repo.initializeGit();
+    await repo.git(["add", "."]);
+    await repo.git(["commit", "-m", "base"]);
+    const report = await diff(repo.root, { fromRef: "HEAD", toRef: "HEAD" });
+    assert.equal(report.root, await realpath(repo.root));
+  },
+);
