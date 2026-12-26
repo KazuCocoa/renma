@@ -1624,7 +1624,7 @@ function findingMap(findings: unknown[]): Map<string, FindingDelta> {
           deltaFinding.id,
           deltaFinding.severity,
           evidence?.path ?? "",
-          ...findingDetailIdentity(deltaFinding.id, details),
+          ...findingDetailIdentity(deltaFinding.id, detailsRecord),
           evidence?.startLine ?? "",
           evidence?.endLine ?? "",
           evidence?.snippet ?? "",
@@ -1635,10 +1635,23 @@ function findingMap(findings: unknown[]): Map<string, FindingDelta> {
   );
 }
 
-/** Keep ordinary identities unchanged while separating required fields at one location. */
+/** One YAML field may report several distinct targets or policy requirements. */
 function findingDetailIdentity(findingId: string, details: unknown): string[] {
   if (findingId !== DIAGNOSTIC_IDS.META_POLICY_REQUIRED_FIELD_MISSING) {
-    return [];
+    const target = firstOptionalString(details, [
+      "declaredTarget",
+      "targetId",
+      "target",
+    ]);
+    if (!target || !findingId.startsWith("META-")) return [];
+    return [
+      target,
+      firstOptionalString(details, [
+        "relationshipKind",
+        "relationship",
+        "referenceKind",
+      ]) ?? "",
+    ];
   }
   const requiredField = optionalStringField(details, "requiredField") ?? "";
   const expectedSerializedKey =
