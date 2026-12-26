@@ -1992,6 +1992,40 @@ test("expected inspect and semantic-split target errors are concise usage errors
   }
 });
 
+test("explicit blank options fail before defaults, reports or file writes", async () => {
+  const root = await fixture();
+  const target = path.join(root, "contexts", "blank.md");
+  const cases = [
+    ["diff", root, "--from", "HEAD", "--to="],
+    ["ci-report", root, "--base", "HEAD", "--to", "  "],
+    ["scan", root, "--fail-on="],
+    ["scan", root, "--config="],
+    ["graph", root, "--focus="],
+    ["inspect", "README.md", "--lines="],
+    ["suggest-semantic-split", "README.md", "--max-source-bytes="],
+    ["suggest-semantic-split", "README.md", "--max-context-bytes", " "],
+    ["scaffold", "context", target, "--owner", "   "],
+    [
+      "scaffold",
+      "context",
+      target,
+      "--owner",
+      "team",
+      "--tags",
+      "ok",
+      "--tags",
+      "",
+    ],
+  ];
+  for (const argv of cases) {
+    const result = await withCapturedConsole(() => main(argv));
+    assert.equal(result.code, 2, argv.join(" "));
+    assert.equal(result.stdout, "", argv.join(" "));
+    assert.match(result.stderr, /requires a non-empty value/, argv.join(" "));
+  }
+  await assert.rejects(readFile(target), { code: "ENOENT" });
+});
+
 test("positive integer options require complete positive decimal strings", async () => {
   for (const option of ["--max-source-bytes", "--max-context-bytes"]) {
     for (const value of ["0", "-1", "1.5", "12x", "x12", "NaN", "Infinity"]) {

@@ -334,7 +334,7 @@ test("exact focus keeps global coverage and repository diagnostics with a direct
     main(["skill-index", root, "--focus", ""]),
   );
   assert.equal(empty.code, 2);
-  assert.match(empty.stderr, /skill-index --focus did not match/);
+  assert.match(empty.stderr, /--focus requires a non-empty value/);
 
   await writeSkill(root, "duplicate-one", "skill.duplicate");
   await writeSkill(root, "duplicate-two", "skill.duplicate");

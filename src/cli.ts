@@ -407,9 +407,6 @@ async function runScaffold(
   }
 
   const handoffPath = stringValue(values.handoff);
-  if (values.handoff !== undefined && !handoffPath?.trim()) {
-    return usageError("scaffold", "--handoff requires a non-empty path.");
-  }
   if (handoffPath && kindValue !== "skill") {
     return usageError(
       "scaffold",
@@ -881,15 +878,14 @@ export function comparisonRefs(
   }
 
   const fromRef = stringValue(values.from) ?? stringValue(values.base);
-  if (!fromRef) {
+  if (!fromRef?.trim()) {
     return {
       error: `${command} requires a comparison baseline via --from <ref> or --base <ref>.`,
     };
   }
-  return {
-    fromRef,
-    toRef: stringValue(values.to) || "HEAD",
-  };
+  const toRef = stringValue(values.to) ?? "HEAD";
+  if (!toRef.trim()) return { error: "--to requires a non-empty ref." };
+  return { fromRef, toRef };
 }
 
 function validateCommandInvocation(
@@ -900,6 +896,13 @@ function validateCommandInvocation(
   for (const option of Object.keys(context.values)) {
     if (option === "version" || allowedOptions.has(option)) continue;
     return `${spec.name} does not support --${option}.`;
+  }
+
+  for (const [option, value] of Object.entries(context.values)) {
+    const entries = Array.isArray(value) ? value : [value];
+    if (entries.some((entry) => typeof entry === "string" && !entry.trim())) {
+      return `--${option} requires a non-empty value.`;
+    }
   }
 
   const positionalCount =
@@ -997,7 +1000,7 @@ function parseOptionalPositiveInt(
   value: string | undefined,
   name: string,
 ): number | undefined {
-  if (!value) {
+  if (value === undefined) {
     return undefined;
   }
 
