@@ -2345,3 +2345,28 @@ test("diff keeps distinct declarations for the same unresolved target", () => {
   assert.deepEqual(reordered.graph.newUnresolvedEdges, []);
   assert.deepEqual(reordered.graph.removedEdges, []);
 });
+
+test("CI counts additional revoked dependencies on the same metadata line", () => {
+  const revoked = (targetId: string) =>
+    finding(
+      DIAGNOSTIC_IDS.META_REQUIRED_REVOKED_DEPENDENCY,
+      "high",
+      "skills/demo/SKILL.md",
+      7,
+      undefined,
+      { targetId, relationship: "requires_context" },
+    );
+  const one = snapshot("base", { findings: [revoked("context.a")] });
+  const both = snapshot("head", {
+    findings: [revoked("context.b"), revoked("context.a")],
+  });
+  const added = buildDiffReport("/repo", one, both);
+  assert.equal(added.summary.highOrCriticalFindingsDelta, 1);
+  assert.equal(added.findings.added.length, 1);
+  assert.equal(buildCiReportFromDiff(added).status, "fail");
+  assert.equal(buildDiffReport("/repo", both, one).findings.removed.length, 1);
+  assert.equal(
+    buildCiReportFromDiff(buildDiffReport("/repo", both, both)).status,
+    "pass",
+  );
+});
