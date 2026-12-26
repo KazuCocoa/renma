@@ -1934,3 +1934,47 @@ test("graph focus accepts the same relative path spellings as declared dependenc
     }
   }
 });
+
+test("derived support edges retain exact paths when local IDs repeat", async () => {
+  const root = await fixture();
+  await writeSkill(root, "demo", {});
+  const dir = "skills/demo/references";
+  await mkdir(path.join(root, dir), { recursive: true });
+  await appendFile(
+    path.join(root, "skills/demo/SKILL.md"),
+    "\nRead [B](references/b.md).\n",
+  );
+  for (const name of ["a", "b"]) {
+    await writeFile(
+      path.join(root, dir, name + ".md"),
+      "---\nid: ref.shared\n---\n" + (name === "b" ? "[A](./a.md)" : "# A"),
+    );
+  }
+  const report = await graph(root);
+  const a = dir + "/a.md";
+  const b = dir + "/b.md";
+  assert.deepEqual(
+    report.edges
+      .filter((e) => e.kind === "owns_local_resource")
+      .map((e) => e.targetPath)
+      .sort(),
+    [a, b],
+  );
+  const result = await withCapturedConsole(() =>
+    main([
+      "graph",
+      root,
+      "--view",
+      "dependencies",
+      "--focus",
+      "skills/demo/SKILL.md",
+      "--format",
+      "json",
+    ]),
+  );
+  const { edges } = JSON.parse(result.stdout) as typeof report;
+  assert.deepEqual(edges.map((e) => [e.sourcePath, e.targetPath]).sort(), [
+    ["skills/demo/SKILL.md", b],
+    [b, a],
+  ]);
+});
