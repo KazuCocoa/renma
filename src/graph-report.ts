@@ -1,3 +1,4 @@
+import path from "node:path";
 import type { AssetBindingDiagnostic } from "./types/asset-bindings.js";
 import type {
   CompositionProvenanceEdge,
@@ -128,4 +129,20 @@ export function focusedProvenanceTarget<
         normalizeDependencyReference(node.sourcePath) ===
           normalizeDependencyReference(edge.declaredTarget)),
   );
+}
+
+/** Match source paths before falling back to the unmodified asset ID. */
+export function graphFocusMatches(
+  nodes: GraphNode[],
+  root: string,
+  focus: string,
+): GraphNode[] {
+  const target = normalizeDependencyReference(focus);
+  const paths = nodes.filter(
+    (node) =>
+      normalizeDependencyReference(node.sourcePath) === target ||
+      normalizeDependencyReference(path.resolve(root, node.sourcePath)) ===
+        target,
+  );
+  return paths.length ? paths : nodes.filter((node) => node.id === focus);
 }
