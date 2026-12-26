@@ -1426,6 +1426,25 @@ test("CLI inspect command prints compact outlines and exact slices", async () =>
   );
 });
 
+test("inspect slices reject malformed UTF-8 but preserve literal replacement characters", async () => {
+  const source = path.join(await fixture(), "runbook.md");
+  await writeFile(source, Buffer.from([0x23, 0x20, 0xff]));
+  for (const format of ["text", "json"]) {
+    const result = await withCapturedConsole(() =>
+      main(["inspect", source, "--lines", "L1", "--format", format]),
+    );
+    assert.equal(result.code, 2);
+    assert.equal(result.stdout, "");
+    assert.match(result.stderr, /--lines requires a valid UTF-8 file/);
+  }
+  await writeFile(source, "\uFEFF# 原文\uFFFD");
+  const result = await withCapturedConsole(() =>
+    main(["inspect", source, "--lines", "L1", "--format", "json"]),
+  );
+  assert.equal(result.code, 0);
+  assert.equal(JSON.parse(result.stdout).text, "L0001: \uFEFF# 原文\uFFFD");
+});
+
 test("inspect slices use the same line boundaries as outlines", async () => {
   const source = path.join(await fixture(), "runbook.md");
   for (const newline of ["\r", "\r\n", "\n"]) {
