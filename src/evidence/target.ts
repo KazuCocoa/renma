@@ -12,6 +12,7 @@ import {
 } from "../catalog.js";
 import {
   classifyAssetPath,
+  classifyContent,
   isMarkdownAssetPath,
   repositoryClassificationPath,
   type RepositoryClassificationPathResolution,
@@ -86,7 +87,13 @@ export async function collectTargetDocumentEvidence(
   options: CollectTargetDocumentOptions,
 ): Promise<TargetDocumentEvidence> {
   const absolutePath = path.resolve(target);
-  const content = options.content ?? (await readFile(absolutePath, "utf8"));
+  const bytes =
+    options.content === undefined
+      ? await readFile(absolutePath)
+      : Buffer.from(options.content);
+  const contentClassification = classifyContent(bytes, absolutePath);
+  const content =
+    contentClassification === "text" ? bytes.toString("utf8") : "";
   const outputPath = target.replaceAll("\\", "/");
   const repositoryBoundary = repositoryClassificationPath(target, {
     ...(options.repositoryMarkerSearchBoundary === undefined
@@ -114,9 +121,10 @@ export async function collectTargetDocumentEvidence(
     content,
     kind: entrypoint ? "skill" : initialClassification.kind,
     path: repositoryRelativePath || unresolvedPath,
-    sizeBytes: Buffer.byteLength(content),
-    contentClassification: "text",
-    markdownParserEligible: isMarkdownAssetPath(unresolvedPath),
+    sizeBytes: bytes.length,
+    contentClassification,
+    markdownParserEligible:
+      contentClassification === "text" && isMarkdownAssetPath(unresolvedPath),
   } satisfies Artifact);
   const metadata = parseAssetMetadata(document).metadata;
   const classification = classifyAssetPath(repositoryRelativePath, {

@@ -1142,7 +1142,7 @@ export function isOpaqueArtifactPath(relativePath: string): boolean {
   return OPAQUE_EXTENSIONS.has(path.posix.extname(relativePath).toLowerCase());
 }
 
-function classifyContent(
+export function classifyContent(
   bytes: Uint8Array,
   relativePath: string,
 ): "text" | "binary" {
