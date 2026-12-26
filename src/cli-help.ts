@@ -84,7 +84,8 @@ const OPTION_HELP = {
   },
   lines: {
     flags: "--lines <range>",
-    description: "Print an exact line range such as L10-L42 or 10-42.",
+    description:
+      "Print an exact line range such as L10-L42 or 10-42 from a UTF-8 file.",
   },
   "max-context-bytes": {
     flags: "--max-context-bytes <n>",

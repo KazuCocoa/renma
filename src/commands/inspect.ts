@@ -4,6 +4,8 @@ import {
   prepareDependencyTargetResolver,
 } from "../dependency-resolution.js";
 import { compareUtf16CodeUnits } from "../canonical-json.js";
+import { CliUserError } from "../cli-errors.js";
+import { isUtf8 } from "node:buffer";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import {
@@ -310,7 +312,11 @@ async function buildInspectSlice(
   requestedRange: string,
 ): Promise<InspectSlice> {
   const absolutePath = path.resolve(target);
-  const content = await readFile(absolutePath, "utf8");
+  const bytes = await readFile(absolutePath);
+  if (!isUtf8(bytes)) {
+    throw new CliUserError("--lines requires a valid UTF-8 file.");
+  }
+  const content = bytes.toString("utf8");
   const lines = content.split(/\r\n|[\r\n]/);
   const { end, start } = parseLineRange(requestedRange, lines.length);
   const slicedText = lines
