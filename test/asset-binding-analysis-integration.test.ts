@@ -544,6 +544,22 @@ async function loadMermaidParser(): Promise<Mermaid> {
   }
 }
 
+test("Mermaid node labels preserve quoted release versions before lifecycle status", async () => {
+  const { graph } = analyze([
+    skill("a"),
+    file(
+      "contexts/policy.md",
+      "---\nid: context.policy\nversion: 'release \"blue\"'\nstatus: stable\n---\n# Policy\n",
+    ),
+  ]);
+  const mermaid = await loadMermaidParser();
+  for (const view of ["full", "layered"] as const) {
+    const output = formatGraphMermaid(graph, view);
+    assert.match(output, /release #quot;blue#quot; \(stable\)/);
+    await assert.doesNotReject(mermaid.parse(output));
+  }
+});
+
 test("Mermaid renders exact requested releases containing label delimiters", async () => {
   const files = [
     a("requires-skill", [{ ...pin, version: 'release|B (old) "review"' }]),

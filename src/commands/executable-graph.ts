@@ -12,6 +12,11 @@ import {
   type ExecutableSurfaceInvocation,
 } from "../executable-surface-inventory.js";
 import type { AssetOwnership } from "../types/governance.js";
+import {
+  escapeMermaidLabel,
+  singleLine,
+  tableText,
+} from "../renderers/graph-format.js";
 import { graphFocusMatches } from "../graph-report.js";
 import type {
   ExecutableGraphNodeRole,
@@ -691,10 +696,6 @@ function requiredExecutableProjection(
   return report.executable;
 }
 
-function tableText(value: string): string {
-  return value.replace(/\|/g, "\\|").replace(/\r?\n/g, " ");
-}
-
 function compareGraphNodes(a: GraphNode, b: GraphNode): number {
   return (
     compareUtf16CodeUnits(a.sourcePath, b.sourcePath) ||
@@ -708,14 +709,6 @@ function compareGraphEdges(a: GraphEdge, b: GraphEdge): number {
     compareUtf16CodeUnits(a.kind, b.kind) ||
     compareUtf16CodeUnits(a.to, b.to)
   );
-}
-
-function escapeMermaidLabel(label: string): string {
-  return singleLine(label).replace(/"/g, '\\"');
-}
-
-function singleLine(value: string): string {
-  return value.replace(/\r?\n/g, " ");
 }
 
 function unownedOwnership(): AssetOwnership {

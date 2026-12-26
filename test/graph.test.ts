@@ -1111,7 +1111,7 @@ test("graph mermaid output escapes labels and keeps diagnostics as comments", ()
     "full",
   );
 
-  assert.match(mermaid, /node_0\["context: quote-\\"node\\" next"\]/);
+  assert.match(mermaid, /node_0\["context: quote-#quot;node#quot; next"\]/);
   assert.match(mermaid, /%% Diagnostics:/);
   assert.match(mermaid, /%% warning: contexts\/quote\.md: Line one Line two/);
 });

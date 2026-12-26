@@ -24,17 +24,17 @@ export function yesNo(value: boolean): string {
 }
 
 export function escapeMermaidLabel(label: string): string {
-  return singleLine(label).replace(/"/g, '\\"');
+  return singleLine(label).replace(/"/g, "#quot;");
 }
 
 /** Bound edge labels need quotes because annotations contain square brackets. */
 export function escapeMermaidEdgeLabel(label: string): string {
   if (!label.includes("[")) return escapeMermaidLabel(label);
-  return `"${singleLine(label).replace(/"/g, "#quot;").replace(/\|/g, "#124;")}"`;
+  return `"${escapeMermaidLabel(label).replace(/\|/g, "#124;")}"`;
 }
 
 export function singleLine(value: string): string {
-  return value.replace(/\r?\n/g, " ");
+  return value.replace(/\r\n?|\n/g, " ");
 }
 
 /** Compact review label; unbound declarations retain their existing presentation. */
