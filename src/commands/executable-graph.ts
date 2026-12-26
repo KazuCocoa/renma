@@ -174,7 +174,7 @@ export function executableGraphReport(
         interpreterHints: [invocation.launcher],
       });
     }
-    const key = [source.id, externalTarget].join("\0");
+    const key = [source.sourcePath, externalTarget].join("\0");
     const current = externalInvocationEdges.get(key);
     externalInvocationEdges.set(key, {
       from: source.id,
@@ -216,20 +216,25 @@ export function executableGraphReport(
       },
     ];
   });
-  const edges = uniqueExecutableEdges([
-    ...containmentEdges,
-    ...referenceEdges,
-    ...invocationEdges,
-    ...dependencyEdges,
-    ...externalInvocationEdges.values(),
-  ]);
+  const origin = (edge: GraphEdge) =>
+    sourceNode(edge.sourcePath)?.sourcePath ?? edge.sourcePath;
+  const edges = uniqueExecutableEdges(
+    [
+      ...containmentEdges,
+      ...referenceEdges,
+      ...invocationEdges,
+      ...dependencyEdges,
+      ...externalInvocationEdges.values(),
+    ],
+    origin,
+  );
   const invokedBySkills = new Map<string, Set<string>>();
-  const skillIds = new Set(skillNodes.map((node) => node.id));
   for (const edge of edges) {
-    if (edge.kind !== "invokes" || !skillIds.has(edge.from)) continue;
+    if (edge.kind !== "invokes" || !skillsBySourcePath.has(origin(edge)))
+      continue;
     const target = edge.targetId ?? edge.to;
     const sources = invokedBySkills.get(target) ?? new Set<string>();
-    sources.add(edge.from);
+    sources.add(origin(edge));
     invokedBySkills.set(target, sources);
   }
 
@@ -250,9 +255,18 @@ export function executableGraphReport(
 
   let selected: GraphNode | undefined;
   if (focus) {
-    selected = candidateNodes.find((node) =>
-      matchesFocus(node, report.root, focus),
+    const matches = candidateNodes.filter((node) => node.id === focus);
+    selected = candidateNodes.find(
+      (node) =>
+        normalizePath(node.sourcePath) === normalizePath(focus) ||
+        normalizePath(path.resolve(report.root, node.sourcePath)) ===
+          normalizePath(focus),
     );
+    if (!selected && matches.length > 1)
+      throw new CliUserError(
+        `graph --view executable --focus is ambiguous: ${focus}. Use an exact repository-relative path.`,
+      );
+    selected ??= matches[0];
     if (!selected) {
       throw new CliUserError(
         `graph --view executable --focus did not match any known Skill, Context, Lens, or executable surface: ${focus}. Run renma scan . --format json and inspect executableSurfaceInventory for unresolved evidence.`,
@@ -262,38 +276,35 @@ export function executableGraphReport(
 
   const visibleEdges = selected
     ? edges.filter(
-        (edge) => edge.from === selected!.id || edge.targetId === selected!.id,
+        (edge) =>
+          origin(edge) === selected.sourcePath ||
+          edge.targetPath === selected.sourcePath,
       )
     : edges;
-  const visibleNodeIds = new Set(
-    selected
-      ? [
-          selected.id,
-          ...visibleEdges.flatMap((edge) => [
-            edge.from,
-            edge.targetId ?? edge.to,
-          ]),
-        ]
-      : visibleEdges.flatMap((edge) => [edge.from, edge.targetId ?? edge.to]),
+  const visiblePaths = new Set(
+    visibleEdges.flatMap((edge) => [origin(edge), edge.targetPath]),
   );
-  const nodes = candidateNodes.filter((node) => visibleNodeIds.has(node.id));
+  if (selected) visiblePaths.add(selected.sourcePath);
+  const nodes = candidateNodes.filter((node) =>
+    visiblePaths.has(node.sourcePath),
+  );
   const invocationEvidence = selected
     ? inventory.invocations.filter((invocation) => {
         const source = sourceNode(invocation.sourcePath);
         const externalTarget = normalizedExternalExecutableTarget(invocation);
         return (
-          source?.id === selected!.id ||
-          invocation.normalizedTarget === selected!.id ||
+          source?.sourcePath === selected.sourcePath ||
+          invocation.normalizedTarget === selected.sourcePath ||
           (externalTarget !== undefined &&
-            externalExecutableNodeId(externalTarget) === selected!.id)
+            externalTarget === selected.sourcePath)
         );
       })
     : [...inventory.invocations];
   const dependencyEvidence = selected
     ? inventory.dependencies.filter(
         (dependency) =>
-          dependency.sourcePath === selected!.id ||
-          dependency.normalizedTarget === selected!.id,
+          dependency.sourcePath === selected.sourcePath ||
+          dependency.normalizedTarget === selected.sourcePath,
       )
     : [...inventory.dependencies];
 
@@ -323,7 +334,7 @@ export function executableGraphReport(
 /** Render the executable graph and its retained repository diagnostics. */
 export function formatExecutableGraphMarkdown(report: GraphReport): string {
   const executable = requiredExecutableProjection(report);
-  const nodesById = new Map(report.nodes.map((node) => [node.id, node]));
+  const sourceFor = executableSourceLookup(report.nodes);
   const lines = [
     "# Renma Executable Relationships",
     "",
@@ -349,17 +360,19 @@ export function formatExecutableGraphMarkdown(report: GraphReport): string {
       "Renma renders exact Context/Lens script references, normalized resolved or non-canonical invocation/dependency targets from Skills, Contexts, Lenses, or repository scripts, and deterministic Skill-local structural placement. Run `renma scan . --format json` and inspect `executableSurfaceInventory` for missing, unsafe, unavailable, or otherwise unresolved evidence.",
     );
   } else if (executable.focus) {
-    const focusNode = nodesById.get(executable.focus.id);
+    const focusNode = report.nodes.find(
+      (node) => node.sourcePath === executable.focus?.sourcePath,
+    );
     if (focusNode)
-      renderExecutableRelationships(lines, focusNode, report, true);
+      renderExecutableRelationships(lines, focusNode, report, sourceFor, true);
   } else {
     const visibleSources = report.nodes.filter((node) =>
-      report.edges.some((edge) => edge.from === node.id),
+      report.edges.some((edge) => sourceFor(edge) === node),
     );
     for (const node of visibleSources) {
-      renderExecutableRelationships(lines, node, report, false);
+      renderExecutableRelationships(lines, node, report, sourceFor, false);
     }
-    renderSharedExecutableTargets(lines, report, nodesById);
+    renderSharedExecutableTargets(lines, report, sourceFor);
   }
 
   lines.push(
@@ -416,18 +429,19 @@ export function formatExecutableGraphMarkdown(report: GraphReport): string {
 /** Render the executable graph and diagnostics as deterministic Mermaid text. */
 export function formatExecutableGraphMermaid(report: GraphReport): string {
   requiredExecutableProjection(report);
+  const sourceFor = executableSourceLookup(report.nodes);
   const nodeIds = new Map<string, string>();
   const lines = ["graph TD"];
   report.nodes.forEach((node, index) => {
     const id = `executable_${index}`;
-    nodeIds.set(node.id, id);
+    nodeIds.set(node.sourcePath, id);
     lines.push(
       `  ${id}["${escapeMermaidLabel(`${executableNodeDescription(node)}: ${node.id}`)}"]`,
     );
   });
   for (const edge of report.edges) {
-    const source = nodeIds.get(edge.from);
-    const target = nodeIds.get(edge.targetId ?? edge.to);
+    const source = nodeIds.get(sourceFor(edge)?.sourcePath ?? edge.sourcePath);
+    const target = nodeIds.get(edge.targetPath ?? edge.to);
     if (!source || !target) continue;
     const arrow = edge.kind === "contains" ? "-.->" : "-->";
     lines.push(`  ${source} ${arrow}|${edge.kind}| ${target}`);
@@ -441,7 +455,7 @@ export function formatExecutableGraphMermaid(report: GraphReport): string {
   ] as const) {
     const members = report.nodes
       .filter((node) => node.executableRole === role)
-      .map((node) => nodeIds.get(node.id))
+      .map((node) => nodeIds.get(node.sourcePath))
       .filter((id): id is string => id !== undefined);
     if (members.length === 0) continue;
     const className = role.replace(/-([a-z])/g, (_, letter: string) =>
@@ -537,10 +551,13 @@ function surfaceNode(
   };
 }
 
-function uniqueExecutableEdges(edges: readonly GraphEdge[]): GraphEdge[] {
+function uniqueExecutableEdges(
+  edges: readonly GraphEdge[],
+  origin: (edge: GraphEdge) => string,
+): GraphEdge[] {
   const unique = new Map<string, GraphEdge>();
   for (const edge of edges) {
-    const key = [edge.from, edge.kind, edge.to].join("\0");
+    const key = [origin(edge), edge.kind, edge.to].join("\0");
     const current = unique.get(key);
     if (!current) {
       unique.set(key, edge);
@@ -560,34 +577,38 @@ function uniqueExecutableEdges(edges: readonly GraphEdge[]): GraphEdge[] {
   return [...unique.values()].sort(compareGraphEdges);
 }
 
-function matchesFocus(node: GraphNode, root: string, focus: string): boolean {
-  const normalizedFocus = normalizePath(focus);
-  return (
-    node.id === focus ||
-    normalizePath(node.sourcePath) === normalizedFocus ||
-    normalizePath(path.resolve(root, node.sourcePath)) === normalizedFocus
-  );
-}
-
 function normalizePath(value: string): string {
   return value.split(path.sep).join("/");
+}
+
+// Support-file evidence retains the physical path even when projected onto its Skill.
+function executableSourceLookup(nodes: readonly GraphNode[]) {
+  const byPath = new Map(nodes.map((node) => [node.sourcePath, node]));
+  const parents = new Map(
+    nodes
+      .filter((node) => node.kind === "skill")
+      .map((node) => [logicalSkillDirectory(node.sourcePath), node]),
+  );
+  return (edge: GraphEdge) =>
+    byPath.get(edge.sourcePath) ??
+    parents.get(logicalSkillDirectory(edge.sourcePath));
 }
 
 function renderExecutableRelationships(
   lines: string[],
   node: GraphNode,
   report: GraphReport,
+  sourceFor: (edge: GraphEdge) => GraphNode | undefined,
   includeIncoming: boolean,
 ): void {
-  const nodesById = new Map(
-    report.nodes.map((candidate) => [candidate.id, candidate]),
-  );
   lines.push(`### ${node.id} (${executableNodeDescription(node)})`, "");
   const relationships: string[] = [];
   for (const edge of report.edges.filter(
-    (candidate) => candidate.from === node.id,
+    (candidate) => sourceFor(candidate) === node,
   )) {
-    const target = nodesById.get(edge.targetId ?? edge.to);
+    const target = report.nodes.find(
+      (target) => target.sourcePath === edge.targetPath,
+    );
     const shared =
       edge.kind === "invokes" && (target?.invokedBySkillCount ?? 0) > 1
         ? `; shared by ${target!.invokedBySkillCount} Skills`
@@ -599,10 +620,10 @@ function renderExecutableRelationships(
   if (includeIncoming) {
     for (const edge of report.edges.filter(
       (candidate) =>
-        candidate.from !== node.id &&
-        (candidate.targetId ?? candidate.to) === node.id,
+        sourceFor(candidate) !== node &&
+        candidate.targetPath === node.sourcePath,
     )) {
-      const source = nodesById.get(edge.from);
+      const source = sourceFor(edge);
       const reverse =
         edge.kind === "contains"
           ? "belongs to"
@@ -624,7 +645,7 @@ function renderExecutableRelationships(
 function renderSharedExecutableTargets(
   lines: string[],
   report: GraphReport,
-  nodesById: ReadonlyMap<string, GraphNode>,
+  sourceFor: (edge: GraphEdge) => GraphNode | undefined,
 ): void {
   const shared = report.nodes.filter(
     (node) =>
@@ -639,7 +660,7 @@ function renderSharedExecutableTargets(
         (edge) =>
           edge.kind === "invokes" &&
           edge.targetId === node.id &&
-          nodesById.get(edge.from)?.executableRole === "skill",
+          sourceFor(edge)?.executableRole === "skill",
       )
       .map((edge) => edge.from)
       .sort((left, right) => compareUtf16CodeUnits(left, right));
