@@ -335,7 +335,14 @@ export function repositoryClassificationPath(
 }
 
 export function isMarkdownAssetPath(relativePath: string): boolean {
-  return /(?:^|\/)(?:[^/]+\.)?mdx?$/i.test(relativePath);
+  return /\.mdx?$/i.test(relativePath);
+}
+
+// Discovery also recognizes extensionless files named md or mdx.
+function isDiscoveredMarkdownPath(relativePath: string): boolean {
+  return (
+    isMarkdownAssetPath(relativePath) || /(?:^|\/)mdx?$/i.test(relativePath)
+  );
 }
 
 /** Data files can supply literal paths without being parsed as Markdown. */
@@ -930,7 +937,7 @@ export async function discoverArtifacts(
           contentClassification,
           markdownParserEligible:
             contentClassification === "text" &&
-            isMarkdownAssetPath(relativePath),
+            isDiscoveredMarkdownPath(relativePath),
           content,
         } satisfies Artifact;
       } catch (error) {
@@ -1070,7 +1077,7 @@ export async function inspectExplicitRepositoryArtifacts(
             contentClassification,
             markdownParserEligible:
               contentClassification === "text" &&
-              isMarkdownAssetPath(relativePath),
+              isDiscoveredMarkdownPath(relativePath),
             content:
               contentClassification === "text" ? bytes.toString("utf8") : "",
           },

@@ -1193,8 +1193,8 @@ test("direct comparison requires an explicit ref for a ref-only binding", () => 
 test("MDX snapshot files retain identity, relationships and reference diagnostics", () => {
   const content =
     '---\nid: context.main\nversion: "1.0.0"\nrequires_context: [context.other]\n---\n[No alias](renma-asset:missing)\n';
-  for (const ext of ["md", "mdx", "MDX"]) {
-    const doc = inspectAssetBindings([file(`contexts/main.${ext}`, content)])
+  for (const name of ["main.md", "main.mdx", "main.MDX", ".md", ".mdx"]) {
+    const doc = inspectAssetBindings([file(`contexts/${name}`, content)])
       .documents[0]!;
     assert.equal(doc.identity.id, "context.main");
     assert.equal(doc.identity.version, "1.0.0");
