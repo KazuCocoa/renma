@@ -227,6 +227,14 @@ test("comparison refs share aliases, conflict handling, and the HEAD default", (
     assert.deepEqual(comparisonRefs({ from: "main", base: "main" }, command), {
       error: "Use either --from or --base, not both.",
     });
+    for (const refs of [
+      { from: " " },
+      { base: "" },
+      { from: "main", to: "" },
+      { base: "main", to: " " },
+    ]) {
+      assert.ok("error" in comparisonRefs(refs, command));
+    }
     const missing = comparisonRefs({}, command);
     assert.match(
       "error" in missing ? missing.error : "",
