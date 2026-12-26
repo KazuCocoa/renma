@@ -212,8 +212,11 @@ function validateScaffoldTargetPath(
   kind: ScaffoldKind,
   targetPath: string,
 ): void {
-  if (kind === "skill") return;
   const normalizedPath = targetPath.replaceAll("\\", "/");
+  if (/\/(?:\.{1,2})?$/u.test(normalizedPath)) {
+    throw new CliUserError("Scaffold target must end in a filename.");
+  }
+  if (kind === "skill") return;
   const repositoryBoundary = repositoryClassificationPath(normalizedPath);
   const relativePath =
     repositoryBoundary.state === "resolved"
@@ -641,12 +644,9 @@ function inferId(kind: ScaffoldKind, targetPath: string): string {
       "Cannot infer an ID from this filename. Supply --id.",
     );
   }
-  const normalized = withoutExtension
-    .split(/[\\/]+/)
-    .filter(Boolean)
-    .filter((part) => kind !== "skill" || part !== "SKILL")
-    .map(slugifyIdSegment)
-    .filter(Boolean);
+  const segments = withoutExtension.split(/[\\/]+/).filter(Boolean);
+  if (kind === "skill") segments.pop(); // Only the final SKILL.md is an entrypoint.
+  const normalized = segments.map(slugifyIdSegment).filter(Boolean);
 
   if (kind === "skill") {
     const skillRoot = normalized.indexOf("skills");
