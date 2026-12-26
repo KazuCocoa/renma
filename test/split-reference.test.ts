@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, readFile, readdir, writeFile } from "node:fs/promises";
+import {
+  link,
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  writeFile,
+} from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -161,4 +168,40 @@ test("split-reference checks three-digit parts before writing and respects --for
   assert.equal(await repo.read("guide-100.md"), "existing");
   await execFileAsync(process.execPath, [...args, "--force"]);
   assert.equal(await repo.read("guide-100.md"), "x\n");
+});
+
+test("forced splits preflight every part before replacing any file", async (t) => {
+  const repo = await RepositoryFixture.create({ testContext: t });
+  const source = await repo.write("guide-02.md", "a\nb\n");
+  await repo.write("guide-01.md", "keep");
+  await link(source, repo.resolve("alias-02.md"));
+  for (const prefix of ["guide", "alias"]) {
+    await assert.rejects(
+      execFileAsync(process.execPath, [
+        "scripts/split-reference.mjs",
+        source,
+        "--prefix",
+        prefix,
+        "--part-size-bytes",
+        "2",
+        "--force",
+      ]),
+      /Refusing to overwrite the input/,
+    );
+  }
+  assert.equal(await repo.read("guide-02.md"), "a\nb\n");
+  assert.equal(await repo.read("guide-01.md"), "keep");
+  await assert.rejects(repo.read("alias-01.md"), { code: "ENOENT" });
+});
+test("split-reference rejects invalid bytes and malformed sizes without partial output", async (t) => {
+  const repo = await RepositoryFixture.create({ testContext: t });
+  const source = await repo.write("guide.md", Buffer.from([0xff]));
+  const args = ["scripts/split-reference.mjs", source];
+  await assert.rejects(execFileAsync(process.execPath, args), /valid UTF-8/);
+  for (const size of ["3k", "1.5", "9007199254740992"])
+    await assert.rejects(
+      execFileAsync(process.execPath, [...args, "--part-size-bytes", size]),
+      /positive integer/,
+    );
+  await assert.rejects(repo.read("guide-01.md"), { code: "ENOENT" });
 });
