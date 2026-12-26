@@ -602,34 +602,21 @@ function inferCandidateId(
   kind: ArtifactKind,
   filePath: string,
 ): string | undefined {
-  if (kind === "skill") {
-    return inferRootedId("skill", filePath, "skills", (parts) =>
-      parts.filter((part) => part !== "SKILL"),
-    );
-  }
-  if (kind === "context") {
-    return inferRootedId("context", filePath, "contexts");
-  }
-  if (kind === "context_lens") {
-    return inferRootedId("lens", filePath, "lenses");
-  }
-  return undefined;
-}
-
-function inferRootedId(
-  prefix: string,
-  filePath: string,
-  rootSegment: string,
-  transform: (parts: string[]) => string[] = (parts) => parts,
-): string | undefined {
+  // The input is already repository-relative. A repeated directory name or
+  // filename such as contexts/team/contexts.md belongs to the ID.
   const parts = pathParts(stripExtension(filePath));
-  let rootIndex = lastIndexOf(parts, rootSegment);
-  if (rootIndex < 0 && rootSegment === "contexts") {
-    rootIndex = lastIndexOf(parts, "context");
-  }
-  if (rootIndex < 0) return undefined;
-
-  const segments = transform(parts.slice(rootIndex + 1)).map(slugifyIdSegment);
+  const root = parts[0];
+  const contextRoot = root === "contexts" || root === "context";
+  const prefix =
+    kind === "context" && contextRoot
+      ? "context"
+      : kind === "context_lens" && (root === "lenses" || contextRoot)
+        ? "lens"
+        : undefined;
+  if (!prefix) return undefined;
+  const segments = (
+    prefix === "lens" && contextRoot ? parts : parts.slice(1)
+  ).map(slugifyIdSegment);
   if (!segments.at(-1)) return undefined;
   const idParts = segments.filter(Boolean);
   if (idParts[0] === prefix) return idParts.join(".");
@@ -661,13 +648,6 @@ function pathParts(value: string): string[] {
 
 function toPosix(value: string): string {
   return value.replace(/\\/g, "/");
-}
-
-function lastIndexOf(values: string[], target: string): number {
-  for (let index = values.length - 1; index >= 0; index -= 1) {
-    if (values[index] === target) return index;
-  }
-  return -1;
 }
 
 function readErrorReason(error: unknown): string {
