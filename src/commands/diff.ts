@@ -1637,6 +1637,14 @@ function findingMap(findings: unknown[]): Map<string, FindingDelta> {
 
 /** One YAML field may report several distinct targets or policy requirements. */
 function findingDetailIdentity(findingId: string, details: unknown): string[] {
+  if (
+    findingId === DIAGNOSTIC_IDS.COMPOSITION_DECLARED_CONFLICT ||
+    findingId === DIAGNOSTIC_IDS.COMPOSITION_OPTIONAL_CONFLICT
+  ) {
+    return ["rootPath", "rootId", "left", "right"].map(
+      (key) => optionalStringField(details, key) ?? "",
+    );
+  }
   if (findingId !== DIAGNOSTIC_IDS.META_POLICY_REQUIRED_FIELD_MISSING) {
     const target = firstOptionalString(details, [
       "declaredTarget",

@@ -5250,3 +5250,35 @@ function instrumentation(counts: InstrumentationCounts) {
     },
   };
 }
+
+test("CI distinguishes conflicts on the same declaration line by root and pair", async (t) => {
+  const repo = await RepositoryFixture.create({ testContext: t });
+  await repo.initializeGit();
+  const id = "COMPOSITION-DECLARED-CONFLICT";
+  await repo.writeConfig({ diagnostics: { severity: { [id]: "high" } } });
+  await repo.write(
+    "contexts/a.md",
+    "---\nid: context.a\nconflicts: [context.b, context.c]\n---\n# A\n",
+  );
+  for (const name of ["b", "c"])
+    await repo.context("contexts/" + name + ".md", { id: "context." + name });
+  const requireContexts = (name: string, refs: string[]) =>
+    repo.skill(name, {
+      metadata: { "requires-context": JSON.stringify(refs) },
+    });
+  const base = ["context.a", "context.b"];
+  await requireContexts("first", base);
+  await repo.git(["add", "."]);
+  await repo.git(["commit", "-m", "base"]);
+  await requireContexts("first", [...base, "context.c"]);
+  await requireContexts("second", base);
+  await repo.git(["add", "."]);
+  await repo.git(["commit", "-m", "two more conflicts"]);
+  const report = await ciReport(repo.root, {
+    fromRef: "HEAD~1",
+    toRef: "HEAD",
+  });
+  assert.equal(report.status, "fail");
+  assert.equal(report.diff.findings.added.filter((f) => f.id === id).length, 2);
+  assert.equal(report.diff.summary.highOrCriticalFindingsDelta, 2);
+});
