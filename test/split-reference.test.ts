@@ -6,6 +6,8 @@ import path from "node:path";
 import test from "node:test";
 import { promisify } from "node:util";
 
+import { RepositoryFixture } from "./repository-fixture.js";
+
 const execFileAsync = promisify(execFile);
 
 test("split-reference writes ordered parts and verifies reconstruction", async () => {
@@ -136,4 +138,27 @@ test("suggest-semantic-split builds a platform-neutral prompt that asks for infe
       file.path.endsWith("references/index.md"),
     ),
   );
+});
+
+test("split-reference checks three-digit parts before writing and respects --force", async (t) => {
+  const repo = await RepositoryFixture.create({ testContext: t });
+  const source = await repo.write("guide.md", "x\n".repeat(100));
+  await repo.write("guide-100.md", "existing");
+  const args = [
+    "scripts/split-reference.mjs",
+    source,
+    "--part-size-bytes",
+    "2",
+  ];
+  await assert.rejects(
+    execFileAsync(process.execPath, args),
+    /Refusing to overwrite.*guide-100/,
+  );
+  assert.deepEqual(
+    (await readdir(repo.root)).filter((name) => name.endsWith(".md")).sort(),
+    ["guide-100.md", "guide.md"],
+  );
+  assert.equal(await repo.read("guide-100.md"), "existing");
+  await execFileAsync(process.execPath, [...args, "--force"]);
+  assert.equal(await repo.read("guide-100.md"), "x\n");
 });
