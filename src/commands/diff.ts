@@ -1565,6 +1565,7 @@ function edgeMap(
         "targetId",
         "targetPath",
       ]);
+      const declaration = firstOptionalString(edge, ["declaration"]) ?? "";
       const resolved = booleanField(edge, "resolved");
       const normalized = {
         source,
@@ -1582,7 +1583,7 @@ function edgeMap(
         evidence: evidenceDelta(objectField(edge, "evidence")),
       };
       return [
-        `${identitySource}\0${normalized.kind}\0${identityTarget}`,
+        `${identitySource}\0${normalized.kind}\0${identityTarget}\0${declaration}`,
         normalized,
       ] as const;
     }),
