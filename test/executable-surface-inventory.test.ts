@@ -9,6 +9,7 @@ import { compareUtf16CodeUnits } from "../src/canonical-json.js";
 import { buildExecutableSurfaceDiff } from "../src/executable-surface-diff.js";
 import {
   buildExecutableSurfaceInventory,
+  canonicalExecutableInvocationGraphEdges,
   type ExecutableSurfaceEntry,
   type ExecutableSurfaceInventory,
   zeroExecutableSurfaceInventory,
@@ -413,6 +414,57 @@ test("helper resolution preserves Context script availability before parsed scop
       "unsupported",
       "symlink",
       "unreadable",
+    ],
+  );
+});
+
+test("inventory keeps repeated calls per target while graph edges stay unique", () => {
+  const source = artifact(
+    "README.md",
+    [
+      "```sh",
+      "node tools/b.mjs",
+      "node tools/a.mjs",
+      "node tools/b.mjs",
+      "node tools/missing.mjs",
+      "```",
+      "See tools/a.mjs.",
+      "See tools/unused.mjs.map and tools/unused.mjs/notes.",
+    ].join("\n"),
+  );
+  const scripts = ["b", "unused", "a"].map((name) => ({
+    ...artifact(`tools/${name}.mjs`, ""),
+    kind: "script" as const,
+    markdownParserEligible: false,
+  }));
+  const inventory = buildExecutableSurfaceInventory({
+    artifacts: [source, ...scripts],
+    documents: [parseDocument(source)],
+    repositoryPaths: new Set(scripts.map((script) => script.path)),
+    repositoryPathStates: new Map(
+      scripts.map((script) => [script.path, "parsed"]),
+    ),
+    skillParents: new Map(),
+    securityPolicies: [],
+  });
+  assert.equal(inventory.invocations.length, 4);
+  assert.deepEqual(
+    inventory.surfaces.map((s) => [
+      s.path,
+      s.invocationCount,
+      s.referenceCount,
+    ]),
+    [
+      ["tools/a.mjs", 1, 2],
+      ["tools/b.mjs", 2, 2],
+      ["tools/unused.mjs", 0, 0],
+    ],
+  );
+  assert.deepEqual(
+    canonicalExecutableInvocationGraphEdges(inventory.invocations),
+    [
+      { sourcePath: source.path, normalizedTarget: "tools/a.mjs" },
+      { sourcePath: source.path, normalizedTarget: "tools/b.mjs" },
     ],
   );
 });

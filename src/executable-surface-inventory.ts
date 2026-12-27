@@ -931,7 +931,7 @@ function collectStaticSurfaceReferences(
 function containsExactRepositoryPath(line: string, repositoryPath: string) {
   const escaped = repositoryPath.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   return new RegExp(
-    `(?:^|[^A-Za-z0-9_.-])${escaped}(?=$|[^A-Za-z0-9_./-])`,
+    `(?:^|[^A-Za-z0-9_.-])${escaped}(?=$|[^A-Za-z0-9_./-]|\\.(?:\\s|$))`,
   ).test(line);
 }
 
