@@ -3,6 +3,7 @@ import type { GraphReport } from "../graph-report.js";
 import {
   bindingLabel,
   evidenceLabel,
+  joinMarkdownLines,
   tableText,
   yesNo,
   escapeMermaidLabel,
@@ -156,7 +157,7 @@ export function formatCompositionMarkdown(report: GraphReport): string {
     }
   }
 
-  return `${lines.join("\n")}\n`;
+  return joinMarkdownLines(lines);
 }
 
 function renderCompositionAssetTable(

@@ -1,12 +1,15 @@
 import type { ConfigOverrides } from "../config.js";
 import { DEFAULT_QUALITY_PROFILE } from "../quality-profile.js";
+import {
+  formatOwnership,
+  joinMarkdownLines,
+} from "../renderers/graph-format.js";
 import { formatJsonDocument } from "../report.js";
 import {
   collectRepositorySnapshot,
   repositoryDiagnosticsWithoutSkillDiscovery,
   type RepositorySnapshot,
 } from "../repository-evidence.js";
-import type { AssetOwnership } from "../types/governance.js";
 import {
   focusSkillDiscoveryIndex,
   type DeclaredSkillRoute,
@@ -201,7 +204,7 @@ export function formatSkillIndexMarkdown(report: SkillIndexReportV1): string {
     "",
     "Renma reports possible declared paths; it does not choose or execute them.",
   );
-  return `${lines.join("\n")}\n`;
+  return joinMarkdownLines(lines);
 }
 
 const PRESENTATION_CAP = DEFAULT_QUALITY_PROFILE.presentation.topSummaryItemCap;
@@ -499,15 +502,6 @@ function reachabilityLabel(skill: VisibleSkillIdentity): string {
       ? "n/a"
       : skill.reachability.minimumDepth.toString();
   return `${skill.reachability.state} (${skill.reachability.reason}; minimum depth ${depth}; sources ${skill.reachability.sourceEntrypointIds.join(", ") || "none"})`;
-}
-
-function formatOwnership(ownership: AssetOwnership): string {
-  if (ownership.source === "unowned") return "(unowned)";
-  const provenance =
-    ownership.source === "inherited" && ownership.inheritedFrom
-      ? ` from ${ownership.inheritedFrom.sourcePath}`
-      : "";
-  return `${ownership.effectiveOwner ?? "(unowned)"} (${ownership.source}${provenance})`;
 }
 
 function evidenceLabel(evidence: Evidence, fallbackPath: string): string {

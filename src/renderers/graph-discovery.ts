@@ -1,7 +1,8 @@
-import { formatOwnership } from "./graph-format.js";
 import type { GraphReport } from "../graph-report.js";
 import {
   evidenceLabel,
+  formatOwnership,
+  joinMarkdownLines,
   tableText,
   yesNo,
   escapeMermaidLabel,
@@ -250,7 +251,7 @@ export function formatDiscoveryMarkdown(report: GraphReport): string {
     }
   }
 
-  return `${lines.join("\n")}\n`;
+  return joinMarkdownLines(lines);
 }
 
 export function formatDiscoveryMermaid(report: GraphReport): string {

@@ -11,6 +11,7 @@ import {
   type CatalogEntry,
   type Dependency,
 } from "../model.js";
+import { joinMarkdownLines } from "../renderers/graph-format.js";
 import { formatVersionedJsonDocument } from "../report.js";
 import { collectRepositoryEvidence } from "../repository-evidence.js";
 import type { Diagnostic } from "../types/diagnostics.js";
@@ -146,7 +147,7 @@ export function formatCatalogMarkdown(
     );
   }
 
-  return `${lines.join("\n")}\n`;
+  return joinMarkdownLines(lines);
 }
 
 /** Prepare stable dependency buckets and target resolution once per catalog render. */

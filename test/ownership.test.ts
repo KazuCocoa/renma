@@ -7,6 +7,7 @@ import { test } from "node:test";
 import { graph, formatGraphMarkdown } from "../src/commands/graph.js";
 import { RepositoryFixture } from "./repository-fixture.js";
 import { main } from "../src/cli.js";
+import { catalog, formatCatalogMarkdown } from "../src/commands/catalog.js";
 import {
   formatOwnershipMarkdown,
   ownership,
@@ -557,6 +558,14 @@ test("owner line breaks stay inside one Markdown heading and table row", async (
   );
   const report = await ownership(repo.root);
   assert.equal(report.owners[0]?.owner, owner);
+  const catalogReport = await catalog(repo.root);
+  const markdown = formatCatalogMarkdown(catalogReport);
+  assert.match(markdown, /^- Owner: qa team and docs$/m);
+  assert.match(markdown, /^- Declared owner: qa team and docs$/m);
+  assert.equal(
+    catalogReport.catalog.entries[0]?.ownership.declaredOwner,
+    owner,
+  );
   const all = formatOwnershipMarkdown(report);
   const filtered = formatOwnershipMarkdown(
     await ownership(repo.root, {}, { owner }),

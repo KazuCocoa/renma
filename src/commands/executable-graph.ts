@@ -15,6 +15,7 @@ import type { AssetOwnership } from "../types/governance.js";
 import {
   escapeMermaidLabel,
   singleLine,
+  joinMarkdownLines,
   tableText,
 } from "../renderers/graph-format.js";
 import { graphFocusMatches } from "../graph-report.js";
@@ -423,7 +424,7 @@ export function formatExecutableGraphMarkdown(report: GraphReport): string {
     "",
     "Invocation does not imply ownership. Structural containment does not imply exclusive use. Scripts may be invoked from multiple Skills, Contexts, or Lenses regardless of their owner.",
   );
-  return `${lines.join("\n")}\n`;
+  return joinMarkdownLines(lines);
 }
 
 /** Render the executable graph and diagnostics as deterministic Mermaid text. */

@@ -682,6 +682,17 @@ test("readiness JSON includes security posture summary", () => {
   );
 });
 
+test("readiness keeps multiline diagnostics in a single Markdown item", () => {
+  const report = securityPostureReadinessReport();
+  report.diagnostics = [
+    { severity: "warning", path: "demo.md", message: "First\r\n## Second" },
+  ];
+  assert.match(
+    formatReadinessMarkdown(report),
+    /^- warning: demo\.md: First ## Second$/m,
+  );
+});
+
 test("readiness markdown includes security posture counts", () => {
   const markdown = formatReadinessMarkdown(securityPostureReadinessReport());
 
