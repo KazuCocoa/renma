@@ -598,6 +598,11 @@ move recognized pre-0.16 Renma Skill fields to
 edits the file and never proposes a reverse conversion for a canonical Agent
 Skill.
 
+When recovering a missing description from the body, Renma looks for a
+positive usage statement in a top-level Markdown paragraph. Code blocks,
+block quotes, lists, and standalone HTML comments do not supply this evidence.
+An exclusion alone leaves the proposal blocked for human review.
+
 Pre-0.16 security fields migrate in the same one-way proposal. Safe string
 values are preserved, boolean values serialize as exact `"true"` or `"false"`
 strings, and list values serialize as JSON-array strings. Unsafe or ambiguous

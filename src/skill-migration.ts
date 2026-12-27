@@ -1,7 +1,6 @@
 import { stringify } from "yaml";
 
 import {
-  agentSkillFenceLines,
   legacyRenmaMetadataKey,
   LEGACY_RENMA_SKILL_FIELDS,
   normalizeAgentSkillDirectoryName,
@@ -18,6 +17,10 @@ import {
 } from "./metadata-definitions.js";
 import type { SkillMigrationEntrypointPath } from "./skill-path-contract.js";
 import { parseDocument } from "./markdown.js";
+import {
+  ensureMarkdownSyntaxForDocument,
+  markdownSourceRange,
+} from "./markdown-syntax.js";
 import { validateCanonicalSecurityMetadata } from "./security-policy.js";
 import type { Artifact } from "./types/artifact.js";
 import type { ParsedDocument } from "./types/metadata.js";
@@ -565,39 +568,36 @@ function migrationDescription(
     frontmatter.values.when_not_to_use,
   );
   if (migratedUsageDescription) return migratedUsageDescription;
-  const lines = document.lines.slice(frontmatter.bodyStartLine - 1);
-  const paragraphs: string[] = [];
-  let active: string[] = [];
-  const flush = () => {
-    if (active.length > 0) paragraphs.push(active.join(" "));
-    active = [];
-  };
-  const fenceLines = agentSkillFenceLines(document);
-  for (let index = 0; index < lines.length; index += 1) {
-    const rawLine = lines[index] ?? "";
-    const lineNumber = frontmatter.bodyStartLine + index;
-    const line = rawLine.trim();
+  const syntax = ensureMarkdownSyntaxForDocument(document);
+  if (!syntax) return undefined;
+  for (const node of syntax.root.children) {
+    if (node.type !== "paragraph") continue;
+    const { startLine, endLine } = markdownSourceRange(
+      node,
+      syntax.bodyStartLine,
+    );
+    const paragraph = syntax.sourceLines
+      .slice(startLine - 1, endLine)
+      .map((line) => line.trim())
+      .join(" ");
+    // Only split at sentence boundaries, leaving filenames and URLs intact.
+    const sentences = paragraph.split(/(?<=[.!?])\s+/u);
+    const prohibition =
+      /\b(?:do not|don['’]t|never|must not|may not|should not|not use)\b/i;
+    const usage = /\buse\s+(?:this\s+skill\s+)?(?:when|for|to)\b/i;
+    const safe = sentences.filter(
+      (sentence) =>
+        !prohibition.test(sentence) ||
+        /\bdo not use (?:this skill|the skill|it)\b/i.test(sentence),
+    );
+    // A retained exclusion may qualify a usage statement, but cannot supply one.
     if (
-      fenceLines.has(lineNumber) ||
-      !line ||
-      line.startsWith("#") ||
-      /^[-*+]\s/.test(line)
-    ) {
-      flush();
+      !safe.some((sentence) =>
+        usage.test(sentence.split(prohibition, 1)[0] ?? ""),
+      )
+    )
       continue;
-    }
-    active.push(line);
-  }
-  flush();
-
-  for (const paragraph of paragraphs) {
-    if (!/\buse (?:this skill )?(?:when|for|to)\b/i.test(paragraph)) continue;
-    const sentences = paragraph.match(/[^.!?]+[.!?]?/g) ?? [paragraph];
-    const safe = sentences.filter((sentence) => {
-      if (!/\b(?:do not|never|must not|may not)\b/i.test(sentence)) return true;
-      return /\bdo not use (?:this skill|the skill|it)\b/i.test(sentence);
-    });
-    const candidate = safe.join(" ").replace(/\s+/g, " ").trim();
+    const candidate = safe.join(" ").trim();
     if (candidate && Array.from(candidate).length <= 1024) return candidate;
   }
   return undefined;
