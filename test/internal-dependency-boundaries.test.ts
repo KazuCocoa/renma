@@ -134,6 +134,7 @@ const TOP_LEVEL_MODULE_LAYERS: ReadonlyMap<string, LayerClassification> =
         "scaffold-placeholders.ts",
         "security-identifier-integrity.ts",
         "skill-path-contract.ts",
+        "source-lines.ts",
         "unicode-primitives.ts",
       ],
     ),
