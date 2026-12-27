@@ -2627,6 +2627,11 @@ adoption and coverage transitions, count deltas, published entrypoint changes,
 newly reachable/not-reached and newly/resolved unrouted Skill identities,
 route additions/removals/state changes, and added/resolved cyclic components.
 
+When a dependency keeps the same declared path but resolves to a different
+asset ID, both `diff` and `ci-report` record the old edge in `removedEdges`
+and the new one in `addedEdges`. Both edges are resolved, so this change
+alone leaves the graph resolution percentage unchanged.
+
 Asset comparison also uses the canonical catalog content hash. Newly generated
 JSON includes endpoint `contentHash`, a `contentChanged` boolean on changed
 asset rows, and `summary.contentChangedAssets`; `changedFields` remains limited

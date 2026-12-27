@@ -1120,6 +1120,43 @@ test("moving a source with an existing unresolved required edge stays PASS", () 
   assert.equal(buildCiReportFromDiff(report).status, "pass");
 });
 
+test("diff and CI report a new target ID behind an unchanged path declaration", async (t) => {
+  const repo = await RepositoryFixture.create({ testContext: t });
+  await repo.initializeGit();
+  const target = "contexts/shared.md";
+  await repo.skill("demo", {
+    metadata: { "requires-context": JSON.stringify([target]) },
+  });
+  for (const id of ["context.before", "context.after"]) {
+    await repo.context(target, { id, owner: "docs" });
+    await repo.git(["add", "."]);
+    await repo.git(["commit", "-m", id]);
+  }
+
+  const options = { fromRef: "HEAD~1", toRef: "HEAD" };
+  const report = await diff(repo.root, options);
+  const ci = await ciReport(repo.root, options);
+  for (const { graph } of [report, ci.diff]) {
+    assert.deepEqual(
+      graph.removedEdges.map((edge) => edge.target),
+      ["context.before"],
+    );
+    assert.deepEqual(
+      graph.addedEdges.map((edge) => edge.target),
+      ["context.after"],
+    );
+    assert.deepEqual(graph.newUnresolvedEdges, []);
+    assert.deepEqual(graph.resolvedEdges, []);
+  }
+  assert.equal(report.summary.graphResolutionDelta, 0);
+  const markdown = formatCiReport(ci, "markdown");
+  for (const id of ["context.before", "context.after"]) {
+    assert.ok(
+      markdown.includes("`skill.demo` --requires--> `" + id + "` (resolved)"),
+    );
+  }
+});
+
 test("path declaration resolution is a resolved edge transition", () => {
   const nodes = [
     canonicalNode(

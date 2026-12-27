@@ -723,12 +723,8 @@ function buildDiffReportProjection(
       changedAssets: catalogChanges,
     },
     graph: {
-      addedEdges: [...toEdges]
-        .filter(([key]) => !fromEdges.has(key))
-        .map(([, edge]) => edge),
-      removedEdges: [...fromEdges]
-        .filter(([key]) => !toEdges.has(key))
-        .map(([, edge]) => edge),
+      addedEdges: edgesOnlyIn(toEdges, fromEdges),
+      removedEdges: edgesOnlyIn(fromEdges, toEdges),
       newUnresolvedEdges: [...toEdges]
         .filter(([key, edge]) => {
           const previous = fromEdges.get(key);
@@ -1540,6 +1536,25 @@ function assetMap(
 
 function hasComparableContentHash(from: AssetDelta, to: AssetDelta): boolean {
   return from.contentHash !== undefined && to.contentHash !== undefined;
+}
+
+function edgesOnlyIn(
+  edges: ReadonlyMap<string, EdgeDelta>,
+  other: ReadonlyMap<string, EdgeDelta>,
+): EdgeDelta[] {
+  const result: EdgeDelta[] = [];
+  for (const [key, edge] of edges) {
+    const match = other.get(key);
+    // A path declaration can resolve to a different asset ID. A change in
+    // resolution alone belongs in resolvedEdges or newUnresolvedEdges.
+    if (
+      !match ||
+      (edge.resolved && match.resolved && edge.target !== match.target)
+    ) {
+      result.push(edge);
+    }
+  }
+  return result;
 }
 
 function edgeMap(
