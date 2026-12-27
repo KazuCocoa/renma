@@ -3791,6 +3791,8 @@ test("optional Context declarations cover Skill links by ID and normalized path"
     findings.map((f) => f.details?.target),
     ["contexts/other.md", "contexts/other.md"],
   );
-  for (const f of findings)
+  for (const f of findings) {
+    assert.equal(f.details?.referenceKind, "body_reference");
     assert.match(f.llmHint ?? "", /renma\.optional-context/);
+  }
 });
