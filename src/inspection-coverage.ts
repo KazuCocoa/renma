@@ -419,7 +419,7 @@ function coverageChange(
       ? { affectedBoundary: evidence.affectedBoundary }
       : {}),
     previouslyInspectedPaths: [...previouslyInspectedPaths].sort(
-      (left, right) => compareUtf16CodeUnits(left, right),
+      compareUtf16CodeUnits,
     ),
     classification: evidence.classification,
     strictBlocking: to?.strictBlocking ?? false,

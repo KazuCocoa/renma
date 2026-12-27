@@ -1,4 +1,7 @@
-import { compareUtf16CodeUnits } from "./canonical-json.js";
+import {
+  compareUtf16CodeUnits,
+  sortedUniqueStrings,
+} from "./canonical-json.js";
 import type { ScanConfig } from "./types/configuration.js";
 import type {
   SuppressionConfig,
@@ -80,8 +83,8 @@ export function canonicalScanBoundary(
     // Discovery passes both declarations directly to its runtime predicates.
     // Preserve their exact identity here so evidence cannot collapse syntax
     // that path.matchesGlob() or isExcluded() still distinguishes.
-    globs: sortedExactStrings(source.globs),
-    exclude: sortedExactStrings(source.exclude),
+    globs: sortedUniqueStrings(source.globs),
+    exclude: sortedUniqueStrings(source.exclude),
     maxFileSizeBytes: source.maxFileSizeBytes,
     maxDepth: source.maxDepth,
     activeSuppressions: canonicalSuppressions(source.suppressions, todayKey),
@@ -93,8 +96,8 @@ export function combinedScanLimits(sources: readonly ScanBoundarySource[]) {
   const [first, ...rest] = sources;
   const exclusions = rest.map((source) => new Set(source.exclude));
   return {
-    globs: sortedExactStrings(sources.flatMap((source) => source.globs)),
-    exclude: sortedExactStrings(first?.exclude ?? []).filter((pattern) =>
+    globs: sortedUniqueStrings(sources.flatMap((source) => source.globs)),
+    exclude: sortedUniqueStrings(first?.exclude ?? []).filter((pattern) =>
       exclusions.every((items) => items.has(pattern)),
     ),
     maxFileSizeBytes: Math.max(
@@ -123,7 +126,7 @@ export function effectiveCiScanBoundary(
       evaluationDateKey(today),
     ),
     sourceBoundaries: canonicalSources,
-    inspectedPaths: sortedExactStrings(inspectedPaths),
+    inspectedPaths: sortedUniqueStrings(inspectedPaths),
   };
 }
 
@@ -198,14 +201,8 @@ function canonicalSuppressions(
     .sort(compareCanonicalSuppressions);
 }
 
-function sortedExactStrings(values: readonly string[]): string[] {
-  return [...new Set(values)].sort((left, right) =>
-    compareUtf16CodeUnits(left, right),
-  );
-}
-
 function normalizedSuppressionPaths(values: readonly string[]): string[] {
-  return sortedExactStrings(values.map(normalizeSuppressionPath));
+  return sortedUniqueStrings(values.map(normalizeSuppressionPath));
 }
 
 export function normalizeSuppressionPath(value: string): string {

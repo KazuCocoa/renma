@@ -63,7 +63,7 @@ function firstSuppressionMatch(
     if (finding.id !== suppression.id) continue;
     const matchedPath = [...suppression.paths]
       .map(normalizeSuppressionPath)
-      .sort((left, right) => compareUtf16CodeUnits(left, right))
+      .sort(compareUtf16CodeUnits)
       .find((pattern) => pathPatternMatches(pattern, finding.evidence.path));
     if (matchedPath !== undefined) return { suppression, matchedPath };
   }

@@ -3,7 +3,10 @@ import {
   minimumGraphDepths,
   stronglyConnectedComponents,
 } from "./graph-components.js";
-import { compareUtf16CodeUnits } from "./canonical-json.js";
+import {
+  compareUtf16CodeUnits,
+  sortedUniqueStrings,
+} from "./canonical-json.js";
 import path from "node:path";
 
 import { CliUserError } from "./cli-errors.js";
@@ -403,11 +406,11 @@ export function prepareSkillDiscoveryIndex(
   const structuralRootIds = eligibleSkills
     .filter((skill) => !incoming.has(skill.id))
     .map((skill) => skill.id)
-    .sort((left, right) => compareUtf16CodeUnits(left, right));
+    .sort(compareUtf16CodeUnits);
   const standaloneSkillIds = eligibleSkills
     .filter((skill) => !incoming.has(skill.id) && !outgoing.has(skill.id))
     .map((skill) => skill.id)
-    .sort((left, right) => compareUtf16CodeUnits(left, right));
+    .sort(compareUtf16CodeUnits);
   const structuralRoots = new Set(structuralRootIds);
   const standaloneSkills = new Set(standaloneSkillIds);
   for (const skill of skills) {
@@ -615,10 +618,8 @@ function resolveSkillDiscoveryReachability(
   const eligibleSkillIds = skills
     .filter((skill) => skill.routeEligible)
     .map((skill) => skill.id)
-    .sort((left, right) => compareUtf16CodeUnits(left, right));
-  const sourceEntrypointIds = [...new Set(publishedEntrypointIds)].sort(
-    (left, right) => compareUtf16CodeUnits(left, right),
-  );
+    .sort(compareUtf16CodeUnits);
+  const sourceEntrypointIds = sortedUniqueStrings(publishedEntrypointIds);
   const mode =
     adoption.state === "adopted"
       ? "authoritative"
@@ -692,8 +693,8 @@ function resolveSkillDiscoveryReachability(
       reason: entrypointSet.has(id)
         ? "published-entrypoint"
         : "reachable-through-usable-route",
-      sourceEntrypointIds: [...(sourcesBySkillId.get(id) ?? [])].sort((a, b) =>
-        compareUtf16CodeUnits(a, b),
+      sourceEntrypointIds: [...(sourcesBySkillId.get(id) ?? [])].sort(
+        compareUtf16CodeUnits,
       ),
       minimumDepth: minimumDepthBySkillId.get(id)!,
     });
@@ -798,8 +799,8 @@ export function resolveSkillDiscoveryRouteCycles(
           cycleSkillIds,
           cycleSkills: cycleSkillIds.map((id) => ({
             id,
-            sourcePath: [...(pathsById.get(id) ?? [])].sort((left, right) =>
-              compareUtf16CodeUnits(left, right),
+            sourcePath: [...(pathsById.get(id) ?? [])].sort(
+              compareUtf16CodeUnits,
             )[0]!,
           })),
           selfLoop,
@@ -2085,9 +2086,7 @@ function routeKeysForDiagnostic(diagnostic: Diagnostic): string[] {
       : [],
   );
   if (cycleRouteKeys.length > 0) {
-    return [...new Set(cycleRouteKeys)].sort((left, right) =>
-      compareUtf16CodeUnits(left, right),
-    );
+    return sortedUniqueStrings(cycleRouteKeys);
   }
   if (!diagnostic.path) return [];
   if (typeof diagnostic.details?.declarationIndex === "number") {
@@ -2099,7 +2098,7 @@ function routeKeysForDiagnostic(diagnostic: Diagnostic): string[] {
     return diagnostic.details.declarationIndices
       .filter((item): item is number => typeof item === "number")
       .map((index) => `${diagnostic.path}\0${index.toString()}`)
-      .sort((left, right) => compareUtf16CodeUnits(left, right));
+      .sort(compareUtf16CodeUnits);
   }
   return [];
 }

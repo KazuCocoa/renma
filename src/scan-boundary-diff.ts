@@ -1,4 +1,7 @@
-import { compareUtf16CodeUnits } from "./canonical-json.js";
+import {
+  compareUtf16CodeUnits,
+  sortedUniqueStrings,
+} from "./canonical-json.js";
 import type {
   CanonicalSuppressionEvidence,
   ScanBoundaryEvidence,
@@ -127,9 +130,7 @@ function suppressionChanges(
 ): ScanBoundaryChange[] {
   const fromScopes = suppressionScopes(from);
   const toScopes = suppressionScopes(to);
-  const keys = [...new Set([...fromScopes.keys(), ...toScopes.keys()])].sort(
-    (left, right) => compareUtf16CodeUnits(left, right),
-  );
+  const keys = sortedUniqueStrings([...fromScopes.keys(), ...toScopes.keys()]);
   return keys.flatMap((key): ScanBoundaryChange[] => {
     const previous = fromScopes.get(key);
     const next = toScopes.get(key);

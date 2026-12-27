@@ -1,4 +1,4 @@
-import { compareUtf16CodeUnits } from "./canonical-json.js";
+import { sortedUniqueStrings } from "./canonical-json.js";
 import { diagnosticDefaultSeverity } from "./diagnostic-default-severity.js";
 import type { DiagnosticsConfig } from "./types/configuration.js";
 import type { Severity } from "./types/diagnostics.js";
@@ -49,9 +49,10 @@ export function buildDiagnosticSeverityPolicyDiff(
   fromConfigPath?: string,
   toConfigPath?: string,
 ): DiagnosticSeverityPolicyDiff {
-  const ids = [
-    ...new Set([...Object.keys(from.severity), ...Object.keys(to.severity)]),
-  ].sort(compareUtf16CodeUnits);
+  const ids = sortedUniqueStrings([
+    ...Object.keys(from.severity),
+    ...Object.keys(to.severity),
+  ]);
   const changes = ids.flatMap((diagnosticId) => {
     const fromOverride = from.severity[diagnosticId];
     const toOverride = to.severity[diagnosticId];

@@ -7,7 +7,11 @@ import {
 } from "./repository-script-parent.js";
 import { isGovernedRepositoryScriptPath } from "./executable-path-contract.js";
 
-import { canonicalSha256, compareUtf16CodeUnits } from "./canonical-json.js";
+import {
+  canonicalSha256,
+  compareUtf16CodeUnits,
+  sortedUniqueStrings,
+} from "./canonical-json.js";
 import type { SkillParentIndex } from "./catalog.js";
 import {
   classifyRepositorySkillPath,
@@ -350,7 +354,7 @@ export function buildExecutableSurfaceInventory(
       const state = {
         path: artifact.path,
         scope,
-        origins: uniqueSorted(origins),
+        origins: sortedUniqueStrings(origins),
         artifactKind: artifact.kind,
         contentClassification: artifact.contentClassification,
         ...(artifact.contentHash ? { contentHash: artifact.contentHash } : {}),
@@ -714,7 +718,7 @@ function invocationGovernance(
     }
   }
   policyEvidence.sort(compareInvocationPolicyEvidence);
-  const distinctEffectivePolicyFingerprints = uniqueSorted(
+  const distinctEffectivePolicyFingerprints = sortedUniqueStrings(
     policyEvidence.flatMap((evidence) =>
       evidence.hasEffectivePolicy && evidence.fingerprint
         ? [evidence.fingerprint]
@@ -794,7 +798,7 @@ function summarizeSurfaceInvocationGovernance(
     invocationsWithoutEffectivePolicyEvidence: invocations.filter(
       (invocation) => !invocation.governance.hasEffectivePolicyEvidence,
     ).length,
-    distinctEffectivePolicyFingerprints: uniqueSorted(
+    distinctEffectivePolicyFingerprints: sortedUniqueStrings(
       invocations.flatMap(
         (invocation) =>
           invocation.governance.distinctEffectivePolicyFingerprints,
@@ -1004,7 +1008,7 @@ function interpreterHintsFor(
   const hints = new Set<string>(launchers);
   if (shebang) hints.add(shebangInterpreter(shebang));
   if (hints.size === 0) hints.add(extensionInterpreter(surfacePath));
-  return [...hints].sort((left, right) => compareUtf16CodeUnits(left, right));
+  return [...hints].sort(compareUtf16CodeUnits);
 }
 
 function shebangInterpreter(shebang: string): string {
@@ -1094,12 +1098,6 @@ function semanticInvocationBaseKey(
 
 function inventoryFingerprint(value: object): string {
   return canonicalSha256(value);
-}
-
-function uniqueSorted<T extends string>(values: readonly T[]): T[] {
-  return [...new Set(values)].sort((left, right) =>
-    compareUtf16CodeUnits(left, right),
-  );
 }
 
 function resolutionCount(

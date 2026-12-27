@@ -20,6 +20,13 @@ export function compareUtf16CodeUnits(left: string, right: string): number {
   return left < right ? -1 : left > right ? 1 : 0;
 }
 
+/** Deduplicate exact strings without trimming or normalizing them. */
+export function sortedUniqueStrings<T extends string>(
+  values: Iterable<T>,
+): T[] {
+  return [...new Set(values)].sort(compareUtf16CodeUnits);
+}
+
 /** Calculate Renma's prefixed SHA-256 identity for canonical object state. */
 export function canonicalSha256(value: object): string {
   return `sha256:${createHash("sha256")

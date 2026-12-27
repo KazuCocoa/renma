@@ -85,12 +85,10 @@ export function executableSurfaceArtifacts(
       paths.add(artifactPath);
     }
   }
-  return [...paths]
-    .sort((left, right) => compareUtf16CodeUnits(left, right))
-    .flatMap((artifactPath) => {
-      const artifact = artifactsByPath.get(artifactPath);
-      return artifact ? [artifact] : [];
-    });
+  return [...paths].sort(compareUtf16CodeUnits).flatMap((artifactPath) => {
+    const artifact = artifactsByPath.get(artifactPath);
+    return artifact ? [artifact] : [];
+  });
 }
 
 /** Run every built-in analyzer once over eligible text executable surfaces. */

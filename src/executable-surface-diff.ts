@@ -196,10 +196,10 @@ export function buildExecutableSurfaceDiff(
 
   const addedSurfacePaths = [...toSurfaces.keys()]
     .filter((surfacePath) => !fromSurfaces.has(surfacePath))
-    .sort((left, right) => compareUtf16CodeUnits(left, right));
+    .sort(compareUtf16CodeUnits);
   const removedSurfacePaths = [...fromSurfaces.keys()]
     .filter((surfacePath) => !toSurfaces.has(surfacePath))
-    .sort((left, right) => compareUtf16CodeUnits(left, right));
+    .sort(compareUtf16CodeUnits);
   const changedSurfaces = [...toSurfaces]
     .flatMap(([surfacePath, toSurface]) => {
       const fromSurface = fromSurfaces.get(surfacePath);
@@ -582,12 +582,8 @@ function dependencyGraphSignatures(
     [...evidence].map(([surfacePath, graph]) => [
       surfacePath,
       JSON.stringify({
-        incoming: graph.incoming.sort((left, right) =>
-          compareUtf16CodeUnits(left, right),
-        ),
-        outgoing: graph.outgoing.sort((left, right) =>
-          compareUtf16CodeUnits(left, right),
-        ),
+        incoming: graph.incoming.sort(compareUtf16CodeUnits),
+        outgoing: graph.outgoing.sort(compareUtf16CodeUnits),
       }),
     ]),
   );
@@ -769,7 +765,7 @@ function reachabilityChanges(
       return current === reachable && previous !== reachable;
     })
     .map(([surfacePath]) => surfacePath)
-    .sort((left, right) => compareUtf16CodeUnits(left, right));
+    .sort(compareUtf16CodeUnits);
 }
 
 function staticReachabilityChanges(
@@ -785,7 +781,7 @@ function staticReachabilityChanges(
       return current === reachability && previous !== reachability;
     })
     .map(([surfacePath]) => surfacePath)
-    .sort((left, right) => compareUtf16CodeUnits(left, right));
+    .sort(compareUtf16CodeUnits);
 }
 
 function lostStaticReachability(
@@ -803,7 +799,7 @@ function lostStaticReachability(
       );
     })
     .map(([surfacePath]) => surfacePath)
-    .sort((left, right) => compareUtf16CodeUnits(left, right));
+    .sort(compareUtf16CodeUnits);
 }
 
 function invocationDepthChanges(

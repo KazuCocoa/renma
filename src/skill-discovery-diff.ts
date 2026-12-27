@@ -486,9 +486,7 @@ function cycleMap(
   return new Map(
     resolveSkillDiscoveryRouteCycles(index.routes)
       .map((cycle) => {
-        const skillIds = [...cycle.cycleSkillIds].sort((left, right) =>
-          compareUtf16CodeUnits(left, right),
-        );
+        const skillIds = [...cycle.cycleSkillIds].sort(compareUtf16CodeUnits);
         const projected: SkillDiscoveryCycleDiff = {
           skillIds,
           skills: cycle.cycleSkills.map(skillIdentity).sort(compareSkills),

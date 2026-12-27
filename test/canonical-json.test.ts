@@ -5,6 +5,7 @@ import {
   canonicalJson,
   canonicalSha256,
   compareUtf16CodeUnits,
+  sortedUniqueStrings,
 } from "../src/canonical-json.js";
 
 const UNICODE_ORDER_FIXTURE = {
@@ -53,4 +54,15 @@ test("canonical SHA-256 identity locks the Unicode ordering contract", () => {
     canonicalSha256(UNICODE_ORDER_FIXTURE),
     "sha256:3c8017cd3841bd2b992d763bab267813982fd97fc8ed1936bfbba631acf50da2",
   );
+});
+
+test("sorted unique strings preserve exact spelling and leave inputs untouched", () => {
+  const values = Object.freeze(["é", "a", "e\u0301", "a", " a", "", "é"]);
+  assert.deepEqual(sortedUniqueStrings(values), [
+    "",
+    " a",
+    "a",
+    "e\u0301",
+    "é",
+  ]);
 });

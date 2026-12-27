@@ -645,7 +645,7 @@ function renderSharedExecutableTargets(
           sourceFor(edge)?.executableRole === "skill",
       )
       .map((edge) => edge.from)
-      .sort((left, right) => compareUtf16CodeUnits(left, right));
+      .sort(compareUtf16CodeUnits);
     lines.push(`- ${node.sourcePath}: used by → ${skills.join(", ")}`);
   }
 }
