@@ -126,12 +126,20 @@ example, `Inspect a local package before installation` supplies both the
 action and the stage at which it applies. `Inspect a local package` alone
 only describes the action. Skill authoring and routing checks share this
 distinction. An explicit exclusion such as `Exclude setup` can supply the
-negative boundary independently.
+negative boundary independently. A description scoped to inspection or review
+before installation or deployment can also direct work on a running target
+to live inspection, diagnostics, or analysis. A tool recommendation alone
+does not establish this handoff.
 
 A setup instruction that lists the information to collect can establish
 required inputs even when the list wraps across lines. Concrete command
 invocations and illustrations introduced by `such as` can supply examples.
 These additional checks ignore quoted paragraphs and fenced code.
+
+For `QUAL-MISSING-EXAMPLES`, a Skill can also supply an example through a
+directly required Context. Renma looks for a prose paragraph beginning with
+`Example:` followed by an illustration. The reference must resolve uniquely
+to a usable Context. Optional and transitive references do not count.
 
 Verification guidance is detected only in parsed Markdown headings and body
 text; unrelated frontmatter does not count. Renma recognizes common bounded
