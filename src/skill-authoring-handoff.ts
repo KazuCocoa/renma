@@ -252,7 +252,7 @@ export function validateSkillAuthoringHandoffIdentityAndGraph(
   const { currentUnderstanding, assetGraph } = handoff;
   const { skill, supportingAssets } = assetGraph;
   validateCanonicalSkillPath(skill.path);
-  if (skill.owner === "unowned") {
+  if (skill.owner.trim() === "unowned") {
     throw new CliUserError(
       'assetGraph.skill.owner must name an explicit owner; "unowned" is not allowed in a Skill authoring handoff.',
     );
@@ -275,27 +275,37 @@ export function validateSkillAuthoringHandoffIdentityAndGraph(
     "currentUnderstanding.proposed",
     "currentUnderstanding.unresolved",
   );
-  rejectSetOverlap(
-    skill.requiresContext,
-    skill.optionalContext,
-    "assetGraph.skill.requiresContext",
-    "assetGraph.skill.optionalContext",
+  rejectDuplicate(
+    [skill.id, ...supportingAssets.map((asset) => asset.id)],
+    "asset ID",
   );
-  rejectSetOverlap(
-    skill.requiresLens,
-    skill.optionalLens,
-    "assetGraph.skill.requiresLens",
-    "assetGraph.skill.optionalLens",
+  rejectDuplicate(
+    supportingAssets.map(
+      (asset) => normalizeAssetRepositoryRelativePath(asset.path) ?? asset.path,
+    ),
+    "supporting asset path",
   );
-  rejectDuplicateObjectField(supportingAssets, "id", "supporting asset ID");
-  rejectDuplicateObjectField(supportingAssets, "path", "supporting asset path");
+  for (const [required, optional] of [
+    ["requiresContext", "optionalContext"],
+    ["requiresLens", "optionalLens"],
+  ] as const) {
+    const requiredRefs = skill[required].map(normalizeDependencyReference);
+    const optionalRefs = skill[optional].map(normalizeDependencyReference);
+    rejectDuplicate(requiredRefs, required);
+    rejectDuplicate(optionalRefs, optional);
+    rejectSetOverlap(
+      requiredRefs,
+      optionalRefs,
+      "assetGraph.skill." + required,
+      "assetGraph.skill." + optional,
+    );
+  }
   for (const asset of supportingAssets) {
     validateSupportingAssetPath(
       asset.kind,
       asset.path,
       `assetGraph.supportingAssets entry "${asset.id}"`,
     );
-    rejectKnownSupportingAssetRelationshipOverlap(skill, asset);
     validateSupportingRelationship(skill, asset);
   }
 }
@@ -583,41 +593,28 @@ function validateSupportingRelationship(
   skill: SkillAuthoringSkillAsset,
   asset: SkillAuthoringSupportingAsset,
 ): void {
-  const relationshipSet =
+  const [required, optional] =
     asset.kind === "context"
-      ? asset.relationship === "required"
-        ? skill.requiresContext
-        : skill.optionalContext
-      : asset.relationship === "required"
-        ? skill.requiresLens
-        : skill.optionalLens;
-  const represented = relationshipSet.some((reference) =>
-    relationshipRepresentsSupportingAsset(reference, asset),
-  );
-  if (!represented) {
+      ? [skill.requiresContext, skill.optionalContext]
+      : [skill.requiresLens, skill.optionalLens];
+  const matches = (ref: string) =>
+    relationshipRepresentsSupportingAsset(ref, asset);
+  const requiredCount = required.filter(matches).length;
+  const optionalCount = optional.filter(matches).length;
+  const label = `Supporting ${asset.kind} "${asset.id}"`;
+  if (requiredCount && optionalCount) {
     throw new CliUserError(
-      `Supporting ${asset.kind} "${asset.id}" is marked ${asset.relationship} but is absent from the matching Skill relationship list.`,
+      `${label} appears in both required and optional Skill relationship sets through its declared ID or path.`,
     );
   }
-}
-
-function rejectKnownSupportingAssetRelationshipOverlap(
-  skill: SkillAuthoringSkillAsset,
-  asset: SkillAuthoringSupportingAsset,
-): void {
-  const required =
-    asset.kind === "context" ? skill.requiresContext : skill.requiresLens;
-  const optional =
-    asset.kind === "context" ? skill.optionalContext : skill.optionalLens;
-  const appearsInRequired = required.some((reference) =>
-    relationshipRepresentsSupportingAsset(reference, asset),
-  );
-  const appearsInOptional = optional.some((reference) =>
-    relationshipRepresentsSupportingAsset(reference, asset),
-  );
-  if (appearsInRequired && appearsInOptional) {
+  if (requiredCount + optionalCount > 1) {
+    throw new CliUserError(`${label} has duplicate references by ID or path.`);
+  }
+  const expectedCount =
+    asset.relationship === "required" ? requiredCount : optionalCount;
+  if (expectedCount === 0) {
     throw new CliUserError(
-      `Supporting ${asset.kind} "${asset.id}" appears in both required and optional Skill relationship sets through its declared ID or path.`,
+      `${label} is marked ${asset.relationship} but is absent from the matching Skill relationship list.`,
     );
   }
 }
@@ -770,15 +767,10 @@ function rejectSetOverlap(
   }
 }
 
-function rejectDuplicateObjectField<
-  T extends Record<K, string>,
-  K extends keyof T,
->(values: readonly T[], field: K, label: string): void {
-  const duplicate = firstDuplicate(values.map((value) => value[field]));
+function rejectDuplicate(values: readonly string[], label: string): void {
+  const duplicate = firstDuplicate(values);
   if (duplicate !== undefined) {
-    throw new CliUserError(
-      `assetGraph.supportingAssets repeats ${label} "${duplicate}".`,
-    );
+    throw new CliUserError(`assetGraph repeats ${label} "${duplicate}".`);
   }
 }
 

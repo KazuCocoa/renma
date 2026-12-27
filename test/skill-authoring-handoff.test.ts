@@ -522,6 +522,45 @@ test("malformed and inconsistent handoffs are caller errors with no writes", asy
       expected: /requiresContext.*optionalContext.*overlap/,
     },
     {
+      name: "padded unowned placeholder",
+      mutate: ({ assetGraph }) => {
+        assetGraph.skill.owner = " unowned ";
+      },
+      expected: /"unowned" is not allowed/,
+    },
+    {
+      name: "same supporting path with different spelling",
+      mutate: ({ assetGraph }) => {
+        assetGraph.supportingAssets[1]!.path =
+          "./contexts/testing//boundaries.md";
+      },
+      expected: /repeats supporting asset path/,
+    },
+    {
+      name: "same Context by ID and path in one set",
+      mutate: ({ assetGraph }) => {
+        assetGraph.skill.requiresContext.push(
+          "./contexts/testing/boundaries.md",
+        );
+      },
+      expected: /duplicate|repeats/,
+    },
+    {
+      name: "equivalent Lens paths overlap even without a planned supporting asset",
+      mutate: ({ assetGraph }) => {
+        assetGraph.skill.requiresLens.push("lenses/team/other.md");
+        assetGraph.skill.optionalLens.push("./lenses//team/other.md");
+      },
+      expected: /requiresLens.*optionalLens.*overlap/,
+    },
+    {
+      name: "Skill and supporting asset reuse an ID",
+      mutate: ({ assetGraph }) => {
+        assetGraph.skill.id = assetGraph.supportingAssets[0]!.id;
+      },
+      expected: /repeats.*ID/,
+    },
+    {
       name: "unsupported resource",
       mutate: (handoff) => {
         (handoff.assetGraph.skill.resources as string[]).push("examples");
