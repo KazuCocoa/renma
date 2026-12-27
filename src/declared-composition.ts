@@ -260,7 +260,7 @@ export function prepareDeclaredCompositionIndex(
     assetsById,
     assetsByPath,
     dependenciesBySource: dependenciesBySourceId(catalog.dependencies),
-    sortedAssets: [...catalog.assets].sort(compareAssets),
+    sortedAssets: [...catalog.assets].sort(compareCompositionAssets),
     sortedDependencies: [...catalog.dependencies].sort(
       compareDependenciesBySource,
     ),
@@ -1285,7 +1285,15 @@ function resolutionIssue(
   };
 }
 
-function compositionAsset(asset: Asset, direct?: boolean): CompositionAsset {
+export function compositionAsset(
+  asset: Asset,
+  direct: boolean,
+): CompositionAsset & { direct: boolean };
+export function compositionAsset(asset: Asset): CompositionAsset;
+export function compositionAsset(
+  asset: Asset,
+  direct?: boolean,
+): CompositionAsset {
   return {
     ...(asset.releaseVersion ? { releaseVersion: asset.releaseVersion } : {}),
     id: asset.id,
@@ -1567,16 +1575,9 @@ function compareDependenciesBySource(
   );
 }
 
-function compareAssets(left: Asset, right: Asset): number {
-  return (
-    compareUtf16CodeUnits(left.id, right.id) ||
-    compareUtf16CodeUnits(left.sourcePath, right.sourcePath)
-  );
-}
-
-function compareCompositionAssets(
-  left: CompositionAsset,
-  right: CompositionAsset,
+export function compareCompositionAssets(
+  left: Pick<Asset, "id" | "sourcePath">,
+  right: Pick<Asset, "id" | "sourcePath">,
 ): number {
   return (
     compareUtf16CodeUnits(left.id, right.id) ||

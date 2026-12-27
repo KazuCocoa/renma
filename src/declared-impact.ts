@@ -9,6 +9,8 @@ import type {
   ResolvedCompositionDeclaration,
 } from "./declared-composition.js";
 import {
+  compareCompositionAssets,
+  compositionAsset,
   compositionAssetIdentity,
   prepareDeclaredCompositionIndex,
   resolveCompositionDeclaration,
@@ -233,7 +235,7 @@ export function resolveDeclaredImpactFromIndex(
           },
         }
       : {}),
-    focus: impactAsset(focus, false),
+    focus: compositionAsset(focus, false),
     requiredDependents,
     optionalDependents,
     requiredSkills: requiredDependents.filter(
@@ -331,34 +333,15 @@ function impactDependents(
     .flatMap(([assetId]) => {
       const asset = reachedAssets.get(assetId);
       return asset
-        ? [impactAsset(asset, directIds.has(compositionAssetIdentity(asset)))]
+        ? [
+            compositionAsset(
+              asset,
+              directIds.has(compositionAssetIdentity(asset)),
+            ),
+          ]
         : [];
     })
-    .sort(compareImpactAssets);
-}
-
-function impactAsset(asset: Asset, direct: boolean): ImpactAsset {
-  return {
-    ...(asset.releaseVersion ? { releaseVersion: asset.releaseVersion } : {}),
-    id: asset.id,
-    kind: asset.kind,
-    sourcePath: asset.sourcePath,
-    ...(asset.metadata.status ? { status: asset.metadata.status } : {}),
-    ...(asset.metadata.statusReason
-      ? { statusReason: asset.metadata.statusReason }
-      : {}),
-    ...(asset.metadata.statusChangedAt
-      ? { statusChangedAt: asset.metadata.statusChangedAt }
-      : {}),
-    direct,
-  };
-}
-
-function compareImpactAssets(left: ImpactAsset, right: ImpactAsset): number {
-  return (
-    compareUtf16CodeUnits(left.id, right.id) ||
-    compareUtf16CodeUnits(left.sourcePath, right.sourcePath)
-  );
+    .sort(compareCompositionAssets);
 }
 
 function compareIncomingDeclarations(

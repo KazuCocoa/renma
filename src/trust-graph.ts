@@ -105,7 +105,7 @@ export interface TrustGraphInput {
   securityPolicies?: SecurityPolicyAssetEvidence[];
 }
 
-const NODE_TYPES: TrustGraphNodeType[] = [
+export const TRUST_GRAPH_NODE_TYPES: readonly TrustGraphNodeType[] = [
   "asset",
   "owner",
   "lifecycle_status",
@@ -114,7 +114,7 @@ const NODE_TYPES: TrustGraphNodeType[] = [
   "diagnostic",
 ];
 
-const EDGE_TYPES: TrustGraphEdgeType[] = [
+export const TRUST_GRAPH_EDGE_TYPES: readonly TrustGraphEdgeType[] = [
   "owned_by",
   "has_lifecycle_status",
   "declares_dependency",
@@ -652,8 +652,8 @@ function summarizeTrustGraph(
   edges: TrustGraphEdge[],
   findings: TrustGraphFinding[],
 ): TrustGraphSummary {
-  const nodeTypeCounts = zeroCounts(NODE_TYPES);
-  const edgeTypeCounts = zeroCounts(EDGE_TYPES);
+  const nodeTypeCounts = zeroCounts(TRUST_GRAPH_NODE_TYPES);
+  const edgeTypeCounts = zeroCounts(TRUST_GRAPH_EDGE_TYPES);
   const findingSeverityCounts = zeroCounts(FINDING_SEVERITIES);
   const riskClassCounts = zeroCounts(RISK_CLASSES);
 
@@ -710,7 +710,9 @@ function evidenceKey(evidence: Evidence): string {
 }
 
 function compareNodes(left: TrustGraphNode, right: TrustGraphNode): number {
-  const byType = NODE_TYPES.indexOf(left.type) - NODE_TYPES.indexOf(right.type);
+  const byType =
+    TRUST_GRAPH_NODE_TYPES.indexOf(left.type) -
+    TRUST_GRAPH_NODE_TYPES.indexOf(right.type);
   if (byType !== 0) return byType;
   return compareUtf16CodeUnits(left.id, right.id);
 }
@@ -718,7 +720,9 @@ function compareNodes(left: TrustGraphNode, right: TrustGraphNode): number {
 function compareEdges(left: TrustGraphEdge, right: TrustGraphEdge): number {
   const byFrom = compareUtf16CodeUnits(left.from, right.from);
   if (byFrom !== 0) return byFrom;
-  const byType = EDGE_TYPES.indexOf(left.type) - EDGE_TYPES.indexOf(right.type);
+  const byType =
+    TRUST_GRAPH_EDGE_TYPES.indexOf(left.type) -
+    TRUST_GRAPH_EDGE_TYPES.indexOf(right.type);
   if (byType !== 0) return byType;
   const byTo = compareUtf16CodeUnits(left.to, right.to);
   if (byTo !== 0) return byTo;

@@ -532,33 +532,25 @@ function dependencyDiagnostics(
       lifecycleDependencyReviewMembership(dependency);
     if (
       source &&
-      uniqueTarget?.metadata.status === "suspended" &&
+      uniqueTarget &&
       lifecycleReviewMembership &&
       isLifecycleUsable(source.metadata.status)
     ) {
-      diagnostics.push(
-        suspendedDependencyDiagnostic(
-          source,
-          uniqueTarget,
-          dependency,
-          lifecycleReviewMembership,
-        ),
-      );
-    }
-    if (
-      source &&
-      isRevokedLifecycleStatus(uniqueTarget?.metadata.status) &&
-      lifecycleReviewMembership &&
-      isLifecycleUsable(source.metadata.status)
-    ) {
-      diagnostics.push(
-        revokedDependencyDiagnostic(
-          source,
-          uniqueTarget,
-          dependency,
-          lifecycleReviewMembership,
-        ),
-      );
+      const status = uniqueTarget.metadata.status;
+      if (status === "suspended" || isRevokedLifecycleStatus(status)) {
+        const diagnostic =
+          status === "suspended"
+            ? suspendedDependencyDiagnostic
+            : revokedDependencyDiagnostic;
+        diagnostics.push(
+          diagnostic(
+            source,
+            uniqueTarget,
+            dependency,
+            lifecycleReviewMembership,
+          ),
+        );
+      }
     }
 
     if (!shouldValidateDependencyTarget(dependency)) continue;
@@ -643,6 +635,37 @@ function lifecycleDependencyReviewMembership(
   return undefined;
 }
 
+function lifecycleDependencyDetails(
+  source: CatalogEntry,
+  target: Asset,
+  dependency: Dependency,
+  membership: "required" | "optional",
+) {
+  const relationship = dependency.declaration ?? dependency.kind;
+  return {
+    sourceId: source.id,
+    sourcePath: source.sourcePath,
+    ...(source.metadata.status ? { sourceStatus: source.metadata.status } : {}),
+    targetId: target.id,
+    targetPath: target.sourcePath,
+    targetStatus: target.metadata.status,
+    ...(target.metadata.statusReason
+      ? { targetStatusReason: target.metadata.statusReason }
+      : {}),
+    ...(target.metadata.statusChangedAt
+      ? { targetStatusChangedAt: target.metadata.statusChangedAt }
+      : {}),
+    relationship,
+    dependencyKind: dependency.kind,
+    membership,
+    direct: true,
+    metadataKey: relationship,
+    ...(dependency.declarationIndex !== undefined
+      ? { declarationIndex: dependency.declarationIndex }
+      : {}),
+  };
+}
+
 function revokedDependencyDiagnostic(
   source: CatalogEntry,
   target: Asset,
@@ -688,30 +711,7 @@ function revokedDependencyDiagnostic(
     ],
     llmHint:
       "Treat this as explicit withdrawal of trust or authorization, not ordinary deprecation or temporary suspension. Review only the direct declaration; do not propagate revoked status, infer a replacement, or reactivate the target.",
-    details: {
-      sourceId: source.id,
-      sourcePath: source.sourcePath,
-      ...(source.metadata.status
-        ? { sourceStatus: source.metadata.status }
-        : {}),
-      targetId: target.id,
-      targetPath: target.sourcePath,
-      targetStatus: "revoked",
-      ...(target.metadata.statusReason
-        ? { targetStatusReason: target.metadata.statusReason }
-        : {}),
-      ...(target.metadata.statusChangedAt
-        ? { targetStatusChangedAt: target.metadata.statusChangedAt }
-        : {}),
-      relationship,
-      dependencyKind: dependency.kind,
-      membership,
-      direct: true,
-      metadataKey: dependency.declaration ?? dependency.kind,
-      ...(dependency.declarationIndex !== undefined
-        ? { declarationIndex: dependency.declarationIndex }
-        : {}),
-    },
+    details: lifecycleDependencyDetails(source, target, dependency, membership),
   });
 }
 
@@ -760,30 +760,7 @@ function suspendedDependencyDiagnostic(
     ],
     llmHint:
       "Review only this direct declared relationship. Do not create transitive duplicate diagnostics, infer a replacement, or reactivate the target merely to make the relationship usable.",
-    details: {
-      sourceId: source.id,
-      sourcePath: source.sourcePath,
-      ...(source.metadata.status
-        ? { sourceStatus: source.metadata.status }
-        : {}),
-      targetId: target.id,
-      targetPath: target.sourcePath,
-      targetStatus: target.metadata.status,
-      ...(target.metadata.statusReason
-        ? { targetStatusReason: target.metadata.statusReason }
-        : {}),
-      ...(target.metadata.statusChangedAt
-        ? { targetStatusChangedAt: target.metadata.statusChangedAt }
-        : {}),
-      relationship,
-      dependencyKind: dependency.kind,
-      membership,
-      direct: true,
-      metadataKey: dependency.declaration ?? dependency.kind,
-      ...(dependency.declarationIndex !== undefined
-        ? { declarationIndex: dependency.declarationIndex }
-        : {}),
-    },
+    details: lifecycleDependencyDetails(source, target, dependency, membership),
   });
 }
 
@@ -805,73 +782,36 @@ function assetMetadataDiagnostics(
   metadata: AssetMetadata,
   kind: CatalogedKind,
 ): Diagnostic[] {
+  if (kind !== "context" && kind !== "context_lens") return [];
+  const diagnostics: Diagnostic[] = [];
+  if (!metadata.id) {
+    diagnostics.push(
+      withDiagnosticId(DIAGNOSTIC_IDS.META_MISSING_ID, {
+        severity: "warning",
+        path: document.artifact.path,
+        message: "Asset is missing an id.",
+      }),
+    );
+  }
+
+  if (!metadata.owner) {
+    diagnostics.push(
+      omitFromCatalogFindings({
+        severity: "warning",
+        path: document.artifact.path,
+        message: "Asset is missing an owner.",
+      }),
+    );
+  }
+
   if (kind === "context") {
-    return sharedContextMetadataDiagnostics(document, metadata);
-  }
-  if (kind === "context_lens") {
-    return contextLensMetadataDiagnostics(document, metadata);
-  }
-  return [];
-}
-
-function sharedContextMetadataDiagnostics(
-  document: ParsedDocument,
-  metadata: AssetMetadata,
-): Diagnostic[] {
-  const diagnostics: Diagnostic[] = [];
-  if (!metadata.id) {
-    diagnostics.push(
-      withDiagnosticId(DIAGNOSTIC_IDS.META_MISSING_ID, {
-        severity: "warning",
-        path: document.artifact.path,
-        message: "Asset is missing an id.",
-      }),
-    );
-  }
-
-  if (!metadata.owner) {
-    diagnostics.push(
-      omitFromCatalogFindings({
-        severity: "warning",
-        path: document.artifact.path,
-        message: "Asset is missing an owner.",
-      }),
-    );
-  }
-
-  if (isCanonicalSharedContext(metadata) && isActiveAsset(metadata)) {
-    diagnostics.push(
-      ...usageBoundaryDiagnostics(document, metadata),
-      ...contextBodyLanguageDiagnostics(document),
-    );
-  }
-
-  return diagnostics;
-}
-
-function contextLensMetadataDiagnostics(
-  document: ParsedDocument,
-  metadata: AssetMetadata,
-): Diagnostic[] {
-  const diagnostics: Diagnostic[] = [];
-  if (!metadata.id) {
-    diagnostics.push(
-      withDiagnosticId(DIAGNOSTIC_IDS.META_MISSING_ID, {
-        severity: "warning",
-        path: document.artifact.path,
-        message: "Asset is missing an id.",
-      }),
-    );
-  }
-
-  if (!metadata.owner) {
-    diagnostics.push(
-      omitFromCatalogFindings({
-        severity: "warning",
-        path: document.artifact.path,
-        message: "Asset is missing an owner.",
-      }),
-    );
+    if (isCanonicalSharedContext(metadata) && isActiveAsset(metadata)) {
+      diagnostics.push(
+        ...usageBoundaryDiagnostics(document, metadata),
+        ...contextBodyLanguageDiagnostics(document),
+      );
+    }
+    return diagnostics;
   }
 
   if (!isCanonicalContextLens(metadata) || !isActiveAsset(metadata)) {

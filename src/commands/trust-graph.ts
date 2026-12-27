@@ -3,38 +3,15 @@ import type { ConfigOverrides } from "../config.js";
 import { singleLine } from "../renderers/graph-format.js";
 import { formatJsonDocument } from "../report.js";
 import { scan } from "../scanner.js";
-import type {
-  TrustGraph,
-  TrustGraphEdgeType,
-  TrustGraphFinding,
-  TrustGraphFindingSeverity,
-  TrustGraphNodeType,
+import {
+  TRUST_GRAPH_EDGE_TYPES,
+  TRUST_GRAPH_NODE_TYPES,
+  type TrustGraph,
+  type TrustGraphFinding,
+  type TrustGraphFindingSeverity,
 } from "../trust-graph.js";
 
 type TrustGraphFormat = "json" | "markdown";
-
-const NODE_TYPES: TrustGraphNodeType[] = [
-  "asset",
-  "owner",
-  "lifecycle_status",
-  "security_profile",
-  "effective_policy",
-  "diagnostic",
-];
-
-const EDGE_TYPES: TrustGraphEdgeType[] = [
-  "owned_by",
-  "has_lifecycle_status",
-  "declares_dependency",
-  "references",
-  "owns_local_resource",
-  "statically_references",
-  "inherits_owner",
-  "selects_security_profile",
-  "inherits_policy",
-  "has_effective_policy",
-  "has_diagnostic",
-];
 
 const REVIEW_SEVERITY_ORDER: TrustGraphFindingSeverity[] = [
   "error",
@@ -87,7 +64,7 @@ export function formatTrustGraphMarkdown(graph: TrustGraph): string {
     "",
     "| Type | Count |",
     "| --- | ---: |",
-    ...NODE_TYPES.map(
+    ...TRUST_GRAPH_NODE_TYPES.map(
       (type) => `| ${type} | ${graph.summary.nodeTypeCounts[type]} |`,
     ),
     "",
@@ -95,7 +72,7 @@ export function formatTrustGraphMarkdown(graph: TrustGraph): string {
     "",
     "| Type | Count |",
     "| --- | ---: |",
-    ...EDGE_TYPES.map(
+    ...TRUST_GRAPH_EDGE_TYPES.map(
       (type) => `| ${type} | ${graph.summary.edgeTypeCounts[type]} |`,
     ),
     "",
