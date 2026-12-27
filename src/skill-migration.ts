@@ -143,7 +143,10 @@ export function buildAgentSkillMigrationSuggestion(
       if (duplicateMetadataKeys.has(key)) continue;
       if (UNSUPPORTED_ROUTING_METADATA.has(key)) continue;
       preservedMetadata[key] = value;
-      if (key.startsWith(RENMA_METADATA_NAMESPACE_PREFIX)) {
+      if (
+        direction === "legacy-to-agent-skills" &&
+        key.startsWith(RENMA_METADATA_NAMESPACE_PREFIX)
+      ) {
         candidateRenmaMetadata[key] = value;
       }
     }
@@ -157,21 +160,21 @@ export function buildAgentSkillMigrationSuggestion(
         ? "canonical-metadata-retrofit"
         : "none";
 
+  const proposal = {
+    sourceFormat: validation.format,
+    direction,
+    proposalKind,
+    sourcePath,
+    targetPath,
+    entrypointMigration,
+    bodyPreserved: true,
+    candidateAgentSkillsFields,
+    candidateRenmaMetadata,
+    preservedMetadata,
+  } as const;
   if (proposalKind === "none") {
-    for (const key of Object.keys(candidateRenmaMetadata)) {
-      delete candidateRenmaMetadata[key];
-    }
     return {
-      sourceFormat: validation.format,
-      direction,
-      proposalKind,
-      sourcePath,
-      targetPath,
-      entrypointMigration,
-      bodyPreserved: true,
-      candidateAgentSkillsFields,
-      candidateRenmaMetadata,
-      preservedMetadata,
+      ...proposal,
       blocked: deduplicateBlocks(blocked),
       reviewPrompt:
         validation.format === "agent-skills"
@@ -180,151 +183,145 @@ export function buildAgentSkillMigrationSuggestion(
     };
   }
 
-  if (proposalKind === "canonical-metadata-retrofit") {
-    for (const key of Object.keys(candidateRenmaMetadata)) {
-      delete candidateRenmaMetadata[key];
-    }
-    if (entrypoint?.kind !== "canonical" || !validation.valid) {
-      collectSpecificationBlocks(validation, blocked, "Existing Agent Skill");
-      if (entrypoint?.kind !== "canonical") {
-        blocked.push({
-          field: "entrypoint",
-          reason:
-            "Canonical Agent Skills metadata retrofit requires the exact SKILL.md entrypoint.",
-        });
-      }
-    } else if (
-      requestedOwner &&
-      !duplicateTopLevelMetadata &&
-      !duplicateMetadataKeys.has(CANONICAL_SKILL_METADATA_KEYS.owner)
-    ) {
-      const existingOwner =
-        preservedMetadata[CANONICAL_SKILL_METADATA_KEYS.owner];
-      if (existingOwner !== undefined && existingOwner !== requestedOwner) {
-        blocked.push({
-          field: "owner",
-          reason: `Existing owner "${existingOwner}" differs from explicitly provided owner "${requestedOwner}". Human review is required before changing canonical Agent Skills metadata.`,
-        });
-      } else if (existingOwner === undefined) {
-        preservedMetadata[CANONICAL_SKILL_METADATA_KEYS.owner] = requestedOwner;
-        candidateRenmaMetadata[CANONICAL_SKILL_METADATA_KEYS.owner] =
-          requestedOwner;
-      }
-    }
-
-    let canonicalFrontmatter =
-      candidateRenmaMetadata[CANONICAL_SKILL_METADATA_KEYS.owner] !==
-        undefined && blocked.length === 0
-        ? renderCanonicalFrontmatter(
-            frontmatter.values,
-            {
-              name: String(frontmatter.values.name),
-              description: String(frontmatter.values.description),
-            },
-            preservedMetadata,
-          )
-        : undefined;
-    if (canonicalFrontmatter) {
-      const candidateBlocks = validateMigrationCandidate(
-        document,
-        frontmatter.bodyStartLine,
-        targetPath,
-        canonicalFrontmatter,
-      );
-      if (candidateBlocks.length > 0) {
-        blocked.push(...candidateBlocks);
-        canonicalFrontmatter = undefined;
-      }
-    }
-    const actualProposalKind =
-      canonicalFrontmatter === undefined &&
-      blocked.length === 0 &&
-      Object.keys(candidateRenmaMetadata).length === 0
-        ? "none"
-        : proposalKind;
-
-    return {
-      sourceFormat: validation.format,
-      direction,
-      proposalKind: actualProposalKind,
-      sourcePath,
-      targetPath,
-      entrypointMigration,
-      bodyPreserved: true,
+  const retrofit = proposalKind === "canonical-metadata-retrofit";
+  if (!retrofit) {
+    collectMigrationIdentity(
+      document,
+      frontmatter,
+      entrypoint,
       candidateAgentSkillsFields,
-      candidateRenmaMetadata,
-      preservedMetadata,
-      ...(canonicalFrontmatter ? { canonicalFrontmatter } : {}),
-      blocked: deduplicateBlocks(blocked),
-      reviewPrompt: canonicalFrontmatter
-        ? "Review the canonical Renma metadata retrofit, preserve the Markdown body byte-for-byte, apply only after human approval, and rerun renma scan. No reverse migration is proposed."
-        : blocked.length > 0
-          ? "Resolve every blocked item with human review. Do not change canonical Agent Skills metadata while specification or ownership evidence is invalid. No reverse migration is proposed."
-          : "The canonical Agent Skill already has the explicitly provided owner. Preserve it; no rewrite or reverse migration is proposed.",
+      blocked,
+    );
+    if (!duplicateTopLevelMetadata) {
+      mergeLegacyMetadata(
+        frontmatter.values,
+        duplicateMetadataKeys,
+        proposal,
+        blocked,
+      );
+    }
+  }
+
+  const ownerKey = CANONICAL_SKILL_METADATA_KEYS.owner;
+  if (retrofit && (entrypoint?.kind !== "canonical" || !validation.valid)) {
+    collectSpecificationBlocks(validation, blocked, "Existing Agent Skill");
+    if (entrypoint?.kind !== "canonical") {
+      blocked.push({
+        field: "entrypoint",
+        reason:
+          "Canonical Agent Skills metadata retrofit requires the exact SKILL.md entrypoint.",
+      });
+    }
+  } else if (
+    requestedOwner &&
+    !duplicateTopLevelMetadata &&
+    !duplicateMetadataKeys.has(ownerKey)
+  ) {
+    const existingOwner = preservedMetadata[ownerKey];
+    if (existingOwner !== undefined && existingOwner !== requestedOwner) {
+      const action = retrofit
+        ? "changing canonical Agent Skills metadata"
+        : "migration";
+      blocked.push({
+        field: "owner",
+        reason: `Existing owner "${existingOwner}" differs from explicitly provided owner "${requestedOwner}". Human review is required before ${action}.`,
+      });
+    } else if (!retrofit || existingOwner === undefined) {
+      preservedMetadata[ownerKey] = requestedOwner;
+      candidateRenmaMetadata[ownerKey] = requestedOwner;
+    }
+  }
+
+  if (
+    retrofit &&
+    blocked.length === 0 &&
+    candidateRenmaMetadata[ownerKey] === undefined
+  ) {
+    return {
+      ...proposal,
+      proposalKind: "none",
+      blocked: [],
+      reviewPrompt:
+        "The canonical Agent Skill already has the explicitly provided owner. Preserve it; no rewrite or reverse migration is proposed.",
     };
   }
 
-  if (!entrypoint) {
-    blocked.push({
-      field: "entrypoint",
-      reason:
-        "Skill migration requires an entrypoint under skills/** or .agents/skills/** using SKILL.md, skill.md, or *.skill.md.",
-    });
-  }
-  const candidateDirectory = entrypoint?.candidateName ?? "";
-  const parentName = normalizeAgentSkillDirectoryName(candidateDirectory);
-  if (parentName.problems.length > 0 || parentName.normalized === undefined) {
-    blocked.push({
-      field: "name",
-      reason: `Target Skill directory "${candidateDirectory}" is not a valid Agent Skills name: ${parentName.problems.join("; ")}. Rename the directory before migration.`,
-    });
-  } else {
-    const existingName = frontmatter.values.name;
-    if (existingName !== undefined) {
-      const existingNameValidation = normalizeAgentSkillNameField(existingName);
-      if (
-        existingNameValidation.problems.length > 0 ||
-        existingNameValidation.normalized !== parentName.normalized
-      ) {
-        candidateAgentSkillsFields.name = parentName.normalized;
-        blocked.push({
-          field: "name",
-          reason: `Existing Agent Skills name conflicts with target directory "${candidateDirectory}". Human review is required before migration.`,
-        });
-      } else {
-        candidateAgentSkillsFields.name = (existingName as string).trim();
-      }
-    } else {
-      candidateAgentSkillsFields.name = parentName.normalized;
-    }
-  }
-
-  const description = migrationDescription(
-    document,
-    frontmatter.values.description,
-  );
-  if (description === undefined) {
-    blocked.push({
-      field: "description",
-      reason:
-        "No unambiguous, usable Agent Skills description is supported by the existing description or body. Human review is required before migration.",
-    });
-  } else {
-    candidateAgentSkillsFields.description = description;
-  }
-
-  for (const legacyField of LEGACY_RENMA_SKILL_FIELDS) {
-    if (duplicateTopLevelMetadata) continue;
-    if (!(legacyField in frontmatter.values)) continue;
-    const canonicalKey = legacyRenmaMetadataKey(legacyField);
-    if (!canonicalKey) continue;
-    if (duplicateMetadataKeys.has(canonicalKey)) continue;
-    const serialized = serializeLegacyValue(
-      legacyField,
-      frontmatter.values[legacyField],
+  let canonicalFrontmatter: string | undefined;
+  if (blocked.length === 0) {
+    const identity = retrofit
+      ? {
+          name: String(frontmatter.values.name),
+          description: String(frontmatter.values.description),
+        }
+      : candidateAgentSkillsFields;
+    const candidate = renderCanonicalFrontmatter(
+      frontmatter.values,
+      identity,
+      preservedMetadata,
     );
+    blocked.push(
+      ...validateMigrationCandidate(
+        document,
+        frontmatter.bodyStartLine,
+        targetPath,
+        candidate,
+      ),
+    );
+    if (blocked.length === 0) canonicalFrontmatter = candidate;
+  }
+
+  return {
+    ...proposal,
+    ...(canonicalFrontmatter ? { canonicalFrontmatter } : {}),
+    blocked: deduplicateBlocks(blocked),
+    reviewPrompt: migrationReviewPrompt(
+      retrofit,
+      entrypointMigration,
+      blocked.length > 0,
+    ),
+  };
+}
+
+function migrationReviewPrompt(
+  retrofit: boolean,
+  entrypointMigration: AgentSkillMigrationSuggestion["entrypointMigration"],
+  blocked: boolean,
+): string {
+  if (retrofit) {
+    return blocked
+      ? "Resolve every blocked item with human review. Do not change canonical Agent Skills metadata while specification or ownership evidence is invalid. No reverse migration is proposed."
+      : "Review the canonical Renma metadata retrofit, preserve the Markdown body byte-for-byte, apply only after human approval, and rerun renma scan. No reverse migration is proposed.";
+  }
+  if (blocked) {
+    return "Resolve every blocked item with human review. Do not generate or apply canonical frontmatter while input is ambiguous.";
+  }
+  return entrypointMigration === "none"
+    ? "Review the canonical frontmatter proposal, preserve the Markdown body byte-for-byte, apply only after human approval, and rerun renma scan."
+    : `Review the canonical frontmatter and ${entrypointMigration} entrypoint proposal together, preserve the Markdown body byte-for-byte, apply both path and content changes only after human approval, and rerun renma scan.`;
+}
+
+function mergeLegacyMetadata(
+  values: ParsedYamlFrontmatter["values"],
+  duplicateMetadataKeys: ReadonlySet<string>,
+  {
+    preservedMetadata,
+    candidateRenmaMetadata,
+  }: Pick<
+    AgentSkillMigrationSuggestion,
+    "preservedMetadata" | "candidateRenmaMetadata"
+  >,
+  blocked: SkillMigrationBlock[],
+): void {
+  for (const legacyField of LEGACY_RENMA_SKILL_FIELDS) {
+    if (!(legacyField in values)) continue;
+    const canonicalKey = legacyRenmaMetadataKey(legacyField);
+    if (!canonicalKey || duplicateMetadataKeys.has(canonicalKey)) continue;
+    const serialized = serializeLegacyValue(legacyField, values[legacyField]);
     if (serialized.blockedReason) {
-      blocked.push({ field: legacyField, reason: serialized.blockedReason });
+      blocked.push({
+        field: legacyField,
+        reason: serialized.blockedReason,
+      });
       continue;
     }
     const value = serialized.value;
@@ -345,67 +342,62 @@ export function buildAgentSkillMigrationSuggestion(
     preservedMetadata[canonicalKey] = retainedValue;
     candidateRenmaMetadata[canonicalKey] = retainedValue;
   }
+}
 
-  if (
-    requestedOwner &&
-    !duplicateTopLevelMetadata &&
-    !duplicateMetadataKeys.has(CANONICAL_SKILL_METADATA_KEYS.owner)
-  ) {
-    const existingOwner =
-      preservedMetadata[CANONICAL_SKILL_METADATA_KEYS.owner];
-    if (existingOwner !== undefined && existingOwner !== requestedOwner) {
-      blocked.push({
-        field: "owner",
-        reason: `Existing owner "${existingOwner}" differs from explicitly provided owner "${requestedOwner}". Human review is required before migration.`,
-      });
-    } else {
-      preservedMetadata[CANONICAL_SKILL_METADATA_KEYS.owner] = requestedOwner;
-      candidateRenmaMetadata[CANONICAL_SKILL_METADATA_KEYS.owner] =
-        requestedOwner;
+function collectMigrationIdentity(
+  document: ParsedDocument,
+  frontmatter: ParsedYamlFrontmatter,
+  entrypoint: SkillMigrationEntrypointPath | undefined,
+  candidateAgentSkillsFields: Record<string, string>,
+  blocked: SkillMigrationBlock[],
+): void {
+  if (!entrypoint) {
+    blocked.push({
+      field: "entrypoint",
+      reason:
+        "Skill migration requires an entrypoint under skills/** or .agents/skills/** using SKILL.md, skill.md, or *.skill.md.",
+    });
+  }
+  const candidateDirectory = entrypoint?.candidateName ?? "";
+  const parentName = normalizeAgentSkillDirectoryName(candidateDirectory);
+  if (parentName.problems.length > 0 || parentName.normalized === undefined) {
+    blocked.push({
+      field: "name",
+      reason: `Target Skill directory "${candidateDirectory}" is not a valid Agent Skills name: ${parentName.problems.join("; ")}. Rename the directory before migration.`,
+    });
+  } else {
+    candidateAgentSkillsFields.name = parentName.normalized;
+    const existingName = frontmatter.values.name;
+    if (existingName !== undefined) {
+      const existingNameValidation = normalizeAgentSkillNameField(existingName);
+      if (
+        typeof existingName !== "string" ||
+        existingNameValidation.problems.length > 0 ||
+        existingNameValidation.normalized !== parentName.normalized
+      ) {
+        blocked.push({
+          field: "name",
+          reason: `Existing Agent Skills name conflicts with target directory "${candidateDirectory}". Human review is required before migration.`,
+        });
+      } else {
+        candidateAgentSkillsFields.name = existingName.trim();
+      }
     }
   }
 
-  let canonicalFrontmatter =
-    blocked.length === 0
-      ? renderCanonicalFrontmatter(
-          frontmatter.values,
-          candidateAgentSkillsFields,
-          preservedMetadata,
-        )
-      : undefined;
-  if (canonicalFrontmatter) {
-    const candidateBlocks = validateMigrationCandidate(
-      document,
-      frontmatter.bodyStartLine,
-      targetPath,
-      canonicalFrontmatter,
-    );
-    if (candidateBlocks.length > 0) {
-      blocked.push(...candidateBlocks);
-      canonicalFrontmatter = undefined;
-    }
+  const description = migrationDescription(
+    document,
+    frontmatter.values.description,
+  );
+  if (description === undefined) {
+    blocked.push({
+      field: "description",
+      reason:
+        "No unambiguous, usable Agent Skills description is supported by the existing description or body. Human review is required before migration.",
+    });
+  } else {
+    candidateAgentSkillsFields.description = description;
   }
-
-  return {
-    sourceFormat: validation.format,
-    direction,
-    proposalKind,
-    sourcePath,
-    targetPath,
-    entrypointMigration,
-    bodyPreserved: true,
-    candidateAgentSkillsFields,
-    candidateRenmaMetadata,
-    preservedMetadata,
-    ...(canonicalFrontmatter ? { canonicalFrontmatter } : {}),
-    blocked: deduplicateBlocks(blocked),
-    reviewPrompt:
-      blocked.length === 0
-        ? entrypointMigration === "none"
-          ? "Review the canonical frontmatter proposal, preserve the Markdown body byte-for-byte, apply only after human approval, and rerun renma scan."
-          : `Review the canonical frontmatter and ${entrypointMigration} entrypoint proposal together, preserve the Markdown body byte-for-byte, apply both path and content changes only after human approval, and rerun renma scan.`
-        : "Resolve every blocked item with human review. Do not generate or apply canonical frontmatter while input is ambiguous.",
-  };
 }
 
 function collectSpecificationBlocks(
@@ -698,17 +690,7 @@ function serializeLegacyValue(
 
 function parseLegacyStringList(value: string): string[] | undefined {
   const trimmed = value.trim();
-  if (trimmed.startsWith("[")) {
-    try {
-      const parsed = JSON.parse(trimmed) as unknown;
-      return Array.isArray(parsed) &&
-        parsed.every((item) => typeof item === "string")
-        ? parsed
-        : undefined;
-    } catch {
-      return undefined;
-    }
-  }
+  if (trimmed.startsWith("[")) return parseJsonScalarList(trimmed);
   return trimmed
     .split(",")
     .map((item) => item.trim())

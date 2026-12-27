@@ -918,6 +918,36 @@ metadata:
   assert.equal(omitted.agentSkills?.canonicalFrontmatter, undefined);
 });
 
+test("a matching explicit owner still allows historical entrypoint migration", async () => {
+  const { target } = await skillEntrypointFixture(
+    "skills/demo/skill.md",
+    [
+      "---",
+      "name: demo",
+      "description: Use when reviewing demo inputs.",
+      "metadata:",
+      "  renma.owner: docs",
+      "  renma.id: skill.demo",
+      "  vendor.note: retained",
+      "---",
+      "# Demo",
+    ].join("\n"),
+  );
+  const { agentSkills } = await buildMetadataSuggestion(target, {
+    owner: "docs",
+  });
+  assert.equal(agentSkills?.proposalKind, "historical-migration");
+  assert.equal(agentSkills?.entrypointMigration, "rename");
+  assert.deepEqual(agentSkills?.candidateRenmaMetadata, {
+    "renma.owner": "docs",
+    "renma.id": "skill.demo",
+  });
+  assert.match(
+    agentSkills?.canonicalFrontmatter ?? "",
+    /vendor\.note: retained/,
+  );
+});
+
 test("migration validates the target directory without trimming filesystem names", async () => {
   for (const name of ["demo ", " demo"]) {
     const { target } = await skillFixture(
