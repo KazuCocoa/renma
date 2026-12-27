@@ -1,5 +1,12 @@
 #!/usr/bin/env node
-import { mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
+import {
+  lstat,
+  mkdir,
+  readFile,
+  readdir,
+  stat,
+  writeFile,
+} from "node:fs/promises";
 import path from "node:path";
 import { Buffer, isUtf8 } from "node:buffer";
 
@@ -17,16 +24,15 @@ try {
     path.basename(options.inputPath, path.extname(options.inputPath));
   const extension = path.extname(options.inputPath) || ".md";
 
-  const writtenPaths = parts.map((_, index) =>
-    path.join(
-      outputDir,
-      `${prefix}-${String(index + 1).padStart(2, "0")}${extension}`,
-    ),
+  const partPrefix = path.join(outputDir, `${prefix}-`);
+  const writtenPaths = parts.map(
+    (_, index) =>
+      `${partPrefix}${String(index + 1).padStart(2, "0")}${extension}`,
   );
   if (options.force) {
     await checkForcedOutputs(options.inputPath, writtenPaths);
   } else {
-    await ensureNoExistingParts(outputDir, prefix, extension);
+    await ensureNoExistingParts(partPrefix, extension, writtenPaths);
   }
   await mkdir(outputDir, { recursive: true });
   for (const [index, part] of parts.entries()) {
@@ -149,15 +155,29 @@ async function checkForcedOutputs(inputPath, paths) {
   }
 }
 
-async function ensureNoExistingParts(outputDir, prefix, extension) {
-  const existing = await readdir(outputDir).catch((error) => {
+async function ensureNoExistingParts(partPrefix, extension, paths) {
+  const existing = await readdir(path.dirname(partPrefix)).catch((error) => {
     if (error && error.code === "ENOENT") return [];
     throw error;
   });
+  if (existing.length === 0) return;
   const pattern = new RegExp(
-    `^${escapeRegExp(prefix)}-\\d{2,}${escapeRegExp(extension)}$`,
+    `^${escapeRegExp(path.basename(partPrefix))}\\d{2,}${escapeRegExp(extension)}$`,
   );
   const collisions = existing.filter((fileName) => pattern.test(fileName));
+  // Directory entries can have a different spelling on case-insensitive
+  // filesystems. Ask the filesystem about each planned name before writing.
+  if (!collisions.length) {
+    for (const file of paths) {
+      try {
+        await lstat(file);
+        collisions.push(path.basename(file));
+        break;
+      } catch (error) {
+        if (error.code !== "ENOENT") throw error;
+      }
+    }
+  }
   if (collisions.length) {
     throw new Error(
       `Refusing to overwrite existing part files without --force: ${collisions.join(", ")}`,
