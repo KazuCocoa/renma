@@ -1,5 +1,8 @@
 import { firstLineEvidence, toMetadataEvidence } from "./metadata-evidence.js";
-import { stronglyConnectedComponents } from "./graph-components.js";
+import {
+  minimumGraphDepths,
+  stronglyConnectedComponents,
+} from "./graph-components.js";
 import { compareUtf16CodeUnits } from "./canonical-json.js";
 import path from "node:path";
 
@@ -664,7 +667,7 @@ function resolveSkillDiscoveryReachability(
   const sourcesBySkillId = new Map<string, Set<string>>();
   const minimumDepthBySkillId = new Map<string, number>();
   for (const entrypointId of sourceEntrypointIds) {
-    const depths = minimumDepthsFromEntrypoint(entrypointId, adjacency);
+    const depths = minimumGraphDepths([entrypointId], adjacency);
     for (const [skillId, depth] of depths) {
       const sources = sourcesBySkillId.get(skillId) ?? new Set<string>();
       sources.add(entrypointId);
@@ -913,7 +916,7 @@ function notEvaluatedReachability(
 
 function usableSkillAdjacency(
   routes: readonly DeclaredSkillRoute[],
-): ReadonlyMap<string, readonly string[]> {
+): ReadonlyMap<string, ReadonlySet<string>> {
   const targetsBySource = new Map<string, Set<string>>();
   for (const route of routes) {
     if (
@@ -928,32 +931,7 @@ function usableSkillAdjacency(
     targets.add(route.resolvedTarget.id);
     targetsBySource.set(route.sourceId, targets);
   }
-  return new Map(
-    [...targetsBySource.entries()]
-      .sort(([left], [right]) => compareUtf16CodeUnits(left, right))
-      .map(([sourceId, targets]) => [
-        sourceId,
-        [...targets].sort((left, right) => compareUtf16CodeUnits(left, right)),
-      ]),
-  );
-}
-
-function minimumDepthsFromEntrypoint(
-  entrypointId: string,
-  adjacency: ReadonlyMap<string, readonly string[]>,
-): ReadonlyMap<string, number> {
-  const depths = new Map<string, number>([[entrypointId, 0]]);
-  const queue = [entrypointId];
-  for (let index = 0; index < queue.length; index += 1) {
-    const sourceId = queue[index]!;
-    const nextDepth = depths.get(sourceId)! + 1;
-    for (const targetId of adjacency.get(sourceId) ?? []) {
-      if (depths.has(targetId)) continue;
-      depths.set(targetId, nextDepth);
-      queue.push(targetId);
-    }
-  }
-  return depths;
+  return targetsBySource;
 }
 
 function publicationMarkerProjection(

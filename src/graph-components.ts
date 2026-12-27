@@ -1,5 +1,25 @@
 import { compareUtf16CodeUnits } from "./canonical-json.js";
 
+/** Multi-source breadth-first search. Callers select edges and order reports. */
+export function minimumGraphDepths(
+  roots: readonly string[],
+  adjacency: ReadonlyMap<string, Iterable<string>>,
+): ReadonlyMap<string, number> {
+  const queue = [...new Set(roots)];
+  const depths = new Map<string, number>();
+  for (const root of queue) depths.set(root, 0);
+  for (let index = 0; index < queue.length; index += 1) {
+    const source = queue[index]!;
+    const nextDepth = depths.get(source)! + 1;
+    for (const target of adjacency.get(source) ?? []) {
+      if (depths.has(target)) continue;
+      depths.set(target, nextDepth);
+      queue.push(target);
+    }
+  }
+  return depths;
+}
+
 /**
  * Find components among edge endpoints without recursion. Callers own edge
  * eligibility, self-loop interpretation, and domain-specific report ordering.

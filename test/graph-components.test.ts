@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { stronglyConnectedComponents } from "../src/graph-components.js";
+import {
+  minimumGraphDepths,
+  stronglyConnectedComponents,
+} from "../src/graph-components.js";
 
 test("components match mutual reachability for every three-node directed graph", () => {
   const ids = ["", "__proto__", "é"];
@@ -55,4 +58,25 @@ test("components match mutual reachability for every three-node directed graph",
       actual,
     );
   }
+});
+
+test("minimum depths start at all roots and ignore cycles and unreachable nodes", () => {
+  const adjacency = new Map([
+    ["a", ["b", "c"]],
+    ["b", ["d", "a"]],
+    ["c", ["d", "d"]],
+    ["d", ["e"]],
+    ["e", ["a"]],
+    ["isolated", ["isolated"]],
+  ]);
+  const expected = new Map([
+    ["a", 0],
+    ["c", 0],
+    ["b", 1],
+    ["d", 1],
+    ["e", 2],
+  ]);
+  assert.deepEqual(minimumGraphDepths(["a", "c", "a"], adjacency), expected);
+  assert.deepEqual(minimumGraphDepths(["c", "a"], adjacency), expected);
+  assert.deepEqual(minimumGraphDepths([], adjacency), new Map());
 });
