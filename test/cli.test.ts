@@ -20,6 +20,10 @@ import { buildInspectOutline } from "../src/commands/inspect.js";
 import { CONTEXT_LENS_DIAGNOSTIC_CODES } from "../src/context-lens.js";
 import { classifyAssetPath } from "../src/discovery.js";
 import { scan } from "../src/scanner.js";
+import {
+  parseAgentSkillFrontmatter,
+  parseRenmaFrontmatter,
+} from "../src/yaml-frontmatter.js";
 
 test("inspect preserves Context callers without labeling them as Skills in Lens chains", async () => {
   const root = await fixture();
@@ -2741,6 +2745,34 @@ test("scaffold rejects directory suffixes before creating output directories", a
     }
   }
   assert.deepEqual(await readdir(root), [".git"]);
+});
+
+test("scaffolds keep multiline titles in metadata and render one Markdown heading", () => {
+  const title = "Review\r\n## Notes\rScope\nExamples";
+  for (const [kind, targetPath] of [
+    ["skill", "skills/demo/SKILL.md"],
+    ["context", "contexts/demo.md"],
+    ["context_lens", "lenses/demo.md"],
+  ] as const) {
+    const bundle = buildScaffoldBundle({
+      kind,
+      targetPath,
+      title,
+      format: "json",
+    });
+    const parsedTitle =
+      kind === "skill"
+        ? parseAgentSkillFrontmatter(bundle.content).metadataFields.find(
+            (field) => field.key === "renma.title",
+          )?.value
+        : parseRenmaFrontmatter(bundle.content).values.title;
+    assert.equal(bundle.title, title);
+    assert.equal(parsedTitle, title);
+    for (const text of [bundle.content, bundle.prompt]) {
+      assert.match(text, /^# Review ## Notes Scope Examples$/m);
+      assert.doesNotMatch(text, /^## Notes$/m);
+    }
+  }
 });
 
 test("scaffold keeps SKILL directory segments in inferred IDs", () => {

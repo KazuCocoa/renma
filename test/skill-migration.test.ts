@@ -9,6 +9,7 @@ import { buildMetadataSuggestion } from "../src/commands/suggest-metadata.js";
 import { parseDocument } from "../src/markdown.js";
 import { buildAgentSkillMigrationSuggestion } from "../src/skill-migration.js";
 import type { Artifact } from "../src/types/artifact.js";
+import { parseAgentSkillFrontmatter } from "../src/yaml-frontmatter.js";
 
 test("suggest-metadata proposes a one-way legacy-to-Agent-Skills conversion", async () => {
   const { target, original } = await skillFixture(
@@ -703,6 +704,41 @@ test("migration blocks invalid directory names and missing description evidence"
     descriptionSuggestion.agentSkills?.canonicalFrontmatter,
     undefined,
   );
+});
+
+test("migration preserves trailing newlines in the last YAML metadata value", async () => {
+  const purpose = "Review inputs.\nPreserve evidence.\n\n\n";
+  const { target } = await skillFixture(
+    "demo",
+    `---\nid: skill.demo\ndescription: Use when reviewing inputs.\npurpose: ${JSON.stringify(purpose)}\n---\n# Demo\n`,
+  );
+  const { agentSkills } = await buildMetadataSuggestion(target);
+  assert.ok(agentSkills?.canonicalFrontmatter);
+  const parsed = parseAgentSkillFrontmatter(agentSkills.canonicalFrontmatter);
+  assert.deepEqual(parsed.values.metadata, {
+    "renma.id": "skill.demo",
+    "renma.purpose": purpose,
+  });
+});
+
+test("migration detects duplicates after the catalog trims list members", async () => {
+  for (const tags of [
+    `["review", " review "]`,
+    `'[" review", "review"]'`,
+    "review, review",
+  ]) {
+    const { target } = await skillFixture(
+      "demo",
+      `---\nid: skill.demo\ntags: ${tags}\n---\n# Demo\n\nUse when reviewing inputs.\n`,
+    );
+    const suggestion = await buildMetadataSuggestion(target);
+    assert.equal(suggestion.agentSkills?.canonicalFrontmatter, undefined, tags);
+    assert.match(
+      suggestion.blockedMetadata.find((item) => item.field === "tags")
+        ?.reason ?? "",
+      /duplicate semantic values/,
+    );
+  }
 });
 
 test("migration blocks ambiguous duplicate semantic list values", async () => {

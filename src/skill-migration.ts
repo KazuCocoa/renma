@@ -680,7 +680,10 @@ function serializeLegacyValue(
         blockedReason: `Pre-0.16 Renma Skill field ${field} cannot be interpreted as a string list. Human review is required before migration.`,
       };
     }
-    if (new Set(normalized).size !== normalized.length) {
+    // Compare as the catalog reads the members, but keep the original strings.
+    if (
+      new Set(normalized.map((item) => item.trim())).size !== normalized.length
+    ) {
       return {
         blockedReason: `Pre-0.16 Renma Skill field ${field} contains ambiguous duplicate semantic values. Human review is required before migration.`,
       };
@@ -759,7 +762,9 @@ function renderCanonicalFrontmatter(
   if (Object.keys(metadata).length > 0) {
     candidate[AGENT_SKILL_TOP_LEVEL_KEYS.metadata] = metadata;
   }
-  return `---\n${stringify(candidate, { lineWidth: 0 }).trimEnd()}\n---`;
+  // Quoted multiline strings preserve trailing newlines at the YAML boundary.
+  const yaml = stringify(candidate, { blockQuote: false, lineWidth: 0 });
+  return `---\n${yaml}---`;
 }
 
 function isStringRecord(value: unknown): value is Record<string, string> {
