@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
+import { existsSync } from "node:fs";
 import {
   link,
   mkdir,
@@ -168,6 +169,46 @@ test("split-reference checks three-digit parts before writing and respects --for
   assert.equal(await repo.read("guide-100.md"), "existing");
   await execFileAsync(process.execPath, [...args, "--force"]);
   assert.equal(await repo.read("guide-100.md"), "x\n");
+});
+
+test("split-reference checks normalized output names before writing part one", async (t) => {
+  const repo = await RepositoryFixture.create({ testContext: t });
+  const source = await repo.write("guide.md", "a\nb\n");
+  await repo.write("guide-02.md", "preserve");
+  await assert.rejects(
+    execFileAsync(process.execPath, [
+      "scripts/split-reference.mjs",
+      source,
+      "--prefix",
+      "./guide",
+      "--part-size-bytes",
+      "2",
+    ]),
+    /Refusing to overwrite.*guide-02/,
+  );
+  await assert.rejects(repo.read("guide-01.md"), { code: "ENOENT" });
+  assert.equal(await repo.read("guide-02.md"), "preserve");
+});
+
+test("split-reference respects the output filesystem's case sensitivity", async (t) => {
+  const repo = await RepositoryFixture.create({ testContext: t });
+  const source = await repo.write("guide.md", "a\nb\n");
+  await repo.write("GUIDE-02.md", "preserve");
+  const aliases = existsSync(repo.resolve("guide-02.md"));
+  const split = execFileAsync(process.execPath, [
+    "scripts/split-reference.mjs",
+    source,
+    "--part-size-bytes",
+    "2",
+  ]);
+  if (aliases) {
+    await assert.rejects(split, /Refusing to overwrite/);
+    await assert.rejects(repo.read("guide-01.md"), { code: "ENOENT" });
+  } else {
+    await split;
+    assert.equal(await repo.read("guide-02.md"), "b\n");
+  }
+  assert.equal(await repo.read("GUIDE-02.md"), "preserve");
 });
 
 test("forced splits preflight every part before replacing any file", async (t) => {
