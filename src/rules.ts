@@ -894,15 +894,18 @@ function shapeFindings(
 
   const text = document.artifact.content.toLowerCase();
   const findings: Finding[] = [];
+  const skillDescription = resolvedAgentSkillDescription(document);
   const description =
-    document.artifact.kind === "skill"
-      ? (resolvedAgentSkillDescription(document) ?? "")
-      : (document.metadata.description ?? "");
+    (document.artifact.kind === "skill"
+      ? skillDescription
+      : document.metadata.description) ?? "";
   // Skill budgets measure only Markdown after frontmatter. Agent Skills loads
   // metadata separately, and Renma applies independent metadata budgets.
   const bodyTokenCount = estimateTokens(markdownBodyForDocument(document));
-  const bodyGuidance = markdownBodyGuidanceStatements(document);
-  const workflow = workflowEvidence(document);
+  const bodyGuidance = document.lines
+    .slice(markdownBodyStartIndex(document))
+    .flatMap(guidanceStatements);
+  const workflow = workflowEvidence(document, text, bodyGuidance);
 
   if (!description) {
     findings.push(
@@ -973,7 +976,7 @@ function shapeFindings(
 
   if (
     !/do not use for|non-goals|out of scope/.test(text) &&
-    !descriptionRoutesElsewhere(document, skillNames)
+    !descriptionRoutesElsewhere(document, skillDescription, skillNames)
   ) {
     findings.push(
       documentFinding(
@@ -1012,7 +1015,7 @@ function shapeFindings(
     );
   }
 
-  if (!/example|input|output/.test(text) && !workflow.examples) {
+  if (!workflow.examples) {
     findings.push(
       documentFinding(
         document,
@@ -1040,30 +1043,22 @@ function shapeFindings(
     );
   }
 
-  const requiredInputs = requiredInputsFinding(
-    document,
-    text,
-    scaffoldResidue,
-    workflow.inputs,
-  );
-  if (requiredInputs) findings.push(requiredInputs);
-
-  const completionCriteria = completionCriteriaFinding(
-    document,
-    text,
-    scaffoldResidue,
-    workflow.completion,
-  );
-  if (completionCriteria) findings.push(completionCriteria);
+  if (document.artifact.kind === "skill") {
+    const inputs = firstScaffoldResidue(scaffoldResidue, [
+      "requiredInput",
+      "inspectInstruction",
+    ]);
+    const output = firstScaffoldResidue(scaffoldResidue, ["expectedOutput"]);
+    if (!workflow.inputs || inputs)
+      findings.push(requiredInputsFinding(document, inputs));
+    if (!workflow.completion || output)
+      findings.push(completionCriteriaFinding(document, output));
+  }
 
   const verificationResidue = firstScaffoldResidue(scaffoldResidue, [
     "reviewInstruction",
   ]);
-  if (
-    (!workflow.verification &&
-      !hasVerificationGuidance(document, bodyGuidance)) ||
-    verificationResidue
-  ) {
+  if (!workflow.verification || verificationResidue) {
     findings.push(
       documentFinding(
         document,
@@ -1208,21 +1203,8 @@ function skillWorkflowGuidance(
 
 function requiredInputsFinding(
   document: ParsedDocument,
-  text: string,
-  scaffoldResidue: readonly RenmaScaffoldPlaceholderResidue[],
-  hasInputList: boolean,
-): Finding | undefined {
-  if (document.artifact.kind !== "skill") return undefined;
-  const requiredInputResidue = firstScaffoldResidue(scaffoldResidue, [
-    "requiredInput",
-    "inspectInstruction",
-  ]);
-  if (
-    (REQUIRED_INPUTS_PATTERN.test(text) || hasInputList) &&
-    !requiredInputResidue
-  )
-    return undefined;
-
+  requiredInputResidue?: RenmaScaffoldPlaceholderResidue,
+): Finding {
   return documentFinding(
     document,
     DIAGNOSTIC_IDS.QUAL_MISSING_REQUIRED_INPUTS,
@@ -1269,22 +1251,29 @@ function hasInvocationExample({ children }: Paragraph): boolean {
 
 // Read wrapped prose as paragraphs. Inline snippets can illustrate a command,
 // but cannot supply instructions for collecting inputs or checking outcomes.
-function workflowEvidence(document: ParsedDocument) {
+function workflowEvidence(
+  document: ParsedDocument,
+  text: string,
+  bodyGuidance: readonly string[],
+) {
   let completionSection = false;
-  let inputs = false;
-  let completion = false;
-  let examples = false;
+  let inputs = REQUIRED_INPUTS_PATTERN.test(text);
+  let completion = COMPLETION_CRITERIA_PATTERN.test(text);
+  let examples = /example|input|output/.test(text);
+  let verification = hasVerificationGuidance(document, bodyGuidance);
   let repeat = false;
   let comparison = false;
   for (const { node, ancestors } of ensureMarkdownSyntaxForDocument(document)
     ?.records ?? []) {
+    if (inputs && completion && examples && verification) break;
+    if (node.type !== "paragraph" && node.type !== "heading") continue;
     if (ancestors.some(({ type }) => type === "blockquote")) continue;
     if (node.type === "heading") {
       completionSection = /^(?:finish|results?|completion)$/iu.test(
         markdownNodeText(node).trim(),
       );
+      continue;
     }
-    if (node.type !== "paragraph") continue;
     examples ||= hasInvocationExample(node);
     const prose = node.children
       .map((child) =>
@@ -1293,63 +1282,44 @@ function workflowEvidence(document: ParsedDocument) {
       .join("")
       .replace(/\s+/gu, " ");
     for (const statement of guidanceStatements(prose)) {
-      if (
+      inputs ||=
         !completionSection &&
         /^(?:identify|confirm|collect|obtain)\s+(?:the\s+)?(?:starting state|initial state|test data|supplied (?:artifact|file|package)|exact (?:case|scenario)|host|target|source files?)\b/iu.test(
           statement,
         ) &&
-        /,\s+.+\band\s+\S/iu.test(statement)
-      )
-        inputs = true;
-      if (/\bsuch as\s+\w+\s+\S/iu.test(statement)) examples = true;
-      if (
-        /^(?:repeat|rerun|re-run)\s+under\s+(?:comparable|the same|identical)\s+conditions\b/iu.test(
-          statement,
-        )
-      )
-        repeat = true;
-      if (
-        /^(?:report|compare|record)\b.*\bbefore and after\s+(?:failure counts?|results?|outcomes?|measurements?|metrics?)\b/iu.test(
-          statement,
-        )
-      )
-        comparison = true;
-      if (
+        /,\s+.+\band\s+\S/iu.test(statement);
+      examples ||= /\bsuch as\s+\w+\s+\S/iu.test(statement);
+      if (!verification) {
+        repeat ||=
+          /^(?:repeat|rerun|re-run)\s+under\s+(?:comparable|the same|identical)\s+conditions\b/iu.test(
+            statement,
+          );
+        comparison ||=
+          /^(?:report|compare|record)\b.*\bbefore and after\s+(?:failure counts?|results?|outcomes?|measurements?|metrics?)\b/iu.test(
+            statement,
+          );
+        verification = repeat && comparison;
+      }
+      completion ||=
         completionSection &&
         /^(?:report|return|summarize|provide)\s+(?!to\b)\w+\s+\S/iu.test(
           statement,
-        )
-      )
-        completion = true;
+        );
       // Outside an explicit closing section require a list of outputs
       // that includes the result, rather than a generic request to report.
-      if (
+      completion ||=
         /^report\s+/iu.test(statement) &&
         statement.includes(",") &&
-        /\b(?:results?|outcomes?)\b/iu.test(statement)
-      )
-        completion = true;
+        /\b(?:results?|outcomes?)\b/iu.test(statement);
     }
   }
-  return { inputs, completion, examples, verification: repeat && comparison };
+  return { inputs, completion, examples, verification };
 }
 
 function completionCriteriaFinding(
   document: ParsedDocument,
-  text: string,
-  scaffoldResidue: readonly RenmaScaffoldPlaceholderResidue[],
-  hasReport: boolean,
-): Finding | undefined {
-  if (document.artifact.kind !== "skill") return undefined;
-  const completionResidue = firstScaffoldResidue(scaffoldResidue, [
-    "expectedOutput",
-  ]);
-  if (
-    !completionResidue &&
-    (COMPLETION_CRITERIA_PATTERN.test(text) || hasReport)
-  )
-    return undefined;
-
+  completionResidue?: RenmaScaffoldPlaceholderResidue,
+): Finding {
   return documentFinding(
     document,
     DIAGNOSTIC_IDS.QUAL_MISSING_COMPLETION_CRITERIA,
@@ -1475,20 +1445,20 @@ function renmaScaffoldPlaceholderFindings(
   );
 }
 
+function hasGuidanceHeading(
+  document: ParsedDocument,
+  patterns: readonly RegExp[],
+): boolean {
+  return document.headings.some(({ text }) =>
+    patterns.some((pattern) => pattern.test(text.trim())),
+  );
+}
+
 function hasVerificationGuidance(
   document: ParsedDocument,
   bodyGuidance: readonly string[],
 ): boolean {
-  if (
-    document.headings.some((heading) =>
-      VERIFICATION_HEADING_PATTERNS.some((pattern) =>
-        pattern.test(heading.text.trim()),
-      ),
-    )
-  ) {
-    return true;
-  }
-
+  if (hasGuidanceHeading(document, VERIFICATION_HEADING_PATTERNS)) return true;
   return bodyGuidance.some((statement) => {
     const normalized = normalizeInlineCodeForGuidance(statement);
     return (
@@ -1505,24 +1475,24 @@ function hasRoutingClarity(
   description: string,
   bodyGuidance: readonly string[],
 ): boolean {
-  if (
-    hasPositiveRoutingStatement(description, ROUTING_DESCRIPTION_PATTERNS) ||
-    hasScopedTask(description)
-  ) {
-    return true;
-  }
-  if (
-    document.headings.some((heading) =>
-      ROUTING_HEADING_PATTERNS.some((pattern) =>
-        pattern.test(heading.text.trim()),
-      ),
+  const statements = guidanceStatements(description);
+  return (
+    hasScopedTask(statements) ||
+    matchesRouting(statements, ROUTING_DESCRIPTION_PATTERNS) ||
+    hasGuidanceHeading(document, ROUTING_HEADING_PATTERNS) ||
+    // List markers can enclose quoted instructions. Preserve both unwrapping steps.
+    bodyGuidance.some((statement) =>
+      matchesRouting(guidanceStatements(statement), ROUTING_BODY_PATTERNS),
     )
-  ) {
-    return true;
-  }
+  );
+}
 
-  return bodyGuidance.some((statement) =>
-    hasPositiveRoutingStatement(statement, ROUTING_BODY_PATTERNS),
+function matchesRouting(
+  statements: readonly string[],
+  patterns: readonly RegExp[],
+): boolean {
+  return statements.some((statement) =>
+    patterns.some((pattern) => pattern.test(statement)),
   );
 }
 
@@ -1534,9 +1504,9 @@ function skillName(document: ParsedDocument): string | undefined {
 
 function descriptionRoutesElsewhere(
   document: ParsedDocument,
+  description: string | undefined,
   skillNames: ReadonlySet<string>,
 ): boolean {
-  const description = resolvedAgentSkillDescription(document);
   if (!description) return false;
   return guidanceStatements(normalizeInlineCodeForGuidance(description)).some(
     (statement) => {
@@ -1550,21 +1520,6 @@ function descriptionRoutesElsewhere(
       }
       return false;
     },
-  );
-}
-
-function hasPositiveRoutingStatement(
-  value: string,
-  patterns: readonly RegExp[],
-): boolean {
-  return guidanceStatements(value).some((statement) =>
-    patterns.some((pattern) => pattern.test(statement)),
-  );
-}
-
-function markdownBodyGuidanceStatements(document: ParsedDocument): string[] {
-  return markdownBodyLineIndexes(document).flatMap((index) =>
-    guidanceStatements(document.lines[index] ?? ""),
   );
 }
 

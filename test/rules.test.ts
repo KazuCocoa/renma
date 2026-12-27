@@ -533,6 +533,7 @@ test("routing clarity preserves established body forms and recognizes Use when",
   const root = await fixture();
   const signals = [
     "## When to use\nReview repository-level pull requests.",
+    '- "Use when a pull request needs review."',
     "Use this Skill to review repository-level pull requests.",
     "## Use when\nReview repository-level pull requests.",
     "## Routing\nSelect this workflow for pull request review.",

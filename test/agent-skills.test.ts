@@ -687,6 +687,30 @@ test("nearby alternatives preserve constraint prominence, scattering and source 
   );
 });
 
+test("nested and repeated headings preserve constraint order and source coordinates", () => {
+  const warnings = constraintWarnings(
+    [
+      "## Hard Constraints",
+      "### Files",
+      "Never modify backups.",
+      "## Workflow",
+      "Never change files. Ask before proceeding.",
+      "## Hard Constraints",
+      "### Files",
+      "Never delete archives.",
+    ].join("\n"),
+  );
+  assert.deepEqual(
+    warnings.map(({ code, startLine }) => [code, startLine]),
+    [
+      ["RN-SKILL-EXECUTION-CONSTRAINT-MISSING-ALTERNATIVE", 8],
+      ["RN-SKILL-EXECUTION-CONSTRAINT-SCATTERED", 8],
+      ["RN-SKILL-EXECUTION-CONSTRAINT-NOT-PROMINENT", 10],
+      ["RN-SKILL-EXECUTION-CONSTRAINT-MISSING-ALTERNATIVE", 13],
+    ],
+  );
+});
+
 test("does not treat verbs inside a prohibition as execution alternatives", () => {
   for (const constraint of [
     "Do not return secrets.",

@@ -752,7 +752,11 @@ function validateMetadata(
 interface BodyLine {
   line: number;
   text: string;
-  ancestry: string[];
+  index: number;
+  prohibition: number;
+  section: string;
+  selection: boolean;
+  prominent: boolean;
 }
 
 function authoringIssues(
@@ -763,126 +767,93 @@ function authoringIssues(
   if (!description) return [];
   const issues: AgentSkillValidationIssue[] = [];
   const bodyLines = collectBodyLines(document, frontmatter);
-  const descriptionLine =
-    firstField(frontmatter, AGENT_SKILL_TOP_LEVEL_KEYS.description)
-      ?.startLine ?? 1;
-  const hasMultilingualLetterEvidence =
-    descriptionHasMultilingualLetterEvidence(description);
-
-  if (
-    !hasMultilingualLetterEvidence &&
-    !descriptionCapabilityPattern().test(description)
+  function warn(
+    code: AgentSkillDiagnosticId,
+    message: string,
+    line: number,
+    field?: string,
   ) {
     issues.push(
       createIssue(
         document,
-        IDS.RN_DESCRIPTION_MISSING_CAPABILITY,
+        code,
         "warning",
         "renma-authoring",
+        message,
+        line,
+        field,
+      ),
+    );
+  }
+
+  if (!descriptionHasMultilingualLetterEvidence(description)) {
+    const descriptionLine =
+      firstField(frontmatter, AGENT_SKILL_TOP_LEVEL_KEYS.description)
+        ?.startLine ?? 1;
+    const statements = guidanceStatements(description);
+    if (!DESCRIPTION_CAPABILITY.test(description)) {
+      warn(
+        IDS.RN_DESCRIPTION_MISSING_CAPABILITY,
         "Description should state what the skill does, not only that it should be used.",
         descriptionLine,
         "description",
-      ),
-    );
-  }
-
-  if (
-    !hasMultilingualLetterEvidence &&
-    !usageBoundaryPattern().test(description) &&
-    !hasScopedTask(description)
-  ) {
-    issues.push(
-      createIssue(
-        document,
+      );
+    }
+    if (!USAGE_BOUNDARY.test(description) && !hasScopedTask(statements)) {
+      warn(
         IDS.RN_DESCRIPTION_MISSING_USAGE_BOUNDARY,
-        "warning",
-        "renma-authoring",
         "Description should state when the agent should use this skill.",
         descriptionLine,
         "description",
-      ),
-    );
-  }
-
-  const bodySelectionBoundary = bodyLines.find(
-    (line) =>
-      explicitSelectionBoundaryPattern().test(line.text) ||
-      line.ancestry.some((heading) => selectionHeadingPattern().test(heading)),
-  );
-  if (
-    bodySelectionBoundary &&
-    !hasMultilingualLetterEvidence &&
-    !descriptionSelectionBoundaryPattern().test(description) &&
-    !guidanceStatements(description).some(isTaskExclusion)
-  ) {
-    issues.push(
-      createIssue(
-        document,
+      );
+    }
+    const boundary = bodyLines.find((line) => line.selection);
+    if (
+      boundary &&
+      !DESCRIPTION_SELECTION_BOUNDARY.test(description) &&
+      !statements.some(isTaskExclusion)
+    ) {
+      warn(
         IDS.RN_DESCRIPTION_OMITS_SELECTION_BOUNDARY,
-        "warning",
-        "renma-authoring",
         "The body declares a skill-selection exclusion that is absent from the Agent Skills description.",
-        bodySelectionBoundary.line,
+        boundary.line,
         "description",
-      ),
-    );
+      );
+    }
   }
 
   const constraints = bodyLines.filter(
-    (line) =>
-      executionConstraintPattern().test(line.text) &&
-      !explicitSelectionBoundaryPattern().test(line.text) &&
-      !line.ancestry.some((heading) => selectionHeadingPattern().test(heading)),
+    (line) => !line.selection && line.prohibition >= 0,
   );
-  const buried = constraints.filter(
-    (line) =>
-      !line.ancestry.some((heading) =>
-        prominentConstraintHeading().test(heading),
-      ),
-  );
+  const buried = constraints.filter((line) => !line.prominent);
   for (const constraint of buried) {
-    issues.push(
-      createIssue(
-        document,
-        IDS.RN_EXECUTION_CONSTRAINT_NOT_PROMINENT,
-        "warning",
-        "renma-authoring",
-        "Execution constraints should appear under a prominent Hard Constraints, Prohibited Actions, Safety Constraints, or equivalent heading.",
-        constraint.line,
-      ),
+    warn(
+      IDS.RN_EXECUTION_CONSTRAINT_NOT_PROMINENT,
+      "Execution constraints should appear under a prominent Hard Constraints, Prohibited Actions, Safety Constraints, or equivalent heading.",
+      constraint.line,
     );
   }
-
-  const sections = new Set(
-    constraints.map((line) => line.ancestry.join(" > ")),
-  );
-  if (constraints.length > 1 && sections.size > 1 && buried.length > 0) {
-    issues.push(
-      createIssue(
-        document,
-        IDS.RN_EXECUTION_CONSTRAINT_SCATTERED,
-        "warning",
-        "renma-authoring",
-        "Execution constraints are scattered across sections; centralize them without changing their meaning.",
-        constraints[0]?.line ?? 1,
-      ),
+  const first = constraints[0];
+  if (
+    first &&
+    buried.length &&
+    constraints.some((line) => line.section !== first.section)
+  ) {
+    warn(
+      IDS.RN_EXECUTION_CONSTRAINT_SCATTERED,
+      "Execution constraints are scattered across sections; centralize them without changing their meaning.",
+      first.line,
     );
   }
 
   for (const constraint of constraints) {
     if (hasNearbyAlternative(constraint, bodyLines)) continue;
-    issues.push(
-      createIssue(
-        document,
-        IDS.RN_EXECUTION_CONSTRAINT_MISSING_ALTERNATIVE,
-        "warning",
-        "renma-authoring",
-        "No nearby supported alternative or stop behavior was detected for this execution constraint. Inspect applicable Skill, Context, and user-provided evidence; request human clarification only if required behavior remains unresolved. Preserve the constraint and do not invent an alternative.",
-        constraint.line,
-      ),
+    warn(
+      IDS.RN_EXECUTION_CONSTRAINT_MISSING_ALTERNATIVE,
+      "No nearby supported alternative or stop behavior was detected for this execution constraint. Inspect applicable Skill, Context, and user-provided evidence; request human clarification only if required behavior remains unresolved. Preserve the constraint and do not invent an alternative.",
+      constraint.line,
     );
   }
-
   return issues;
 }
 
@@ -901,6 +872,9 @@ function collectBodyLines(
   const ancestry: Array<{ depth: number; text: string }> = [];
   const result: BodyLine[] = [];
   let headingIndex = 0;
+  let section = "";
+  let selection = false;
+  let prominent = false;
 
   for (
     let lineNumber = frontmatter.bodyStartLine;
@@ -915,13 +889,24 @@ function collectBodyLines(
       }
       ancestry.push({ depth: heading.depth, text: heading.text });
       headingIndex += 1;
+      section = ancestry.map((heading) => heading.text).join(" > ");
+      selection = ancestry.some((heading) =>
+        SELECTION_HEADING.test(heading.text),
+      );
+      prominent = ancestry.some((heading) =>
+        PROMINENT_CONSTRAINT_HEADING.test(heading.text),
+      );
     }
     const text = document.lines[lineNumber - 1]?.trim() ?? "";
     if (!text || text.startsWith("#") || fenceLines.has(lineNumber)) continue;
     result.push({
       line: lineNumber,
       text,
-      ancestry: ancestry.map((heading) => heading.text),
+      index: result.length,
+      prohibition: text.search(EXECUTION_CONSTRAINT),
+      section,
+      prominent,
+      selection: selection || EXPLICIT_SELECTION_BOUNDARY.test(text),
     });
   }
   return result;
@@ -938,27 +923,23 @@ function hasNearbyAlternative(
   constraint: BodyLine,
   lines: BodyLine[],
 ): boolean {
-  const sameLineAlternative = textAfterProhibition(constraint.text);
-  if (
-    sameLineAlternative !== undefined &&
-    alternativeClausePattern().test(sameLineAlternative)
-  ) {
-    return true;
-  }
+  const { index, text, prohibition } = constraint;
+  const remainder = text.slice(prohibition);
+  const delimiter = remainder.search(/[.;\n]/u);
+  const sameLineAlternative =
+    delimiter < 0 ? "" : remainder.slice(delimiter + 1).trim();
+  if (ALTERNATIVE_CLAUSE.test(sameLineAlternative)) return true;
 
-  const index = lines.indexOf(constraint);
   // A substitute for one prohibition cannot cover another on the same line.
   if (
-    !executionConstraintPattern().test(sameLineAlternative ?? "") &&
-    hasAdjacentSubstitute(constraint, lines, index)
+    !EXECUTION_CONSTRAINT.test(sameLineAlternative) &&
+    hasAdjacentSubstitute(constraint, lines)
   )
     return true;
   return lines.slice(index + 1, index + 3).some((line) => {
-    if (line.ancestry.join(" > ") !== constraint.ancestry.join(" > ")) {
-      return false;
-    }
-    if (executionConstraintPattern().test(line.text)) return false;
-    return alternativeClausePattern().test(line.text);
+    if (line.section !== constraint.section) return false;
+    if (line.prohibition >= 0) return false;
+    return ALTERNATIVE_CLAUSE.test(line.text);
   });
 }
 
@@ -968,16 +949,15 @@ function hasNearbyAlternative(
 function hasAdjacentSubstitute(
   constraint: BodyLine,
   lines: BodyLine[],
-  index: number,
 ): boolean {
   const listMarker = /^(?:[-*+]|\d+[.)])\s+/u;
   const at = (offset: number) => {
-    const line = lines[index + offset];
+    const line = lines[constraint.index + offset];
     return line?.line === constraint.line + offset
       ? line.text.replace(listMarker, "")
       : "";
   };
-  const marker = constraint.text.search(executionConstraintPattern());
+  const { prohibition: marker } = constraint;
   const prefix = [
     at(-2),
     at(-1),
@@ -1014,12 +994,12 @@ function hasAdjacentSubstitute(
     /^(?:if\s+[^,]+,\s+)?flag (?:the )?missing\b.+\band request\s+\S/iu.test(
       previous,
     ) &&
-    !executionConstraintPattern().test(previous) &&
+    !EXECUTION_CONSTRAINT.test(previous) &&
     /\b(?:invent|guess|fabricate)\b/iu.test(action)
   )
     return true;
 
-  if (executionConstraintPattern().test(followup)) return false;
+  if (EXECUTION_CONSTRAINT.test(followup)) return false;
   return (
     (/\buncertain\b/iu.test(action) &&
       /^report\b.*\buncertainty\b/iu.test(followup)) ||
@@ -1030,16 +1010,6 @@ function hasAdjacentSubstitute(
     (/\b(?:fix|repair|modify|change|rerun|execute|deploy)\b/iu.test(action) &&
       /^if\s+[^,]+,\s+hand\s+.+\s+to\s+`?[^\s`]+\/SKILL\.md\b/iu.test(followup))
   );
-}
-
-function textAfterProhibition(text: string): string | undefined {
-  const prohibition = executionConstraintPattern().exec(text);
-  if (!prohibition) return undefined;
-  const remainder = text.slice(prohibition.index + prohibition[0].length);
-  const delimiterIndex = remainder.search(/[.;\n]/);
-  return delimiterIndex < 0
-    ? undefined
-    : remainder.slice(delimiterIndex + 1).trim();
 }
 
 function classifyAgentSkillFormat(
@@ -1112,24 +1082,20 @@ function characterLength(value: string): number {
   return Array.from(value).length;
 }
 
-function usageBoundaryPattern(): RegExp {
-  return /\b(?:use(?: this skill)? (?:when|for|to)|when (?:a|an|the|you|reviewing|working|handling))\b/i;
-}
+const USAGE_BOUNDARY =
+  /\b(?:use(?: this skill)? (?:when|for|to)|when (?:a|an|the|you|reviewing|working|handling))\b/i;
 
 /**
  * Conservative English capability evidence for the Agent Skills "what" clause.
  */
-function descriptionCapabilityPattern(): RegExp {
-  return /\b(?:address(?:es|ing)?|analy[sz](?:e|es|ing)|analysis|automat(?:e|es|ing|ion)|build(?:s|ing)?|calculat(?:e|es|ing|ion)|compar(?:e|es|ing|ison)|configur(?:e|es|ing|ation)|convert(?:s|ing)?|creat(?:e|es|ing|ion)|debug(?:s|ging)?|deploy(?:s|ing|ment)?|design(?:s|ing)?|diagnos(?:e|es|ing|is)|document(?:s|ing|ation)?|edit(?:s|ing)?|evaluat(?:e|es|ing|ion)|extract(?:s|ing|ion)?|find(?:s|ing)?|fix(?:es|ing)?|generat(?:e|es|ing|ion)|guid(?:e|es|ing|ance)|implement(?:s|ing|ation)?|inspect(?:s|ing|ion)?|install(?:s|ing|ation)?|manage(?:s|ment|ing)?|migrat(?:e|es|ing|ion)|monitor(?:s|ing)?|organiz(?:e|es|ing|ation)|plan(?:s|ning)?|prepar(?:e|es|ing|ation)|produc(?:e|es|ing|tion)|publish(?:es|ing)?|read(?:s|ing)?|releas(?:e|es|ing)|render(?:s|ing)?|review(?:s|ing)?|rout(?:e|es|ing)|scaffold(?:s|ing)?|search(?:es|ing)?|summari[sz](?:e|es|ing|ation)|test(?:s|ing)?|transform(?:s|ing|ation)|triag(?:e|es|ing)|updat(?:e|es|ing)|validat(?:e|es|ing|ion)|verif(?:y|ies|ying|ication)|writ(?:e|es|ing))\b/iu;
-}
+const DESCRIPTION_CAPABILITY =
+  /\b(?:address(?:es|ing)?|analy[sz](?:e|es|ing)|analysis|automat(?:e|es|ing|ion)|build(?:s|ing)?|calculat(?:e|es|ing|ion)|compar(?:e|es|ing|ison)|configur(?:e|es|ing|ation)|convert(?:s|ing)?|creat(?:e|es|ing|ion)|debug(?:s|ging)?|deploy(?:s|ing|ment)?|design(?:s|ing)?|diagnos(?:e|es|ing|is)|document(?:s|ing|ation)?|edit(?:s|ing)?|evaluat(?:e|es|ing|ion)|extract(?:s|ing|ion)?|find(?:s|ing)?|fix(?:es|ing)?|generat(?:e|es|ing|ion)|guid(?:e|es|ing|ance)|implement(?:s|ing|ation)?|inspect(?:s|ing|ion)?|install(?:s|ing|ation)?|manage(?:s|ment|ing)?|migrat(?:e|es|ing|ion)|monitor(?:s|ing)?|organiz(?:e|es|ing|ation)|plan(?:s|ning)?|prepar(?:e|es|ing|ation)|produc(?:e|es|ing|tion)|publish(?:es|ing)?|read(?:s|ing)?|releas(?:e|es|ing)|render(?:s|ing)?|review(?:s|ing)?|rout(?:e|es|ing)|scaffold(?:s|ing)?|search(?:es|ing)?|summari[sz](?:e|es|ing|ation)|test(?:s|ing)?|transform(?:s|ing|ation)|triag(?:e|es|ing)|updat(?:e|es|ing)|validat(?:e|es|ing|ion)|verif(?:y|ies|ying|ication)|writ(?:e|es|ing))\b/iu;
 
-function explicitSelectionBoundaryPattern(): RegExp {
-  return /\b(?:do not use (?:this|the) skill|do not select (?:this|the) skill|use another skill|when not to use (?:this|the) skill)\b/i;
-}
+const EXPLICIT_SELECTION_BOUNDARY =
+  /\b(?:do not use (?:this|the) skill|do not select (?:this|the) skill|use another skill|when not to use (?:this|the) skill)\b/i;
 
-function descriptionSelectionBoundaryPattern(): RegExp {
-  return /\b(?:do not use|not for|when not to use|use another skill)\b/i;
-}
+const DESCRIPTION_SELECTION_BOUNDARY =
+  /\b(?:do not use|not for|when not to use|use another skill)\b/i;
 
 /**
  * Letter/mark evidence is a conservative reason not to apply English-only
@@ -1148,19 +1114,15 @@ function descriptionHasMultilingualLetterEvidence(value: string): boolean {
   return false;
 }
 
-function selectionHeadingPattern(): RegExp {
-  return /^(?:do not use(?: this skill)?(?: for| when)?|when not to use(?: this skill)?|selection boundaries?)$/i;
-}
+const SELECTION_HEADING =
+  /^(?:do not use(?: this skill)?(?: for| when)?|when not to use(?: this skill)?|selection boundaries?)$/i;
 
-function executionConstraintPattern(): RegExp {
-  // A status statement such as "warnings do not block setup" is descriptive.
-  return /\b(?!(?<=\b(?:warnings|notices|advisories) )do not block\b)(?:do not|never|must not|may not|prohibited)\b/i;
-}
+// A status statement such as "warnings do not block setup" is descriptive.
+const EXECUTION_CONSTRAINT =
+  /\b(?!(?<=\b(?:warnings|notices|advisories) )do not block\b)(?:do not|never|must not|may not|prohibited)\b/i;
 
-function prominentConstraintHeading(): RegExp {
-  return /^(?:(?:hard |safety |execution )?constraints?|prohibited actions?|safety(?: and approvals?)?|(?:required )?inputs and safety)$/i;
-}
+const PROMINENT_CONSTRAINT_HEADING =
+  /^(?:(?:hard |safety |execution )?constraints?|prohibited actions?|safety(?: and approvals?)?|(?:required )?inputs and safety)$/i;
 
-function alternativeClausePattern(): RegExp {
-  return /(?:\binstead\b|\bthen\b|(?:^|[-*+.;]\s+)(?:stop|ask|skip|end when)\b|\brequest human (?:review|approval)\b|\bescalate\b|\bleave\b.+\bunchanged\b)/i;
-}
+const ALTERNATIVE_CLAUSE =
+  /(?:\binstead\b|\bthen\b|(?:^|[-*+.;]\s+)(?:stop|ask|skip|end when)\b|\brequest human (?:review|approval)\b|\bescalate\b|\bleave\b.+\bunchanged\b)/i;
