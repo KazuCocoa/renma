@@ -355,6 +355,37 @@ test("content budgets use custom Medium and High thresholds independently", () =
   }
 });
 
+test("invalid overrides and high budget findings retain their own limits and evidence", () => {
+  const findings = findingsFor(
+    "context",
+    [
+      "---",
+      "token_budget_override: 9999",
+      "---",
+      "# Guide",
+      fillerTokens(250),
+    ].join("\n"),
+    contentQualityConfig("context", 100, 200),
+  );
+  const invalid = findBudget(findings, "QUAL-INVALID-TOKEN-BUDGET-OVERRIDE");
+  const high = findBudget(findings, "QUAL-SUPPORT-ASSET-TOKEN-BUDGET");
+  assert.equal(invalid?.evidence.startLine, 2);
+  assert.equal(high?.evidence.startLine, 4);
+  assert.equal(invalid?.details?.limit, 100);
+  assert.equal(high?.details?.limit, 200);
+  assert.equal(high?.severity, "high");
+  for (const finding of [invalid, high]) {
+    assert.equal(finding?.details?.declaredOverrideLimit, 9999);
+    assert.equal(finding?.details?.overrideActive, false);
+    assert.equal(finding?.details?.effectiveWarningThreshold, 100);
+    assert.equal(finding?.details?.effectiveHighThreshold, 200);
+    assert.equal(
+      finding?.details?.overBy,
+      Number(finding?.details?.measured) - Number(finding?.details?.limit),
+    );
+  }
+});
+
 function skillWithBodyTokens(count: number): string {
   return `---\nname: demo\ndescription: Review files. Use when a repository needs review.\n---\n${fillerTokens(count)}`;
 }
