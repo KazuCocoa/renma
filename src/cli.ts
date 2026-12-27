@@ -1,4 +1,5 @@
 import { opendirSync } from "node:fs";
+import path from "node:path";
 import { parseArgs } from "node:util";
 import packageJson from "../package.json" with { type: "json" };
 import { runMetadataKeysCommand } from "./commands/metadata-keys.js";
@@ -906,6 +907,13 @@ export function comparisonRefs(
   return { fromRef, toRef };
 }
 
+// path.resolve would discard a trailing separator, "." or ".." before
+// the file reader could distinguish a directory request from a filename.
+function hasDirectorySuffix(value: string): boolean {
+  const native = path.sep === "\\" ? value.replaceAll("\\", "/") : value;
+  return /\/(?:\.{1,2})?$/u.test(native);
+}
+
 function validateCommandInvocation(
   spec: CommandSpec,
   context: CommandExecutionContext,
@@ -937,6 +945,24 @@ function validateCommandInvocation(
     return `${spec.name} received unexpected positional argument${
       unexpected ? ` "${unexpected}"` : ""
     }.`;
+  }
+  if (
+    (spec.name === "diff" || spec.name === "ci-report") &&
+    context.target === ""
+  ) {
+    return "Expected a non-empty repository directory.";
+  }
+  if (
+    (spec.name === "inspect" ||
+      spec.name === "suggest-metadata" ||
+      spec.name === "suggest-semantic-split") &&
+    hasDirectorySuffix(context.target)
+  ) {
+    return "Target must end in a filename.";
+  }
+  const config = stringValue(context.values.config);
+  if (config && hasDirectorySuffix(config)) {
+    return "--config must end in a filename.";
   }
   return undefined;
 }
