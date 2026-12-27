@@ -19,6 +19,10 @@ import {
   RENMA_FIRST_AUTHORING_BOUNDARY,
   SKILL_AUTHORING_PRINCIPLE,
 } from "../guidance/skill-authoring.js";
+import {
+  formatMarkdownCodeBlock,
+  formatMarkdownInlineCode,
+} from "../renderers/markdown-inline-code.js";
 import { formatVersionedJsonDocument } from "../report.js";
 import {
   readSkillAuthoringHandoff,
@@ -460,7 +464,7 @@ function renderPrompt(input: {
   const handoffSection = input.handoff
     ? `${renderAuthoringHandoffPrompt(input.handoff)}\n\n`
     : "";
-  return `Create a Renma ${input.kind} asset at \`${input.targetPath}\`.
+  return `Create a Renma ${input.kind} asset at ${formatMarkdownInlineCode(input.targetPath)}.
 
 ${handoffSection}Preserve the scaffold's id, title, owner, tags, ${input.kind === "context_lens" ? 'and status values. If you include a Lens format version, use `version: "1"`. Use `release_version` for an asset release.' : "version, and status values."}
 
@@ -468,8 +472,7 @@ Local resource directories: \`${input.resources.join(",") || "none"}\`
 
 Start from this deterministic scaffold and replace placeholder prose with repository-grounded content:
 
-\`\`\`md
-${input.content}\`\`\`
+${formatMarkdownCodeBlock(input.content.replace(/\n$/, ""), "md")}
 
 ${
   input.kind === "skill"

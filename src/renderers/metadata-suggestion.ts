@@ -1,5 +1,9 @@
 import { renmaCommand } from "../command-invocation.js";
 import type { MetadataSuggestion } from "../decisions/metadata-suggestion.js";
+import {
+  formatMarkdownCodeBlock,
+  formatMarkdownInlineCode,
+} from "./markdown-inline-code.js";
 
 type SkillSuggestionPromptState = "blocked" | "candidate" | "no-proposal";
 
@@ -37,7 +41,7 @@ export function renderMetadataPrompt(suggestion: MetadataSuggestion): string {
         : "Review this existing Renma asset metadata candidate safely.",
     "",
     "Asset:",
-    `- Path: \`${suggestion.path}\``,
+    `- Path: ${formatMarkdownInlineCode(suggestion.path)}`,
     `- Kind: \`${suggestion.kind}\``,
     `- Mode: \`${suggestion.suggestedMode}\``,
     `- Decision status: \`${suggestion.decisionStatus}\``,
@@ -104,8 +108,12 @@ export function renderMetadataPrompt(suggestion: MetadataSuggestion): string {
         ? ["- No verification change is required when no file change is made."]
         : verify && root
           ? [
-              "- Run `" + verify.display + "`.",
-              "- Run `" + renmaCommand(["ownership", root]).display + "`.",
+              "- Run " + formatMarkdownInlineCode(verify.display) + ".",
+              "- Run " +
+                formatMarkdownInlineCode(
+                  renmaCommand(["ownership", root]).display,
+                ) +
+                ".",
             ]
           : ["- Establish the repository root before verification."]),
     "",
@@ -135,9 +143,7 @@ function renderAgentSkillMigrationPrompt(
       ? [
           "Canonical Frontmatter Candidate:",
           "",
-          "```yaml",
-          migration.canonicalFrontmatter,
-          "```",
+          formatMarkdownCodeBlock(migration.canonicalFrontmatter, "yaml"),
         ]
       : [
           "Canonical Frontmatter Candidate:",
@@ -159,7 +165,7 @@ function renderAgentSkillMigrationPrompt(
         ? "# Renma Task: Review Canonical Agent Skills Metadata Retrofit"
         : "# Renma Task: Review One-Way Agent Skills Migration",
     "",
-    `Asset: \`${suggestion.path}\``,
+    `Asset: ${formatMarkdownInlineCode(suggestion.path)}`,
     `Decision status: \`${suggestion.decisionStatus}\``,
     `Decision reason: \`${suggestion.decision.reasonCode}\``,
     "Classification:",
@@ -167,8 +173,8 @@ function renderAgentSkillMigrationPrompt(
     `Source format: \`${migration.sourceFormat}\``,
     `Direction: \`${migration.direction}\``,
     `Proposal: \`${migration.proposalKind}\``,
-    `Source path: \`${migration.sourcePath}\``,
-    `Target path: \`${migration.targetPath}\``,
+    `Source path: ${formatMarkdownInlineCode(migration.sourcePath)}`,
+    `Target path: ${formatMarkdownInlineCode(migration.targetPath)}`,
     `Entrypoint migration: \`${migration.entrypointMigration}\``,
     "",
     "Rules:",
@@ -222,13 +228,13 @@ function renderSkillSuggestionVerification(
     return [
       "Verification:",
       "- No verification change is required when no separate authoring change is made.",
-      "- Only if a separate, intentional authoring change is made: run `" +
-        scan +
-        "` and repository-required checks for that change and stage. Fix relevant diagnostics and rerun affected checks after corrections.",
+      "- Only if a separate, intentional authoring change is made: run " +
+        formatMarkdownInlineCode(scan) +
+        " and repository-required checks for that change and stage. Fix relevant diagnostics and rerun affected checks after corrections.",
     ];
   }
 
-  return ["Verification:", "- Run `" + scan + "`."];
+  return ["Verification:", "- Run " + formatMarkdownInlineCode(scan) + "."];
 }
 
 function renderSkillSuggestionNextSteps(
@@ -242,9 +248,9 @@ function renderSkillSuggestionNextSteps(
       "2. Do not apply a candidate while Renma cannot generate it safely.",
       "3. Correct the source evidence, then rerun `renma suggest-metadata <SKILL.md>`.",
       scan
-        ? "4. After intended corrections, run `" +
-          scan +
-          "`, fix relevant diagnostics, and rerun the scan."
+        ? "4. After intended corrections, run " +
+          formatMarkdownInlineCode(scan) +
+          ", fix relevant diagnostics, and rerun the scan."
         : "4. Establish the repository root before verification.",
     ];
   }
@@ -265,7 +271,7 @@ function renderSkillSuggestionNextSteps(
     "2. Review the Skill's trigger description, instructions, workflow, constraints, and completion criteria with platform-native Skill authoring guidance.",
     "3. Apply only the intended metadata or migration changes.",
     scan
-      ? "4. Run `" + scan + "`."
+      ? "4. Run " + formatMarkdownInlineCode(scan) + "."
       : "4. Establish the repository root before verification.",
     "5. Fix relevant diagnostics and rerun the scan.",
   ];
@@ -276,7 +282,9 @@ function metadataLines(candidateMetadata: Record<string, string>): string[] {
   if (entries.length === 0) {
     return ["- (none)"];
   }
-  return entries.map(([field, value]) => `- ${field}: \`${value}\``);
+  return entries.map(
+    ([field, value]) => `- ${field}: ${formatMarkdownInlineCode(value)}`,
+  );
 }
 
 function blockedMetadataLines(
@@ -340,17 +348,19 @@ function classificationPromptLines(
       ? [`- recognized root: \`${classification.recognizedRoot}\``]
       : []),
     ...(classification.parentAssetPath
-      ? [`- parent asset: \`${classification.parentAssetPath}\``]
+      ? [
+          `- parent asset: ${formatMarkdownInlineCode(classification.parentAssetPath)}`,
+        ]
       : []),
     ...(classification.parentAssetCandidatePath
       ? [
-          `- parent candidate: \`${classification.parentAssetCandidatePath}\``,
+          `- parent candidate: ${formatMarkdownInlineCode(classification.parentAssetCandidatePath)}`,
           `- parent resolution: \`${classification.parentResolution ?? "structural-candidate"}\``,
         ]
       : []),
     ...(classification.parentAssetCandidates?.length
       ? [
-          `- parent candidates: ${classification.parentAssetCandidates.map((candidate) => `\`${candidate}\``).join(", ")}`,
+          `- parent candidates: ${classification.parentAssetCandidates.map(formatMarkdownInlineCode).join(", ")}`,
         ]
       : []),
     ...(classification.supportDirectory

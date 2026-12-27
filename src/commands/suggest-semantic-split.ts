@@ -4,7 +4,10 @@ import path from "node:path";
 import { compareUtf16CodeUnits } from "../canonical-json.js";
 import { classifyContent } from "../discovery.js";
 import type { InspectOutline } from "../evidence/inspect.js";
-import { formatMarkdownInlineCode } from "../renderers/markdown-inline-code.js";
+import {
+  formatMarkdownCodeBlock as fence,
+  formatMarkdownInlineCode,
+} from "../renderers/markdown-inline-code.js";
 import { formatVersionedJsonDocument } from "../report.js";
 import { buildInspectOutline } from "./inspect.js";
 
@@ -385,14 +388,6 @@ function previewMarkdown(text: string): string {
   }
 
   return preview.length > 0 ? preview.join("\n") : lines.slice(0, 8).join("\n");
-}
-
-function fence(text: string): string {
-  let length = 3;
-  for (const match of text.matchAll(/`+/g))
-    length = Math.max(length, match[0].length + 1);
-  const delimiter = "`".repeat(length);
-  return `${delimiter}text\n${text}\n${delimiter}`;
 }
 
 function shellQuote(value: string): string {
