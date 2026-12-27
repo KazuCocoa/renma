@@ -946,7 +946,13 @@ function hasNearbyAlternative(
     return true;
   }
 
-  const index = lines.findIndex((line) => line.line === constraint.line);
+  const index = lines.indexOf(constraint);
+  // A substitute for one prohibition cannot cover another on the same line.
+  if (
+    !executionConstraintPattern().test(sameLineAlternative ?? "") &&
+    hasAdjacentSubstitute(constraint, lines, index)
+  )
+    return true;
   return lines.slice(index + 1, index + 3).some((line) => {
     if (line.ancestry.join(" > ") !== constraint.ancestry.join(" > ")) {
       return false;
@@ -954,6 +960,76 @@ function hasNearbyAlternative(
     if (executionConstraintPattern().test(line.text)) return false;
     return alternativeClausePattern().test(line.text);
   });
+}
+
+// A substitute can be stated first, or follow a wrapped prohibition. Only
+// join consecutive source lines. Skipped headings, fences and blank lines
+// break the window even when both paragraphs have the same heading ancestry.
+function hasAdjacentSubstitute(
+  constraint: BodyLine,
+  lines: BodyLine[],
+  index: number,
+): boolean {
+  const listMarker = /^(?:[-*+]|\d+[.)])\s+/u;
+  const at = (offset: number) => {
+    const line = lines[index + offset];
+    return line?.line === constraint.line + offset
+      ? line.text.replace(listMarker, "")
+      : "";
+  };
+  const marker = constraint.text.search(executionConstraintPattern());
+  const prefix = [
+    at(-2),
+    at(-1),
+    constraint.text.slice(0, marker).replace(listMarker, ""),
+  ]
+    .join(" ")
+    .trim();
+  const tail = [constraint.text.slice(marker), at(1), at(2), at(3)]
+    .join(" ")
+    .trim();
+  const [action = "", followup = ""] = tail.split(/[.!?;]\s+/u, 2);
+  const previous =
+    prefix
+      .split(/[.!?;]\s+/u)
+      .at(-1)
+      ?.replace(/[.!?;]$/u, "") ?? "";
+
+  if (
+    /^treat\s+.+\bas\s+.+,$/iu.test(previous) &&
+    /^never as\s+\S/iu.test(action)
+  )
+    return true;
+  if (
+    /^keep\s+.+\s+private$/iu.test(previous) &&
+    /\b(?:upload|share|publish|send) (?:it|them)\b/iu.test(action)
+  )
+    return true;
+  if (
+    /^work\b.*\bread-only$/iu.test(previous) &&
+    /\b(?:install|modify|write|delete|upload)\b/iu.test(action)
+  )
+    return true;
+  if (
+    /^(?:if\s+[^,]+,\s+)?flag (?:the )?missing\b.+\band request\s+\S/iu.test(
+      previous,
+    ) &&
+    !executionConstraintPattern().test(previous) &&
+    /\b(?:invent|guess|fabricate)\b/iu.test(action)
+  )
+    return true;
+
+  if (executionConstraintPattern().test(followup)) return false;
+  return (
+    (/\buncertain\b/iu.test(action) &&
+      /^report\b.*\buncertainty\b/iu.test(followup)) ||
+    (/\b(?:fetch|infer|guess|retrieve|identify|deduce)\b/iu.test(action) &&
+      /^if\s+[^,]+,\s+(?:try|use|perform) (?:a |an )?(?:scoped |targeted |local )?lookup\b/iu.test(
+        followup,
+      )) ||
+    (/\b(?:fix|repair|modify|change|rerun|execute|deploy)\b/iu.test(action) &&
+      /^if\s+[^,]+,\s+hand\s+.+\s+to\s+`?[^\s`]+\/SKILL\.md\b/iu.test(followup))
+  );
 }
 
 function textAfterProhibition(text: string): string | undefined {

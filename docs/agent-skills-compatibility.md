@@ -417,6 +417,14 @@ a prohibition without a supported alternative or stop behavior. Nested
 subsections under a prominent constraint heading remain prominent. These
 warnings do not make a structurally valid Agent Skill invalid.
 
+When checking for an alternative, Renma also looks for paired instructions
+immediately before or after a prohibition. For example, `Keep the logs
+private. Never upload them.` states the allowed behavior first. A conditional
+lookup or an explicit handoff to another Skill can follow a prohibition.
+These paired checks consider up to two preceding and three following
+consecutive lines. A blank line, heading or fenced block breaks the pair.
+Prominence and scattering are evaluated independently.
+
 Agent Skills body inspection and migration description extraction ignore fenced
 examples opened with at least three backticks or at least three tildes. A fence
 closes only with the same character and a marker at least as long as its opener.
