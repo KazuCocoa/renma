@@ -594,38 +594,9 @@ function relationshipKindFindings(index: DeclaredCompositionIndex): Finding[] {
     if (!source) continue;
     const target = resolveIndexedTarget(dependency, index);
     const relationship = compositionRelationship(dependency, index);
-    let expectedTargetKind: AssetKind | undefined;
-    let expectedSourceKind: AssetKind | undefined;
-    let unsupportedConflictTarget = false;
-    if (relationship) {
-      expectedTargetKind = compositionTargetKind(relationship);
-      if (
-        relationship === "requires_skill" ||
-        relationship === "optional_skill"
-      ) {
-        expectedSourceKind = "skill";
-      }
-      if (relationship === "applies_to") {
-        expectedSourceKind = "context_lens";
-      }
-    } else if (
-      target &&
-      dependency.kind === "conflicts" &&
-      !["skill", "context", "context_lens"].includes(target.kind)
-    ) {
-      unsupportedConflictTarget = true;
-    }
-    const sourceMismatch =
-      expectedSourceKind !== undefined && source.kind !== expectedSourceKind;
-    const targetMismatch =
-      unsupportedConflictTarget ||
-      (expectedTargetKind !== undefined &&
-        target !== undefined &&
-        target.kind !== expectedTargetKind);
-    if (!sourceMismatch && !targetMismatch) continue;
-
+    const expectedSourceKind = compositionSourceKind(relationship);
     const declaration = dependency.declaration ?? dependency.kind;
-    if (sourceMismatch && expectedSourceKind) {
+    if (expectedSourceKind && source.kind !== expectedSourceKind) {
       findings.push(
         sourceKindMismatchFinding(
           source,
@@ -636,20 +607,29 @@ function relationshipKindFindings(index: DeclaredCompositionIndex): Finding[] {
         ),
       );
     }
-    if (targetMismatch && target) {
-      findings.push(
-        targetKindMismatchFinding(
-          source,
-          target,
-          dependency,
-          declaration,
-          relationship,
-          unsupportedConflictTarget
-            ? "skill, context, or context_lens"
-            : (expectedTargetKind ?? "supported asset"),
-        ),
-      );
+    if (!target) continue;
+    let expectedTargetKind: string;
+    if (relationship) {
+      expectedTargetKind = compositionTargetKind(relationship);
+      if (target.kind === expectedTargetKind) continue;
+    } else {
+      if (
+        dependency.kind !== "conflicts" ||
+        ["skill", "context", "context_lens"].includes(target.kind)
+      )
+        continue;
+      expectedTargetKind = "skill, context, or context_lens";
     }
+    findings.push(
+      targetKindMismatchFinding(
+        source,
+        target,
+        dependency,
+        declaration,
+        relationship,
+        expectedTargetKind,
+      ),
+    );
   }
   return findings;
 }
@@ -659,8 +639,9 @@ function sourceKindMismatchFinding(
   dependency: Dependency,
   declaration: string,
   relationship: CompositionRelationship | undefined,
-  expectedSourceKind: AssetKind,
+  expectedSourceKind: "skill" | "context_lens",
 ): Finding {
+  const sourceLabel = expectedSourceKind === "skill" ? "Skill" : "Context Lens";
   return {
     id: DIAGNOSTIC_IDS.META_DEPENDENCY_SOURCE_KIND_MISMATCH,
     title: "Declared dependency originates from the wrong asset kind",
@@ -668,10 +649,8 @@ function sourceKindMismatchFinding(
     severity: "medium",
     confidence: "high",
     evidence: dependency.evidence ?? fallbackEvidence(dependency),
-    whyItMatters:
-      "Relationship source kinds are part of the declared composition contract. An applies_to declaration outside a Context Lens is invalid independently of whether its target resolves.",
-    remediation:
-      "Move applies_to to the intended Context Lens, or change or remove the declaration only when reviewed repository intent supports that correction.",
+    whyItMatters: `Relationship source kinds are part of the declared composition contract. ${declaration === "requires_skill" ? "A" : "An"} ${declaration} declaration outside a ${sourceLabel} is invalid independently of whether its target resolves.`,
+    remediation: `Move ${declaration} to the intended ${sourceLabel}, or change or remove the declaration only when reviewed repository intent supports that correction.`,
     repairConstraints: [
       {
         kind: "must_not_change",
@@ -679,7 +658,7 @@ function sourceKindMismatchFinding(
       },
       {
         kind: "must_not_change",
-        text: "Do not infer a Context Lens from prose, paths, names, or similarity.",
+        text: `Do not infer a ${sourceLabel} from prose, paths, names, or similarity.`,
       },
       {
         kind: "must_preserve",
@@ -691,8 +670,8 @@ function sourceKindMismatchFinding(
       },
     ],
     verificationSteps: [
-      { text: "Inspect the kind of the asset that declares applies_to." },
-      { text: "Confirm applies_to originates from a Context Lens." },
+      { text: `Inspect the kind of the asset that declares ${declaration}.` },
+      { text: `Confirm ${declaration} originates from a ${sourceLabel}.` },
       {
         text: "Run renma scan and the focused composition graph.",
         command: "renma scan",
@@ -1212,6 +1191,15 @@ function declarationTransitionKey(
   ]);
 }
 
+function compositionSourceKind(
+  relationship: CompositionRelationship | undefined,
+): "skill" | "context_lens" | undefined {
+  if (relationship === "applies_to") return "context_lens";
+  if (relationship === "requires_skill" || relationship === "optional_skill")
+    return "skill";
+  return undefined;
+}
+
 export function compositionTargetKind(
   relationship: CompositionRelationship,
 ): AssetKind {
@@ -1230,12 +1218,7 @@ function compositionKindMismatch(
   membership: CompositionMembership,
 ): CompositionKindMismatch | undefined {
   const expectedTargetKind = compositionTargetKind(relationship);
-  const expectedSourceKind =
-    relationship === "applies_to"
-      ? "context_lens"
-      : relationship === "requires_skill" || relationship === "optional_skill"
-        ? "skill"
-        : undefined;
+  const expectedSourceKind = compositionSourceKind(relationship);
   const wrongSource =
     expectedSourceKind !== undefined && source.kind !== expectedSourceKind;
   const wrongTarget =
