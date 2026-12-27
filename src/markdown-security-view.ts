@@ -20,6 +20,7 @@ import {
   type MarkdownCodeBlockRecord,
   type MarkdownLinkTargetRecord,
   type MarkdownSourceRange,
+  type MarkdownSourceColumnRange as SourceColumnRange,
   type MarkdownSyntax,
 } from "./markdown-syntax.js";
 
@@ -64,19 +65,23 @@ type HeadingRecord = MarkdownSourceRange & {
 
 type SemanticOffsetRange = { start: number; end: number };
 
-type SourceColumnRange = {
-  startLine: number;
-  endLine: number;
-  startColumn: number;
-  endColumn: number;
-};
-
 type VisibleLineProjection = {
   text: string;
   sourceToVisibleOffsets: number[];
 };
 
-type RemovedRange = { start: number; end: number };
+// Space replacement keeps offsets stable even for overlapping ranges.
+function maskRanges(
+  text: string,
+  ranges: readonly SemanticOffsetRange[],
+): string {
+  for (const range of ranges) {
+    const start = Math.max(0, Math.min(text.length, range.start));
+    const end = Math.max(start, Math.min(text.length, range.end));
+    text = text.slice(0, start) + " ".repeat(end - start) + text.slice(end);
+  }
+  return text;
+}
 
 type SemanticCandidate = {
   unit: MarkdownSemanticUnit;
@@ -110,7 +115,7 @@ function projectVisibleLines(
   lines: string[],
   comments: SourceColumnRange[],
 ): VisibleLineProjection[] {
-  const removals = new Map<number, RemovedRange[]>();
+  const removals = new Map<number, SemanticOffsetRange[]>();
   for (const comment of comments) {
     const startLine = comment.startLine - 1;
     const endLine = comment.endLine - 1;
@@ -180,10 +185,10 @@ export class MarkdownSecurityView {
   private readonly definitionLines = new Set<number>();
   private readonly visibleLineProjections: readonly VisibleLineProjection[];
   private readonly eligibility: MarkdownSecurityEligibility;
-  private readonly singleLineCode = new Map<number, SourceColumnRange[]>();
-  private readonly inlineCodeByUnit = new WeakMap<
+  private readonly inlineCodeByStart = new Map<number, SourceColumnRange[]>();
+  private readonly paragraphSources = new WeakMap<
     MarkdownSemanticUnit,
-    SemanticOffsetRange[]
+    "markdown" | "html"
   >();
 
   constructor(
@@ -238,7 +243,6 @@ export class MarkdownSecurityView {
     }
     const headings: HeadingRecord[] = [];
     const thematicBreaks: MarkdownSourceRange[] = [];
-    const inlineCodeRanges: SourceColumnRange[] = [];
     const htmlRecords: Array<NodeRecord & { node: Html }> = [];
     const paragraphRecords: Array<NodeRecord & { node: Paragraph }> = [];
     const codeRecords: Array<NodeRecord & { node: Code }> = [];
@@ -264,16 +268,9 @@ export class MarkdownSecurityView {
           break;
         case "inlineCode": {
           const range = sourceColumnRange(record.node, this.bodyStartLine);
-          inlineCodeRanges.push(range);
-          if (
-            range.startLine === range.endLine &&
-            eligibility === "markdown-structured"
-          ) {
-            const index = range.startLine - 1;
-            const spans = this.singleLineCode.get(index) ?? [];
-            spans.push(range);
-            this.singleLineCode.set(index, spans);
-          }
+          const spans = this.inlineCodeByStart.get(range.startLine) ?? [];
+          spans.push(range);
+          this.inlineCodeByStart.set(range.startLine, spans);
           break;
         }
         case "html":
@@ -336,18 +333,11 @@ export class MarkdownSecurityView {
     ]
       .flatMap((candidate) => this.operationalCandidateSegments(candidate))
       .sort((left, right) => left.unit.startLine - right.unit.startLine);
-    this.semanticUnits = semanticCandidates.map((candidate) => candidate.unit);
-    for (const candidate of semanticCandidates) {
-      this.inlineCodeByUnit.set(
-        candidate.unit,
-        semanticInlineCodeRanges(
-          candidate.unit,
-          visibleLineProjections,
-          inlineCodeRanges,
-          candidate.htmlDerived === true,
-        ),
-      );
-    }
+    this.semanticUnits = semanticCandidates.map(({ unit, htmlDerived }) => {
+      if (unit.kind === "paragraph")
+        this.paragraphSources.set(unit, htmlDerived ? "html" : "markdown");
+      return unit;
+    });
   }
 
   visibleLine(lineIndex: number): string {
@@ -386,12 +376,13 @@ export class MarkdownSecurityView {
   }
 
   inlineCodeRangesAt(lineIndex: number): SemanticOffsetRange[] {
-    return (this.singleLineCode.get(lineIndex) ?? []).map(
-      ({ startColumn, endColumn }) => ({
+    if (this.eligibility !== "markdown-structured") return [];
+    return (this.inlineCodeByStart.get(lineIndex + 1) ?? [])
+      .filter((range) => range.startLine === range.endLine)
+      .map(({ startColumn, endColumn }) => ({
         start: this.visibleOffsetForSourceColumn(lineIndex, startColumn),
         end: this.visibleOffsetForSourceColumn(lineIndex, endColumn),
-      }),
-    );
+      }));
   }
 
   instructionLine(lineIndex: number): string {
@@ -431,16 +422,40 @@ export class MarkdownSecurityView {
   }
 
   inlineCodeProse(unit: MarkdownSemanticUnit, text: string): string {
-    let projection = text;
-    for (const range of this.inlineCodeByUnit.get(unit) ?? []) {
-      const start = Math.max(0, Math.min(projection.length, range.start));
-      const end = Math.max(start, Math.min(projection.length, range.end));
-      projection =
-        projection.slice(0, start) +
-        " ".repeat(end - start) +
-        projection.slice(end);
-    }
-    return projection;
+    const source = this.paragraphSources.get(unit);
+    if (!source) return text;
+    // Resolve spans on demand in this paragraph's trimmed coordinates.
+    const offsets: number[] = [];
+    let offset = 0;
+    const ranges = unit.lines.flatMap((line, index) => {
+      offsets.push(offset);
+      offset += line.length + 1;
+      return this.inlineCodeByStart.get(unit.startLine + index) ?? [];
+    });
+    const position = (line: number, column: number) => {
+      const index = line - unit.startLine;
+      const visible = this.visibleLine(line - 1);
+      const indent = visible.length - visible.trimStart().length;
+      const local =
+        this.visibleOffsetForSourceColumn(line - 1, column) - indent;
+      return (
+        (offsets[index] ?? 0) +
+        Math.max(0, Math.min(unit.lines[index]?.length ?? 0, local))
+      );
+    };
+    const spans = ranges
+      .filter((range) => range.endLine <= unit.endLine)
+      .map((range) => ({
+        start: position(range.startLine, range.startColumn),
+        end: position(range.endLine, range.endColumn),
+      }));
+    if (
+      spans.length ||
+      source !== "html" ||
+      !unit.lines.some((line) => line.includes("`"))
+    )
+      return maskRanges(text, spans);
+    return maskRanges(text, htmlInlineCodeRanges(unit, offsets));
   }
 
   sameStructuralSection(
@@ -846,16 +861,7 @@ export class MarkdownSecurityView {
         ? " ".repeat(line.length)
         : line;
     }
-    let projection = line;
-    for (const range of [...ranges].sort(
-      (left, right) => right.start - left.start || right.end - left.end,
-    )) {
-      projection =
-        projection.slice(0, range.start) +
-        " ".repeat(range.end - range.start) +
-        projection.slice(range.end);
-    }
-    return projection;
+    return maskRanges(line, ranges);
   }
 
   private operationalCandidateSegments(
@@ -1023,54 +1029,10 @@ function isSecurityRecord(record: NodeRecord): record is SecurityNodeRecord {
   );
 }
 
-function semanticInlineCodeRanges(
+function htmlInlineCodeRanges(
   unit: MarkdownSemanticUnit,
-  visibleLines: VisibleLineProjection[],
-  inlineCodeRanges: SourceColumnRange[],
-  htmlDerived: boolean,
+  lineOffsets: number[],
 ): SemanticOffsetRange[] {
-  if (unit.kind === "code") return [];
-  const lineOffsets: number[] = [];
-  let offset = 0;
-  for (const line of unit.lines) {
-    lineOffsets.push(offset);
-    offset += line.length + 1;
-  }
-  const semanticOffset = (line: number, column: number): number => {
-    const lineIndex = line - unit.startLine;
-    const semanticLine = unit.lines[lineIndex] ?? "";
-    const visibleLine = visibleLines[line - 1];
-    if (visibleLine === undefined) return lineOffsets[lineIndex] ?? 0;
-    const leadingWhitespace =
-      visibleLine.text.length - visibleLine.text.trimStart().length;
-    const sourceOffset = Math.max(
-      0,
-      Math.min(visibleLine.sourceToVisibleOffsets.length - 1, column - 1),
-    );
-    const visibleOffset = visibleLine.sourceToVisibleOffsets[sourceOffset] ?? 0;
-    const columnOffset = Math.max(
-      0,
-      Math.min(semanticLine.length, visibleOffset - leadingWhitespace),
-    );
-    return (lineOffsets[lineIndex] ?? 0) + columnOffset;
-  };
-  const sourceRanges = inlineCodeRanges
-    .filter(
-      (range) =>
-        range.startLine >= unit.startLine && range.endLine <= unit.endLine,
-    )
-    .map((range) => ({
-      start: semanticOffset(range.startLine, range.startColumn),
-      end: semanticOffset(range.endLine, range.endColumn),
-    }));
-  if (
-    sourceRanges.length > 0 ||
-    !htmlDerived ||
-    !unit.lines.some((line) => line.includes("`"))
-  ) {
-    return sourceRanges;
-  }
-
   // Raw flow HTML can expose visible Markdown prose that is not represented by
   // the primary tree. Keep this deliberately bounded secondary parse.
   return parseMarkdownSyntax(unit.lines.join("\n"), 1)

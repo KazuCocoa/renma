@@ -1,8 +1,8 @@
 // Shared by skill authoring checks and repository quality rules.
-export function hasScopedTask(description: string): boolean {
+export function hasScopedTask(statements: readonly string[]): boolean {
   // Only the leading task clause can establish a trigger. A later clause
   // can discuss when to choose a skill without stating that condition.
-  const [opening = ""] = (guidanceStatements(description)[0] ?? "").split(
+  const [opening = ""] = (statements[0] ?? "").split(
     /\b(?:and|but|without|not|never)\b/iu,
     1,
   );

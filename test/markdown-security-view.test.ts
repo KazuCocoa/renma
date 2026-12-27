@@ -222,6 +222,35 @@ test("inline-code provenance produces an offset-stable prose projection", () => 
   );
 });
 
+test("multiline inline code is masked only in its paragraph and excluded from single-line ranges", () => {
+  const content =
+    "---\nname: demo\n---\nOne `alpha\nbeta` and `gamma`.\n\nNext `delta`.";
+  for (const kind of [
+    "markdown-structured",
+    "plain-text-structured",
+  ] as const) {
+    const view = new MarkdownSecurityView(
+      parseMarkdownSyntax(content, 4),
+      kind,
+    );
+    assert.deepEqual(view.inlineCodeRangesAt(3), []);
+    assert.deepEqual(
+      view.inlineCodeRangesAt(4),
+      kind === "markdown-structured" ? [{ start: 10, end: 17 }] : [],
+    );
+    const [first, second] = view.semanticUnits;
+    assert.ok(first && second);
+    assert.equal(
+      view.inlineCodeProse(second, second.lines.join(" ")),
+      "Next        .",
+    );
+    assert.equal(
+      view.inlineCodeProse(first, first.lines.join(" ")),
+      "One              and        .",
+    );
+  }
+});
+
 test("inline-code projection shares comment, trimming, and indentation coordinates", () => {
   const examples = [
     {
