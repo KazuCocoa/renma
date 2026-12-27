@@ -885,6 +885,19 @@ test("inspect separates Skill-local classification from inherited governance", a
   assert.match(text, /Ownership source: inherited/);
 });
 
+test("inspect prefers a local owner over the resolved Skill owner", async () => {
+  const root = await governedSkillFixture();
+  const target = path.join(root, "skills", "foo", "references", "policy.md");
+  await writeFile(target, '---\nowner: "  local-team  "\n---\n# Policy\n');
+  const outline = await buildInspectOutline(target);
+  assert.equal(outline.classification.parentResolution, "resolved");
+  assert.deepEqual(outline.governance?.ownership, {
+    declaredOwner: "local-team",
+    effectiveOwner: "local-team",
+    source: "declared",
+  });
+});
+
 test("historical Skill entrypoints never resolve as support parents", async () => {
   const cases = [
     {

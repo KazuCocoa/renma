@@ -3,6 +3,7 @@ import {
   repositorySupportReferences,
   type StaticSupportReference,
 } from "./static-support.js";
+import { unownedOwnership } from "./model.js";
 import type { AssetOwnership } from "./types/governance.js";
 import { compareUtf16CodeUnits } from "./canonical-json.js";
 import { isGovernedRepositoryScriptPath } from "./executable-path-contract.js";
@@ -123,8 +124,7 @@ export function resolveRepositoryScriptOwnership(
   sourcePath: string,
   index: RepositoryScriptParentIndex,
 ): AssetOwnership {
-  if (!isGovernedRepositoryScriptPath(sourcePath))
-    return { declaredOwner: null, effectiveOwner: null, source: "unowned" };
+  if (!isGovernedRepositoryScriptPath(sourcePath)) return unownedOwnership();
   const candidates = (index.get(sourcePath) ?? []).map((parent) => ({
     id: parent.id,
     sourcePath: parent.sourcePath,

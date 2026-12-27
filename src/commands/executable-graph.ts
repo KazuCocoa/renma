@@ -12,7 +12,7 @@ import {
   type ExecutableSurfaceInventory,
   type ExecutableSurfaceInvocation,
 } from "../executable-surface-inventory.js";
-import type { AssetOwnership } from "../types/governance.js";
+import { unownedOwnership } from "../model.js";
 import {
   escapeMermaidLabel,
   appendDiagnostics,
@@ -680,12 +680,4 @@ function requiredExecutableProjection(
     );
   }
   return report.executable;
-}
-
-function unownedOwnership(): AssetOwnership {
-  return {
-    declaredOwner: null,
-    effectiveOwner: null,
-    source: "unowned",
-  };
 }

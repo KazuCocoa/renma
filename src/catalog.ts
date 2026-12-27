@@ -27,13 +27,15 @@ import {
   omitFromCatalogFindings,
   withDiagnosticId,
 } from "./diagnostic-ids.js";
-import type {
-  Asset,
-  AssetMetadata,
-  Catalog,
-  CatalogEntry,
-  Dependency,
-  DependencyKind,
+import {
+  declaredAssetOwnership,
+  unownedOwnership,
+  type Asset,
+  type AssetMetadata,
+  type Catalog,
+  type CatalogEntry,
+  type Dependency,
+  type DependencyKind,
 } from "./model.js";
 import {
   classifyRepositorySkillPath,
@@ -321,14 +323,8 @@ function resolveAssetOwnership(
 ): AssetOwnership {
   // Ownership is governance evidence, not a naming heuristic. Never derive it
   // from the path, prose, Git author, or modification history.
-  const declaredOwner = metadata.owner?.trim() || null;
-  if (declaredOwner) {
-    return {
-      declaredOwner,
-      effectiveOwner: declaredOwner,
-      source: "declared",
-    };
-  }
+  const declared = declaredAssetOwnership(metadata.owner);
+  if (declared) return declared;
 
   const skillResolution = resolveSkillSupportParent(
     document.artifact.path,
@@ -343,11 +339,16 @@ function resolveAssetOwnership(
       scriptParents,
     );
   }
-  const resolution = skillResolution;
+  return skillParentOwnership(skillResolution);
+}
+
+export function skillParentOwnership(
+  resolution: SkillParentResolution,
+): AssetOwnership {
   // Structural placement supplies only a candidate. Inheritance requires one
   // resolved Skill parent and an owner declared by that parent.
   if (resolution.state !== "resolved" || !resolution.parent.owner) {
-    return { declaredOwner: null, effectiveOwner: null, source: "unowned" };
+    return unownedOwnership();
   }
   const owningSkill = resolution.parent;
   return {
