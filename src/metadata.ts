@@ -1,4 +1,9 @@
-import { toMetadataEvidence } from "./metadata-evidence.js";
+import {
+  toMetadataEvidence,
+  documentLineEvidence,
+  yamlFieldEvidence,
+  metadataFieldFromLines,
+} from "./metadata-evidence.js";
 import type { AssetMetadata, AssetStatus } from "./model.js";
 import { inspectAgentSkill } from "./agent-skills.js";
 import {
@@ -177,7 +182,9 @@ export function parseSupportAssetTokenBudgetDecision(
 
   const issues: TokenBudgetDecisionIssue[] = [];
   const firstDecisionEvidence =
-    (parsedFields[0] ? fieldEvidence(document, parsedFields[0]) : undefined) ??
+    (parsedFields[0]
+      ? yamlFieldEvidence(document, parsedFields[0])
+      : undefined) ??
     rawFields[0]?.evidence ??
     documentLineEvidence(document, 1);
 
@@ -203,7 +210,7 @@ export function parseSupportAssetTokenBudgetDecision(
   )) {
     issues.push({
       reason: `${duplicate.key} is declared more than once`,
-      evidence: fieldEvidence(document, duplicate),
+      evidence: yamlFieldEvidence(document, duplicate),
     });
   }
 
@@ -229,13 +236,13 @@ export function parseSupportAssetTokenBudgetDecision(
     if (rationaleField) {
       issues.push({
         reason: "token_budget_rationale requires token_budget_override",
-        evidence: fieldEvidence(document, rationaleField),
+        evidence: yamlFieldEvidence(document, rationaleField),
       });
     }
     if (reviewedAtField) {
       issues.push({
         reason: "token_budget_reviewed_at requires token_budget_override",
-        evidence: fieldEvidence(document, reviewedAtField),
+        evidence: yamlFieldEvidence(document, reviewedAtField),
       });
     }
   } else {
@@ -245,24 +252,24 @@ export function parseSupportAssetTokenBudgetDecision(
     ) {
       issues.push({
         reason: "token_budget_override must be an integer",
-        evidence: fieldEvidence(document, overrideField),
+        evidence: yamlFieldEvidence(document, overrideField),
       });
     } else if (!Number.isSafeInteger(overrideField.value)) {
       issues.push({
         reason: "token_budget_override must be a safe integer",
-        evidence: fieldEvidence(document, overrideField),
+        evidence: yamlFieldEvidence(document, overrideField),
       });
     } else {
       overrideLimit = overrideField.value;
       if (overrideLimit <= 0) {
         issues.push({
           reason: "token_budget_override must be positive",
-          evidence: fieldEvidence(document, overrideField),
+          evidence: yamlFieldEvidence(document, overrideField),
         });
       } else if (overrideLimit <= overrideValidationBaseline) {
         issues.push({
           reason: `token_budget_override must be greater than the compatibility validation baseline of ${overrideValidationBaseline}`,
-          evidence: fieldEvidence(document, overrideField),
+          evidence: yamlFieldEvidence(document, overrideField),
         });
       }
     }
@@ -271,7 +278,7 @@ export function parseSupportAssetTokenBudgetDecision(
       issues.push({
         reason:
           "token_budget_rationale must be a non-empty string when an override is present",
-        evidence: fieldEvidence(document, overrideField),
+        evidence: yamlFieldEvidence(document, overrideField),
       });
     } else if (
       typeof rationaleField.value !== "string" ||
@@ -279,7 +286,7 @@ export function parseSupportAssetTokenBudgetDecision(
     ) {
       issues.push({
         reason: "token_budget_rationale must be a non-empty string",
-        evidence: fieldEvidence(document, rationaleField),
+        evidence: yamlFieldEvidence(document, rationaleField),
       });
     } else {
       rationale = rationaleField.value.trim();
@@ -292,7 +299,7 @@ export function parseSupportAssetTokenBudgetDecision(
       ) {
         issues.push({
           reason: "token_budget_reviewed_at must be a valid YYYY-MM-DD date",
-          evidence: fieldEvidence(document, reviewedAtField),
+          evidence: yamlFieldEvidence(document, reviewedAtField),
         });
       } else {
         reviewedAt = reviewedAtField.value;
@@ -307,7 +314,7 @@ export function parseSupportAssetTokenBudgetDecision(
   ) {
     issues.push({
       reason: `token_budget_override is unnecessary because the asset is within the compatibility validation baseline of ${overrideValidationBaseline}`,
-      evidence: fieldEvidence(document, overrideField),
+      evidence: yamlFieldEvidence(document, overrideField),
     });
   }
 
@@ -353,7 +360,7 @@ export function parseSupportAssetTokenBudgetDecision(
     tokenBudgetRationale: rationale,
     ...(reviewedAt ? { tokenBudgetReviewedAt: reviewedAt } : {}),
     invalidReasons: [],
-    evidence: fieldEvidence(document, overrideField),
+    evidence: yamlFieldEvidence(document, overrideField),
   };
 }
 
@@ -386,34 +393,6 @@ function rawTokenBudgetFields(
     key: field.key as TokenBudgetKey,
     evidence: documentLineEvidence(document, field.startLine),
   }));
-}
-
-function fieldEvidence(
-  document: ParsedDocument,
-  field: YamlFrontmatterField | undefined,
-): Evidence {
-  if (!field) return documentLineEvidence(document, 1);
-  return {
-    path: document.artifact.path,
-    startLine: field.startLine,
-    endLine: field.endLine,
-    snippet: document.lines
-      .slice(field.startLine - 1, field.endLine)
-      .join("\n"),
-  };
-}
-
-function documentLineEvidence(
-  document: ParsedDocument,
-  requestedLine: number,
-): Evidence {
-  const line = Math.min(Math.max(requestedLine, 1), document.lines.length || 1);
-  return {
-    path: document.artifact.path,
-    startLine: line,
-    endLine: line,
-    snippet: document.lines[line - 1] ?? "",
-  };
 }
 
 /** Normalize parsed frontmatter into asset metadata plus validation diagnostics. */
@@ -631,7 +610,7 @@ function unsupportedCompatibilityMetadataDiagnostics(
       path: document.artifact.path,
       message:
         'Metadata field "canonical_context" is not supported in Renma v1 and is not interpreted. Use the existing superseded_by relationship when this asset has a reviewed canonical replacement, then update Skill Context relationships or placement as appropriate.',
-      evidence: fieldEvidence(document, field),
+      evidence: yamlFieldEvidence(document, field),
     }),
   ];
 }
@@ -661,7 +640,12 @@ export function parseCanonicalSkillDiscoveryFields(document: ParsedDocument): {
     );
     const first = fields[0];
     if (!first) return { ...base, state: "absent" } as const;
-    const fieldEvidence = metadataEvidenceFromYamlField(document, first);
+    const fieldEvidence = metadataFieldFromLines(
+      document.artifact.path,
+      document.lines,
+      first.key,
+      first,
+    );
     if (duplicateMetadata || fields.length > 1) {
       return {
         ...base,
@@ -767,19 +751,6 @@ function parseContinuationValue(value: unknown): ContinuationValueParseResult {
     };
   }
   return { valid: true, items };
-}
-
-function metadataEvidenceFromYamlField(
-  document: ParsedDocument,
-  field: YamlFrontmatterField,
-): MetadataFieldEvidence {
-  return {
-    path: document.artifact.path,
-    key: field.key,
-    startLine: field.startLine,
-    endLine: field.endLine,
-    raw: document.lines.slice(field.startLine - 1, field.endLine).join("\n"),
-  };
 }
 
 function invalidMetadataDiagnostic(
@@ -1021,7 +992,7 @@ function renmaMetadataSource(
         severity: "error",
         path: document.artifact.path,
         message: `Non-Skill operational metadata field "${duplicate.key}" is declared more than once. No value was selected for that field.`,
-        evidence: fieldEvidence(document, duplicate),
+        evidence: yamlFieldEvidence(document, duplicate),
       }),
     );
   }
@@ -1086,13 +1057,12 @@ function canonicalSkillMetadataSource(
     const operationalKey = CANONICAL_SKILL_KEY_TO_OPERATIONAL.get(field.key);
     if (!operationalKey) continue;
     values[operationalKey] = field.value;
-    fields[operationalKey] = {
-      path: document.artifact.path,
-      key: field.key,
-      startLine: field.startLine,
-      endLine: field.endLine,
-      raw: document.lines.slice(field.startLine - 1, field.endLine).join("\n"),
-    };
+    fields[operationalKey] = metadataFieldFromLines(
+      document.artifact.path,
+      document.lines,
+      field.key,
+      field,
+    );
     listItems[operationalKey] = [];
   }
 

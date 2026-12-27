@@ -1,9 +1,11 @@
+import { metadataFieldFromLines } from "./metadata-evidence.js";
 import {
   attachMarkdownSyntax,
   parseMarkdownSyntax,
 } from "./markdown-syntax.js";
 import {
   attachYamlFrontmatter,
+  normalizeMetadataScalar,
   parseFrontmatterForArtifact,
   type ParsedYamlFrontmatter,
   type YamlFrontmatterField,
@@ -111,19 +113,11 @@ function projectFrontmatterMetadata(
     values[field.key] = Array.isArray(normalized)
       ? normalized.filter((value) => value.trim())
       : normalized;
-    fields[field.key] = yamlMetadataFieldEvidence(path, lines, field);
+    fields[field.key] = metadataFieldFromLines(path, lines, field.key, field);
     if (field.sequenceItems !== undefined && Array.isArray(normalized)) {
       listItems[field.key] = field.sequenceItems
         .filter((_, index) => normalized[index]?.trim())
-        .map((item) =>
-          frontmatterFieldEvidence(
-            path,
-            field.key,
-            lines,
-            item.startLine - 1,
-            item.endLine - 1,
-          ),
-        );
+        .map((item) => metadataFieldFromLines(path, lines, field.key, item));
     }
   }
   return { values, fields, listItems };
@@ -140,47 +134,4 @@ function normalizeMetadataField(
       : (values as string[]);
   }
   return normalizeMetadataScalar(field.value);
-}
-
-function normalizeMetadataScalar(value: unknown): string | undefined {
-  if (value === null || value === undefined) return "";
-  if (
-    typeof value === "string" ||
-    typeof value === "number" ||
-    typeof value === "boolean" ||
-    typeof value === "bigint"
-  ) {
-    return String(value);
-  }
-  return undefined;
-}
-
-function yamlMetadataFieldEvidence(
-  path: string,
-  lines: string[],
-  field: YamlFrontmatterField,
-): MetadataFieldEvidence {
-  return frontmatterFieldEvidence(
-    path,
-    field.key,
-    lines,
-    field.startLine - 1,
-    field.endLine - 1,
-  );
-}
-
-function frontmatterFieldEvidence(
-  path: string,
-  key: string,
-  lines: string[],
-  startIndex: number,
-  endIndex: number,
-): MetadataFieldEvidence {
-  return {
-    path,
-    key,
-    startLine: startIndex + 1,
-    endLine: endIndex + 1,
-    raw: lines.slice(startIndex, endIndex + 1).join("\n"),
-  };
 }

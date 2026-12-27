@@ -20,6 +20,20 @@ import { AGENT_SKILL_TOP_LEVEL_KEYS } from "./metadata-definitions.js";
 import type { Artifact } from "./types/artifact.js";
 import type { ParsedDocument } from "./types/metadata.js";
 
+/** Normalize compatible scalar values without accepting nested arrays or maps. */
+export function normalizeMetadataScalar(value: unknown): string | undefined {
+  if (value === null || value === undefined) return "";
+  if (
+    typeof value === "string" ||
+    typeof value === "number" ||
+    typeof value === "boolean" ||
+    typeof value === "bigint"
+  ) {
+    return String(value);
+  }
+  return undefined;
+}
+
 export interface YamlFrontmatterError {
   code: string;
   message: string;

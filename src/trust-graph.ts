@@ -1,3 +1,4 @@
+import { metadataValueEvidence } from "./metadata-evidence.js";
 import { stableAssets, compareEdgesWithSource } from "./graph-order.js";
 import { compareUtf16CodeUnits } from "./canonical-json.js";
 import { createHash } from "node:crypto";
@@ -584,16 +585,8 @@ function shortHash(value: string): string {
 }
 
 function metadataEvidence(asset: Asset, field: string): Evidence[] {
-  const evidence = asset.metadataFields[field];
-  if (!evidence) return [];
-  return [
-    {
-      path: evidence.path,
-      startLine: evidence.startLine,
-      endLine: evidence.endLine,
-      snippet: evidence.raw,
-    },
-  ];
+  const evidence = metadataValueEvidence(asset, field);
+  return evidence ? [evidence] : [];
 }
 
 function findingToTrustGraphFinding(finding: Finding): TrustGraphFinding {

@@ -1,3 +1,7 @@
+import {
+  documentLineEvidence,
+  yamlFieldEvidence,
+} from "./metadata-evidence.js";
 import { LEGACY_RENMA_SKILL_FIELDS } from "./agent-skills.js";
 import { isIsoDate, isValidReviewCycle } from "./freshness.js";
 import { DIAGNOSTIC_IDS, withDiagnosticId } from "./diagnostic-ids.js";
@@ -18,7 +22,6 @@ import type { ParsedDocument } from "./types/metadata.js";
 import {
   ensureYamlFrontmatterForDocument,
   type ParsedYamlFrontmatter,
-  type YamlFrontmatterField,
 } from "./yaml-frontmatter.js";
 
 const LEGACY_SKILL_FIELDS = new Set<string>(LEGACY_RENMA_SKILL_FIELDS);
@@ -77,7 +80,7 @@ export function requiredMetadataPolicyDiagnostics(
         severity: "error",
         path: document.artifact.path,
         message: `Repository metadata policy requires ${definition.policyKey}, but ${serializedKey} is ${presence.state}. Add ${serializedKey} as ${valueGuidance}.`,
-        evidence: presence.evidence ?? firstLineEvidence(document),
+        evidence: presence.evidence ?? documentLineEvidence(document, 1),
         repairConstraints: [
           {
             kind: "must_not_change",
@@ -137,7 +140,7 @@ function canonicalSkillPresence(
   if (malformedEnvelope(frontmatter)) {
     return {
       state: "invalid",
-      evidence: evidence ?? firstLineEvidence(document),
+      evidence: evidence ?? documentLineEvidence(document, 1),
     };
   }
   if (metadataMappings.length === 1 && !isRecord(metadataMappings[0]!.value)) {
@@ -224,7 +227,7 @@ function nonSkillPresence(
   }
   if (fields.length === 0) {
     return malformedEnvelope(frontmatter)
-      ? { state: "invalid", evidence: firstLineEvidence(document) }
+      ? { state: "invalid", evidence: documentLineEvidence(document, 1) }
       : { state: "absent" };
   }
   if (malformedEnvelope(frontmatter)) {
@@ -365,27 +368,4 @@ function rawJsonArrayIsEmpty(value: string): boolean {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function yamlFieldEvidence(
-  document: ParsedDocument,
-  field: YamlFrontmatterField,
-): Evidence {
-  return {
-    path: document.artifact.path,
-    startLine: field.startLine,
-    endLine: field.endLine,
-    snippet: document.lines
-      .slice(field.startLine - 1, field.endLine)
-      .join("\n"),
-  };
-}
-
-function firstLineEvidence(document: ParsedDocument): Evidence {
-  return {
-    path: document.artifact.path,
-    startLine: 1,
-    endLine: 1,
-    snippet: document.lines[0] ?? "",
-  };
 }
