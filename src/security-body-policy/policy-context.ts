@@ -50,19 +50,7 @@ export function standalonePolicyPrefixSupportsScope(
 ): boolean {
   return (
     classification === "plain-start" ||
-    classification === "directive-prefix" ||
-    classification === "policy-label" ||
-    classification === "composed-policy-prefix"
-  );
-}
-
-export function outerPrefixSupportsEmbeddedWorkflowSubject(
-  classification: StandalonePolicyPrefixClassification,
-): boolean {
-  return (
-    classification === "directive-prefix" ||
-    classification === "policy-label" ||
-    classification === "composed-policy-prefix"
+    prefixClassificationProvidesPolicyContext(classification)
   );
 }
 

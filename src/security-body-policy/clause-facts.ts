@@ -55,7 +55,6 @@ import type {
 } from "./model.js";
 import { BODY_POLICY_DOMAIN_ORDER } from "./model.js";
 import {
-  outerPrefixSupportsEmbeddedWorkflowSubject,
   prefixClassificationProvidesPolicyContext,
   standalonePolicyPrefixClassification,
   standalonePolicyPrefixSupportsScope,
@@ -885,7 +884,7 @@ function directFactWorkflowScopeProof(
       ),
     )
   ) {
-    return outerPrefixSupportsEmbeddedWorkflowSubject(
+    return prefixClassificationProvidesPolicyContext(
       standalonePolicyPrefixClassification(
         predicate.slice(0, explicitSubject.start),
       ),
@@ -897,7 +896,7 @@ function directFactWorkflowScopeProof(
     explicitSubject === undefined &&
     candidates.some(
       (candidate) =>
-        outerPrefixSupportsEmbeddedWorkflowSubject(
+        prefixClassificationProvidesPolicyContext(
           standalonePolicyPrefixClassification(
             predicate.slice(0, candidate.start),
           ),
