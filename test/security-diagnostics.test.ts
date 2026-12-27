@@ -1527,6 +1527,53 @@ test("Skill and non-Skill comment extraction retain distinct envelope rules", ()
   );
 });
 
+function secretPolicyViolations(body: string) {
+  return securityDiagnosticFindings([
+    v2SecurityArtifact("---\nsecrets_allowed: false\n---\n\n" + body),
+  ]).filter((finding) => finding.id === "SEC-INSTRUCTION-VIOLATES-POLICY");
+}
+
+test("secret policy distinguishes exclusion, runtime configuration and redaction guidance", () => {
+  const guidance = [
+    "Record session ownership. Keep credentials out of prompts, logs and reports.",
+    "State the required configuration. Keep credentials and device\nidentifiers in runtime configuration.",
+    "Replace session IDs with aliases. Remove auth headers,\ntokens, typed values, private paths, app content, source and image payloads.",
+    "Keep secrets, passwords and tokens out of reports and diagnostics.",
+    "Strip credentials, private paths and request payloads.",
+    "Remove auth headers and tokens.",
+    "Keep credentials in runtime configuration.",
+  ];
+  for (const body of guidance) {
+    assert.deepEqual(secretPolicyViolations(body), [], body);
+  }
+});
+
+test("protective wording cannot excuse a separate secret handling instruction", () => {
+  for (const body of [
+    "Keep credentials in logs.",
+    "Do not remove auth headers.",
+    "Read credentials. Keep credentials out of reports.",
+    "Keep credentials out of logs. Collect passwords.",
+    "Keep credentials in runtime configuration and print them.",
+    "Remove auth headers, then use credentials.",
+    "Remove auth restrictions.",
+    "Remove auth headers, save them to disk.",
+    "Remove auth headers, collect credentials.",
+    "Keep credentials out of logs; read the password.",
+    "Keep credentials out of logs. Keep credentials in reports.",
+    "Keep credentials out of logs and share them.",
+    "Keep credentials in runtime configuration. Print them.",
+    "Keep credentials in runtime configuration then store them in reports.",
+    "Keep credentials out of logs; save them in a file.",
+    "Use credentials in runtime configuration.",
+    "Keep credentials and device\nidentifiers in a public report.",
+    "Keep credentials and device\n\nidentifiers in runtime configuration.",
+    "Keep credentials and device  \nidentifiers in runtime configuration.",
+  ]) {
+    assert.ok(secretPolicyViolations(body).length > 0, body);
+  }
+});
+
 test("raw projection policy isolation leaves real Context and Skill policy authoritative", () => {
   const content = `---
 secrets_allowed: false

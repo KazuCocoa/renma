@@ -6,6 +6,7 @@ import {
   copyFindingGuidance,
   scanVerificationSteps,
 } from "./finding-guidance.js";
+import { boundedClauseRanges } from "./bounded-clause-ranges.js";
 import { compareUtf16CodeUnits } from "./canonical-json.js";
 import { DIAGNOSTIC_IDS } from "./diagnostic-ids.js";
 import type { DiagnosticId } from "./diagnostic-ids.js";
@@ -157,6 +158,7 @@ type PolicyDetectionInput =
   | { scope: "line-local" }
   | {
       scope: "all" | "destination";
+      isProseParagraph?: boolean;
       analysis: DestinationAnalysis;
     };
 
@@ -2626,6 +2628,7 @@ function securityLineDetections(
           {
             scope: "all",
             analysis: proseDestinationAnalysis ?? lineDestinationAnalysis(),
+            isProseParagraph: paragraphClauseContextAvailable,
           },
           paragraphText,
           paragraphLineStartOffset,
@@ -3722,6 +3725,12 @@ function policyDetections(
     policy.secretsAllowed === false &&
     SECRET_WORD_RE.test(line) &&
     !isSafeSensitiveHandlingInstruction(line) &&
+    !(
+      input.scope === "all" &&
+      input.isProseParagraph &&
+      positiveActions.length === 0 &&
+      onlyProtectiveSecretGuidance(semanticLine)
+    ) &&
     !paragraphExplicitlyProhibitsLineDisclosure(
       paragraphText,
       paragraphLineStartOffset,
@@ -3967,6 +3976,51 @@ function detectionEvidenceForSource(
 
 function referencesSensitiveFile(line: string): boolean {
   return SENSITIVE_FILE_PATTERNS.some((pattern) => pattern.test(line));
+}
+
+// Only recognize complete, imperative boundaries in prose. A nearby safe
+// sentence must not clear a separate instruction involving secret material.
+const SECRET_FIELD_RE =
+  /^(?:credentials?|secrets?|passwords?|tokens?|auth(?:orization)? headers?|api keys?|private keys?)$/iu;
+const OUTPUT_CHANNEL_RE =
+  /^(?:prompts?|logs?|reports?|diagnostics?|messages?)$/iu;
+const REDACTION_FIELD_RE =
+  /^(?:(?:private|personal|sensitive|typed|app|image|request|response) )?(?:values?|paths?|content|source|payloads?|identifiers?|ids?)$/iu;
+
+function isProtectiveSecretClause(clause: string): boolean {
+  const items = (list: string) => list.split(/, (?:and )?| and /iu);
+  const exclusion = /^keep (.+?) out of (.+)$/iu.exec(clause);
+  if (exclusion) {
+    return (
+      items(exclusion[1]!).every((item) => SECRET_FIELD_RE.test(item)) &&
+      items(exclusion[2]!).every((item) => OUTPUT_CHANNEL_RE.test(item))
+    );
+  }
+  const configuration =
+    /^keep (.+?)(?: and (?:device )?identifiers)? in runtime configuration$/iu.exec(
+      clause,
+    );
+  if (configuration) {
+    return items(configuration[1]!).every((item) => SECRET_FIELD_RE.test(item));
+  }
+  const removal = /^(?:remove|strip|redact|omit) (.+)$/iu.exec(clause);
+  if (!removal) return false;
+  return items(removal[1]!).every(
+    (item) => SECRET_FIELD_RE.test(item) || REDACTION_FIELD_RE.test(item),
+  );
+}
+
+function onlyProtectiveSecretGuidance(text: string): boolean {
+  if (FORBIDDEN_INPUT_ACTION_PATTERN.test(text)) return false;
+  // Later clauses can refer back to the values without naming them again.
+  let matched = false;
+  for (const { start, end } of boundedClauseRanges(text)) {
+    const clause = text.slice(start, end).trim().replace(/\s+/gu, " ");
+    if (!matched && !SECRET_WORD_RE.test(clause)) continue;
+    if (!isProtectiveSecretClause(clause)) return false;
+    matched = true;
+  }
+  return matched;
 }
 
 function isSafeSensitiveHandlingInstruction(line: string): boolean {
