@@ -195,81 +195,29 @@ export function parseMarkdownSyntax(
       },
     ];
   });
-  const linkTargets = records.flatMap((record): MarkdownLinkTargetRecord[] => {
-    if (record.node.type === "link") {
-      return [
-        {
-          kind: "link",
-          node: record.node,
-          ...markdownSourceColumnRange(record.node, resolvedBodyStartLine),
-          text: markdownNodeText(record.node),
-          target: record.node.url,
-          source: markdownNodeSource(
-            record.node,
-            sourceLines,
-            resolvedBodyStartLine,
-          ),
-        },
-      ];
-    }
-    if (record.node.type === "image") {
-      return [
-        {
-          kind: "image",
-          node: record.node,
-          ...markdownSourceColumnRange(record.node, resolvedBodyStartLine),
-          text: record.node.alt ?? "",
-          target: record.node.url,
-          source: markdownNodeSource(
-            record.node,
-            sourceLines,
-            resolvedBodyStartLine,
-          ),
-        },
-      ];
-    }
-    if (record.node.type === "linkReference") {
-      const definition = definitionByIdentifier.get(record.node.identifier);
-      if (definition === undefined) return [];
-      return [
-        {
-          kind: "link",
-          node: record.node,
-          ...markdownSourceColumnRange(record.node, resolvedBodyStartLine),
-          text: markdownNodeText(record.node),
-          target: definition.target,
-          source: markdownNodeSource(
-            record.node,
-            sourceLines,
-            resolvedBodyStartLine,
-          ),
+  const linkTargets = linkSyntax.flatMap(
+    ({ node, source, ...range }): MarkdownLinkTargetRecord[] => {
+      const definition =
+        "identifier" in node
+          ? definitionByIdentifier.get(node.identifier)
+          : undefined;
+      const target = "url" in node ? node.url : definition?.target;
+      if (target === undefined) return [];
+      const destination = {
+        ...range,
+        text: markdownNodeText(node),
+        target,
+        source,
+        ...(definition && {
           definitionStartLine: definition.startLine,
           definitionEndLine: definition.endLine,
-        },
-      ];
-    }
-    if (record.node.type === "imageReference") {
-      const definition = definitionByIdentifier.get(record.node.identifier);
-      if (definition === undefined) return [];
-      return [
-        {
-          kind: "image",
-          node: record.node,
-          ...markdownSourceColumnRange(record.node, resolvedBodyStartLine),
-          text: record.node.alt ?? "",
-          target: definition.target,
-          source: markdownNodeSource(
-            record.node,
-            sourceLines,
-            resolvedBodyStartLine,
-          ),
-          definitionStartLine: definition.startLine,
-          definitionEndLine: definition.endLine,
-        },
-      ];
-    }
-    return [];
-  });
+        }),
+      };
+      return node.type === "link" || node.type === "linkReference"
+        ? [{ kind: "link", node, ...destination }]
+        : [{ kind: "image", node, ...destination }];
+    },
+  );
   const links = linkTargets.filter(
     (target): target is MarkdownLinkRecord => target.kind === "link",
   );

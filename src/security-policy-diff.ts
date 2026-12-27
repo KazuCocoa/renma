@@ -421,12 +421,19 @@ function fieldProvenance(
     changedSharedSources.push(source);
   }
 
+  const repositoryContribution = changedRepositoryAttribution(
+    input,
+    before,
+    after,
+    field,
+  );
   if (
     !before ||
     !after ||
     selectedProfileChanged ||
     localDeclarationStateChanged(before.evidence, after.evidence, field) ||
-    changedSharedSources.length > 0
+    changedSharedSources.length > 0 ||
+    (sources.length === 0 && !repositoryContribution.contributes)
   ) {
     const beforeContributors = inheritedFieldSources(
       input,
@@ -439,29 +446,11 @@ function fieldProvenance(
     exact = exact && beforeContributors.exact && afterContributors.exact;
   }
 
-  const repositoryContribution = changedRepositoryAttribution(
-    input,
-    before,
-    after,
-    field,
-  );
   exact = exact && repositoryContribution.exact;
   if (repositoryContribution.contributes) {
     const source = repositorySource(input);
     sources.push(source);
     changedSharedSources.push(source);
-  }
-
-  if (sources.length === 0) {
-    const beforeContributors = inheritedFieldSources(
-      input,
-      before,
-      "from",
-      field,
-    );
-    const afterContributors = inheritedFieldSources(input, after, "to", field);
-    sources.push(...beforeContributors.sources, ...afterContributors.sources);
-    exact = exact && beforeContributors.exact && afterContributors.exact;
   }
 
   const normalizedSources = uniqueSources(sources);

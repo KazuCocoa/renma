@@ -142,13 +142,14 @@ function canonicalSkillPresence(
       evidence: evidence ?? documentLineEvidence(document, 1),
     };
   }
-  if (metadataMappings.length === 1 && !isRecord(metadataMappings[0]!.value)) {
+  const [mapping] = metadataMappings;
+  if (mapping && metadataMappings.length === 1 && !isRecord(mapping.value)) {
     return {
       state: "invalid",
-      evidence: evidence ?? yamlFieldEvidence(document, metadataMappings[0]!),
+      evidence: evidence ?? yamlFieldEvidence(document, mapping),
     };
   }
-  if (fields.length === 0) {
+  if (!first) {
     return { state: "absent" };
   }
   if (frontmatter.fields.some((field) => LEGACY_SKILL_FIELDS.has(field.key))) {
@@ -162,51 +163,32 @@ function canonicalSkillPresence(
         )
       : [];
   const date = dates.length === 1 ? dates[0]?.value : undefined;
-  return canonicalSkillNormalizedPresence(
-    definition,
-    first!.value,
-    evidence,
-    typeof date === "string" ? date.trim() : undefined,
-  );
-}
-
-function canonicalSkillNormalizedPresence(
-  definition: RequiredMetadataPolicyDefinition,
-  rawValue: unknown,
-  evidence: Evidence | undefined,
-  lastReviewedAt?: string,
-): RequiredMetadataPresence {
-  if (definition.policyValueKind === "list") {
-    if (typeof rawValue === "string" && rawValue.trim().length === 0) {
-      return { state: "empty", ...(evidence ? { evidence } : {}) };
-    }
-    const parsed = parseCanonicalCatalogListValue(rawValue);
-    if (!parsed.valid) {
-      return { state: "invalid", ...(evidence ? { evidence } : {}) };
-    }
-    return {
-      state: parsed.values.length > 0 ? "valid" : "empty",
-      ...(evidence ? { evidence } : {}),
-    };
-  }
-
-  if (
-    rawValue === null ||
-    rawValue === undefined ||
-    (typeof rawValue === "string" && rawValue.trim().length === 0)
-  ) {
-    return { state: "empty", ...(evidence ? { evidence } : {}) };
-  }
-  if (typeof rawValue !== "string") {
-    return { state: "invalid", ...(evidence ? { evidence } : {}) };
-  }
-  const normalized = rawValue.trim();
   return {
-    state: validTextSemantics(definition.policyKey, normalized, lastReviewedAt)
-      ? "valid"
-      : "invalid",
+    state: canonicalSkillValueState(
+      definition,
+      first.value,
+      typeof date === "string" ? date.trim() : undefined,
+    ),
     ...(evidence ? { evidence } : {}),
   };
+}
+
+function canonicalSkillValueState(
+  definition: RequiredMetadataPolicyDefinition,
+  rawValue: unknown,
+  lastReviewedAt?: string,
+): RequiredMetadataPresence["state"] {
+  if (typeof rawValue === "string" && !rawValue.trim()) return "empty";
+  if (definition.policyValueKind === "list") {
+    const parsed = parseCanonicalCatalogListValue(rawValue);
+    if (!parsed.valid) return "invalid";
+    return parsed.values.length > 0 ? "valid" : "empty";
+  }
+  if (rawValue === null || rawValue === undefined) return "empty";
+  return typeof rawValue === "string" &&
+    validTextSemantics(definition.policyKey, rawValue.trim(), lastReviewedAt)
+    ? "valid"
+    : "invalid";
 }
 
 function nonSkillPresence(
@@ -216,109 +198,72 @@ function nonSkillPresence(
   kind: CatalogEntry["kind"],
 ): RequiredMetadataPresence {
   const frontmatter = ensureYamlFrontmatterForDocument(document);
-  const fields = frontmatter.fields.filter(
+  const [first, duplicate] = frontmatter.fields.filter(
     (field) => field.key === definition.nonSkillKey,
   );
-  const first = fields[0];
-  const evidence = first ? yamlFieldEvidence(document, first) : undefined;
-  if (fields.length > 1) {
-    return { state: "ambiguous", ...(evidence ? { evidence } : {}) };
-  }
-  if (fields.length === 0) {
+  if (!first) {
     return malformedEnvelope(frontmatter)
       ? { state: "invalid", evidence: documentLineEvidence(document, 1) }
       : { state: "absent" };
   }
-  if (malformedEnvelope(frontmatter)) {
-    return { state: "invalid", ...(evidence ? { evidence } : {}) };
-  }
-  const presence = normalizedPresence(
-    metadata,
-    definition,
-    first!.value,
+  const evidence = yamlFieldEvidence(document, first);
+  if (duplicate) return { state: "ambiguous", evidence };
+  if (malformedEnvelope(frontmatter)) return { state: "invalid", evidence };
+  return {
+    state: nonSkillValueState(metadata, definition, first.value, kind),
     evidence,
-  );
+  };
+}
+
+function nonSkillValueState(
+  metadata: AssetMetadata,
+  definition: RequiredMetadataPolicyDefinition,
+  rawValue: unknown,
+  kind: CatalogEntry["kind"],
+): RequiredMetadataPresence["state"] {
   if (
-    presence.state === "valid" &&
+    rawValue === null ||
+    rawValue === undefined ||
+    (typeof rawValue === "string" && !rawValue.trim())
+  )
+    return "empty";
+  const normalized =
+    metadata[definition.operationalField as keyof AssetMetadata];
+  if (definition.policyValueKind === "list") {
+    if (
+      (Array.isArray(rawValue) && rawValue.length === 0) ||
+      (typeof rawValue === "string" && rawJsonArrayIsEmpty(rawValue))
+    )
+      return "empty";
+    if (Array.isArray(rawValue)) {
+      if (rawValue.some((item) => typeof item !== "string" || !item.trim()))
+        return "invalid";
+    } else if (typeof rawValue === "object") return "invalid";
+    return Array.isArray(normalized) && normalized.length > 0
+      ? "valid"
+      : "invalid";
+  }
+
+  if (
+    typeof rawValue === "object" ||
+    typeof normalized !== "string" ||
+    !normalized.trim() ||
+    !validTextSemantics(
+      definition.policyKey,
+      normalized,
+      metadata.lastReviewedAt,
+    )
+  )
+    return "invalid";
+  if (
     kind === "context_lens" &&
     definition.policyKey === "version" &&
     !CONTEXT_LENS_SUPPORTED_VERSIONS.some(
       (version) => version === metadata.version,
     )
-  ) {
-    return { ...presence, state: "invalid" };
-  }
-  return presence;
-}
-
-function normalizedPresence(
-  metadata: AssetMetadata,
-  definition: RequiredMetadataPolicyDefinition,
-  rawValue: unknown,
-  evidence: Evidence | undefined,
-): RequiredMetadataPresence {
-  const normalized =
-    metadata[definition.operationalField as keyof AssetMetadata];
-  if (definition.policyValueKind === "list") {
-    const empty =
-      rawValue === null ||
-      rawValue === undefined ||
-      (Array.isArray(rawValue) && rawValue.length === 0) ||
-      (typeof rawValue === "string" &&
-        (rawValue.trim().length === 0 || rawJsonArrayIsEmpty(rawValue)));
-    if (empty) {
-      return { state: "empty", ...(evidence ? { evidence } : {}) };
-    }
-    if (
-      (Array.isArray(rawValue) &&
-        rawValue.some(
-          (item) => typeof item !== "string" || item.trim().length === 0,
-        )) ||
-      (typeof rawValue === "object" &&
-        rawValue !== null &&
-        !Array.isArray(rawValue))
-    ) {
-      return { state: "invalid", ...(evidence ? { evidence } : {}) };
-    }
-    if (Array.isArray(normalized) && normalized.length > 0) {
-      return { state: "valid", ...(evidence ? { evidence } : {}) };
-    }
-    return {
-      state: "invalid",
-      ...(evidence ? { evidence } : {}),
-    };
-  }
-
-  if (
-    rawValue === null ||
-    rawValue === undefined ||
-    (typeof rawValue === "string" && rawValue.trim().length === 0)
-  ) {
-    return { state: "empty", ...(evidence ? { evidence } : {}) };
-  }
-  if (typeof rawValue === "object" && rawValue !== null) {
-    return { state: "invalid", ...(evidence ? { evidence } : {}) };
-  }
-  if (
-    typeof normalized === "string" &&
-    normalized.trim().length > 0 &&
-    validTextSemantics(
-      definition.policyKey,
-      normalized,
-      metadata.lastReviewedAt,
-    )
-  ) {
-    return { state: "valid", ...(evidence ? { evidence } : {}) };
-  }
-  return {
-    state:
-      rawValue === null ||
-      rawValue === undefined ||
-      (typeof rawValue === "string" && rawValue.trim().length === 0)
-        ? "empty"
-        : "invalid",
-    ...(evidence ? { evidence } : {}),
-  };
+  )
+    return "invalid";
+  return "valid";
 }
 
 function validTextSemantics(
