@@ -15,11 +15,11 @@ import {
 import {
   bindingLabel,
   formatOwnership,
+  appendDiagnostics,
   joinMarkdownLines,
   tableText,
   escapeMermaidLabel,
   escapeMermaidEdgeLabel,
-  singleLine,
 } from "../renderers/graph-format.js";
 import {
   formatDiscoveryMarkdown,
@@ -518,15 +518,7 @@ export function formatGraphMermaid(
     }
   }
 
-  if (report.diagnostics && report.diagnostics.length > 0) {
-    lines.push("  %% Diagnostics:");
-    for (const diagnostic of report.diagnostics) {
-      const path = diagnostic.path ? `${diagnostic.path}: ` : "";
-      lines.push(
-        `  %% ${singleLine(`${diagnostic.severity}: ${path}${diagnostic.message}`)}`,
-      );
-    }
-  }
+  appendDiagnostics(lines, report.diagnostics, "mermaid");
 
   return `${lines.join("\n")}\n`;
 }
@@ -587,15 +579,7 @@ function formatLayeredGraphMermaid(report: GraphReport): string {
     }
   }
 
-  if (report.diagnostics && report.diagnostics.length > 0) {
-    lines.push("  %% Diagnostics:");
-    for (const diagnostic of report.diagnostics) {
-      const path = diagnostic.path ? `${diagnostic.path}: ` : "";
-      lines.push(
-        `  %% ${singleLine(`${diagnostic.severity}: ${path}${diagnostic.message}`)}`,
-      );
-    }
-  }
+  appendDiagnostics(lines, report.diagnostics, "mermaid");
 
   return `${lines.join("\n")}\n`;
 }
@@ -659,13 +643,7 @@ export function formatGraphMarkdown(
     }
   }
 
-  if (report.diagnostics && report.diagnostics.length > 0) {
-    lines.push("", "## Diagnostics", "");
-    for (const diagnostic of report.diagnostics) {
-      const path = diagnostic.path ? `${diagnostic.path}: ` : "";
-      lines.push(`- ${diagnostic.severity}: ${path}${diagnostic.message}`);
-    }
-  }
+  appendDiagnostics(lines, report.diagnostics, "markdown");
 
   return joinMarkdownLines(lines);
 }

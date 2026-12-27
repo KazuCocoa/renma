@@ -15,7 +15,7 @@ import {
 import type { AssetOwnership } from "../types/governance.js";
 import {
   escapeMermaidLabel,
-  singleLine,
+  appendDiagnostics,
   joinMarkdownLines,
   tableText,
 } from "../renderers/graph-format.js";
@@ -411,15 +411,7 @@ export function formatExecutableGraphMarkdown(report: GraphReport): string {
     }
   }
 
-  if (report.diagnostics && report.diagnostics.length > 0) {
-    lines.push("", "## Diagnostics", "");
-    for (const diagnostic of report.diagnostics) {
-      const diagnosticPath = diagnostic.path ? `${diagnostic.path}: ` : "";
-      lines.push(
-        `- ${diagnostic.severity}: ${diagnosticPath}${diagnostic.message}`,
-      );
-    }
-  }
+  appendDiagnostics(lines, report.diagnostics, "markdown");
 
   lines.push(
     "",
@@ -471,15 +463,7 @@ export function formatExecutableGraphMermaid(report: GraphReport): string {
       "  %% No canonical executable relationships were found. Inspect executableSurfaceInventory in scan JSON for unresolved evidence.",
     );
   }
-  if (report.diagnostics && report.diagnostics.length > 0) {
-    lines.push("  %% Diagnostics:");
-    for (const diagnostic of report.diagnostics) {
-      const diagnosticPath = diagnostic.path ? `${diagnostic.path}: ` : "";
-      lines.push(
-        `  %% ${singleLine(`${diagnostic.severity}: ${diagnosticPath}${diagnostic.message}`)}`,
-      );
-    }
-  }
+  appendDiagnostics(lines, report.diagnostics, "mermaid");
   lines.push(
     "  %% Solid edges are labeled static references or invocation relationships. Dotted contains edges are deterministic structural placement only; none authorizes execution or exclusive use.",
   );
