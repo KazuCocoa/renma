@@ -14,11 +14,7 @@ const VISIBLE_CONTROL_ESCAPES = new Map<string, string>([
 /** Render one deterministic CommonMark code span without allowing line breaks. */
 export function formatMarkdownInlineCode(value: string): string {
   const visibleValue = visibleMarkdownInlineValue(value);
-  const longestBacktickRun = Math.max(
-    0,
-    ...[...visibleValue.matchAll(/`+/g)].map((match) => match[0].length),
-  );
-  const delimiter = "`".repeat(longestBacktickRun + 1);
+  const delimiter = backtickDelimiter(visibleValue, 1);
   const allSpaces = /^ *$/.test(visibleValue);
   const needsPadding =
     !allSpaces &&
@@ -37,4 +33,20 @@ export function visibleMarkdownInlineValue(value: string): string {
       VISIBLE_CONTROL_ESCAPES.get(character) ??
       `\\u${character.codePointAt(0)!.toString(16).padStart(4, "0")}`,
   );
+}
+
+/** Use a fence longer than every backtick run in the supplied code. */
+export function formatMarkdownCodeBlock(
+  text: string,
+  language: "text" | "md" | "yaml" = "text",
+): string {
+  const fence = backtickDelimiter(text, 3);
+  return fence + language + "\n" + text + "\n" + fence;
+}
+
+function backtickDelimiter(text: string, minimum: number): string {
+  let length = minimum;
+  for (const match of text.matchAll(/`+/g))
+    length = Math.max(length, match[0].length + 1);
+  return "`".repeat(length);
 }

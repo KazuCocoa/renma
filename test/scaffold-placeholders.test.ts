@@ -11,6 +11,7 @@ import {
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { fromMarkdown } from "mdast-util-from-markdown";
 
 import {
   parseRenmaFrontmatter,
@@ -431,4 +432,24 @@ test("absolute scaffold paths infer IDs inside the nearest repository", async (t
     });
     assert.equal(bundle.id, id);
   }
+});
+
+test("scaffold prompts keep literal paths and embedded fences intact", () => {
+  const targetPath = "contexts/review`notes.md";
+  const bundle = buildScaffoldBundle({
+    kind: "context",
+    targetPath,
+    format: "prompt",
+    title: "Review\n```\nNotes",
+  });
+  const nodes = fromMarkdown(bundle.prompt).children;
+  const blocks = nodes.filter((node) => node.type === "code");
+  assert.equal(blocks.length, 1);
+  assert.equal(blocks[0]?.value + "\n", bundle.content);
+  assert.ok(
+    nodes[0]?.type === "paragraph" &&
+      nodes[0].children.some(
+        (node) => node.type === "inlineCode" && node.value === targetPath,
+      ),
+  );
 });

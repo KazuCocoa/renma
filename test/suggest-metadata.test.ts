@@ -1150,3 +1150,19 @@ test("binary Markdown targets preserve byte counts and receive no metadata edits
     }
   }
 });
+
+test("metadata prompts preserve backticks in paths, owners and verification commands", async (t) => {
+  const repo = await RepositoryFixture.create({ testContext: t });
+  await repo.write("repo`dir/.git/HEAD", "ref: refs/heads/main\n");
+  const file = await repo.write("repo`dir/contexts/a`b.md", "# Test\n");
+  const result = await withCapturedConsole(() =>
+    main(["suggest-metadata", file, "--owner", "qa`team"]),
+  );
+  assert.equal(result.code, 0, result.stderr);
+  assert.ok(result.stdout.includes("- Path: ``" + file + "``"));
+  assert.ok(result.stdout.includes("- owner: ``qa`team``"));
+  assert.match(
+    result.stdout,
+    /- Run ``renma scan .*repo`dir.* --format json``\./,
+  );
+});
