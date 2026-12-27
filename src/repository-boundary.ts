@@ -165,6 +165,23 @@ export async function safeRepositoryPath(
   return { state: "absent", path: normalized };
 }
 
+/** Normalize separators without collapsing the original repository path segments. */
+export function normalizeRepositoryPath(value: string): string | undefined {
+  const normalized = value.replace(/\\/g, "/").replace(/^\.\//, "");
+
+  if (
+    !normalized ||
+    path.posix.isAbsolute(normalized) ||
+    normalized === ".." ||
+    normalized.startsWith("../") ||
+    normalized.split("/").includes("..")
+  ) {
+    return undefined;
+  }
+
+  return normalized;
+}
+
 function normalizeCandidate(candidate: string): string | undefined {
   const posix = candidate.replaceAll("\\", "/");
   if (path.posix.isAbsolute(posix)) return undefined;

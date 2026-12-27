@@ -1,4 +1,5 @@
 import path from "node:path";
+import { boundedSnippet } from "./executable-dependency-evidence.js";
 
 import type {
   ExecutableDependencyAnalyzer,
@@ -305,9 +306,4 @@ function skipPythonString(
     index += 1;
   }
   return { index, line };
-}
-
-function boundedSnippet(value: string): string {
-  const normalized = value.replace(/\s+/gu, " ").trim();
-  return normalized.length <= 240 ? normalized : `${normalized.slice(0, 239)}…`;
 }

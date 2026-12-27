@@ -1,3 +1,4 @@
+import { normalizeRepositoryPath } from "./repository-boundary.js";
 import { compareUtf16CodeUnits } from "./canonical-json.js";
 import path from "node:path";
 import type { PhrasingContent } from "mdast";
@@ -298,22 +299,6 @@ function isWithinSkill(candidate: string, skillDirectory: string): boolean {
   return (
     candidate === skillDirectory || candidate.startsWith(`${skillDirectory}/`)
   );
-}
-
-function normalizeRepositoryPath(value: string): string | undefined {
-  const normalized = value.replace(/\\/g, "/").replace(/^\.\//, "");
-
-  if (
-    !normalized ||
-    path.posix.isAbsolute(normalized) ||
-    normalized === ".." ||
-    normalized.startsWith("../") ||
-    normalized.split("/").includes("..")
-  ) {
-    return undefined;
-  }
-
-  return normalized;
 }
 
 function helperCommandEvidenceFromSnippet(

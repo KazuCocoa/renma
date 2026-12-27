@@ -1,3 +1,4 @@
+import { boundedSnippet } from "./executable-dependency-evidence.js";
 import path from "node:path";
 import {
   buildRepositoryScriptParentIndex,
@@ -16,6 +17,7 @@ import {
   hasSupportedHelperExtension,
   resolveHelperCommandEvidence,
   type HelperCommandLauncher,
+  type HelperCommandEvidence,
   type HelperInvocationResolution,
 } from "./helper-command-evidence.js";
 import {
@@ -26,6 +28,8 @@ import {
 } from "./executable-dependency-analyzer.js";
 import {
   canonicalExecutableDependencyGraphEdges,
+  canonicalExecutableGraphEdges,
+  type ExecutableDependencyGraphEdge,
   resolveExecutableDependencies,
   type ExecutableSurfaceDependency,
   type ExecutableSurfaceDependencyResolution,
@@ -217,38 +221,12 @@ export interface ExecutableSurfaceInventory {
   dependencies: ExecutableSurfaceDependency[];
 }
 
-export interface ExecutableInvocationGraphEdge {
-  sourcePath: string;
-  normalizedTarget: string;
-}
+export type ExecutableInvocationGraphEdge = ExecutableDependencyGraphEdge;
 
-/** Collapse invocation declarations into deterministic source-target graph edges. */
 export function canonicalExecutableInvocationGraphEdges(
   invocations: readonly ExecutableSurfaceInvocation[],
 ): ExecutableInvocationGraphEdge[] {
-  const uniqueEdges = new Map<string, ExecutableInvocationGraphEdge>();
-  for (const invocation of invocations) {
-    if (
-      (invocation.resolution !== "resolved" &&
-        invocation.resolution !== "noncanonical") ||
-      !invocation.normalizedTarget
-    ) {
-      continue;
-    }
-    const edge = {
-      sourcePath: invocation.sourcePath,
-      normalizedTarget: invocation.normalizedTarget,
-    };
-    uniqueEdges.set(
-      JSON.stringify([edge.sourcePath, edge.normalizedTarget]),
-      edge,
-    );
-  }
-  return [...uniqueEdges.values()].sort(
-    (left, right) =>
-      compareUtf16CodeUnits(left.sourcePath, right.sourcePath) ||
-      compareUtf16CodeUnits(left.normalizedTarget, right.normalizedTarget),
-  );
+  return canonicalExecutableGraphEdges(invocations);
 }
 
 export interface ExecutableSurfaceInventoryInput {
@@ -272,7 +250,11 @@ interface StaticSurfaceReference {
 export function buildExecutableSurfaceInventory(
   input: ExecutableSurfaceInventoryInput,
 ): ExecutableSurfaceInventory {
-  const invocations = inventoryInvocations(input);
+  const policiesByPath = new Map(
+    input.securityPolicies.map((policy) => [policy.path, policy]),
+  );
+  const commands = collectHelperCommandEvidence(input.documents);
+  const invocations = inventoryInvocations(input, commands, policiesByPath);
   const expectedSupport = staticallyExpectedSupportInspection(
     input.documents,
     [
@@ -289,7 +271,7 @@ export function buildExecutableSurfaceInventory(
   );
   const surfaceArtifacts = executableSurfaceArtifacts(
     input.artifacts,
-    input.documents,
+    commands,
     explicitlyReferencedPaths,
   );
 
@@ -304,20 +286,21 @@ export function buildExecutableSurfaceInventory(
     supportFor,
     expectedSupport.paths,
   );
-  const policiesByPath = new Map(
-    input.securityPolicies.map((policy) => [policy.path, policy]),
+  const invocationsByTarget = Map.groupBy(
+    invocations,
+    (invocation) => invocation.normalizedTarget,
+  );
+  const referencesByTarget = Map.groupBy(
+    staticReferences,
+    (reference) => reference.targetPath,
   );
   const reachabilityByPath = collectReachability(input, supportFor);
   const scriptParents = buildRepositoryScriptParentIndex(input.documents);
   const baseSurfaces = surfaceArtifacts
     .map((artifact) => {
       const scope = surfaceScope(artifact.path, input.skillParents);
-      const matchingInvocations = invocations.filter(
-        (invocation) => invocation.normalizedTarget === artifact.path,
-      );
-      const matchingReferences = staticReferences.filter(
-        (reference) => reference.targetPath === artifact.path,
-      );
+      const matchingInvocations = invocationsByTarget.get(artifact.path) ?? [];
+      const matchingReferences = referencesByTarget.get(artifact.path) ?? [];
       const referenceCount = combinedReferenceCount(
         matchingReferences,
         matchingInvocations,
@@ -639,15 +622,14 @@ export function summarizeExecutableSurfaceInventory(
 
 function inventoryInvocations(
   input: ExecutableSurfaceInventoryInput,
+  commands: readonly HelperCommandEvidence[],
+  policiesByPath: ReadonlyMap<string, SecurityPolicyAssetEvidence>,
 ): ExecutableSurfaceInvocation[] {
-  const policiesByPath = new Map(
-    input.securityPolicies.map((policy) => [policy.path, policy]),
-  );
   const deduplicated = new Map<
     string,
     Omit<ExecutableSurfaceInvocation, "occurrenceOrdinal">
   >();
-  for (const evidence of collectHelperCommandEvidence(input.documents)) {
+  for (const evidence of commands) {
     const resolved = resolveHelperCommandEvidence(
       evidence,
       input.repositoryPathStates,
@@ -900,17 +882,22 @@ function collectStaticSurfaceReferences(
       (artifactPath) =>
         artifactPath.startsWith("tools/") &&
         hasSupportedHelperExtension(artifactPath),
-    );
+    )
+    .map((targetPath) => ({
+      targetPath,
+      pattern: repositoryToolPattern(targetPath),
+    }));
   for (const document of input.documents.filter(
     (candidate) => candidate.artifact.markdownParserEligible,
   )) {
     for (let index = 0; index < document.lines.length; index += 1) {
       const line = document.lines[index] ?? "";
-      for (const toolPath of repositoryToolPaths) {
-        if (!containsExactRepositoryPath(line, toolPath)) continue;
+      if (!line.includes("tools/")) continue;
+      for (const { targetPath, pattern } of repositoryToolPaths) {
+        if (!pattern.test(line)) continue;
         const row = {
           sourcePath: document.artifact.path,
-          targetPath: toolPath,
+          targetPath,
           line: index + 1,
         };
         references.set(
@@ -928,11 +915,11 @@ function collectStaticSurfaceReferences(
   );
 }
 
-function containsExactRepositoryPath(line: string, repositoryPath: string) {
+function repositoryToolPattern(repositoryPath: string): RegExp {
   const escaped = repositoryPath.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   return new RegExp(
     `(?:^|[^A-Za-z0-9_.-])${escaped}(?=$|[^A-Za-z0-9_./-]|\\.(?:\\s|$))`,
-  ).test(line);
+  );
 }
 
 function collectReachability(
@@ -1102,11 +1089,6 @@ function semanticInvocationBaseKey(
     invocation.normalizedTarget ?? invocation.rawTarget,
     invocation.resolution,
   ].join("\0");
-}
-
-function boundedSnippet(snippet: string): string {
-  const normalized = snippet.replace(/\s+/g, " ").trim();
-  return normalized.length <= 240 ? normalized : `${normalized.slice(0, 239)}…`;
 }
 
 function inventoryFingerprint(value: object): string {

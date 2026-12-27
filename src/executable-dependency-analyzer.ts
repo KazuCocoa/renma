@@ -1,8 +1,11 @@
 import { compareUtf16CodeUnits } from "./canonical-json.js";
 import type { Artifact } from "./types/artifact.js";
 import type { ParsedDocument } from "./types/metadata.js";
-import { collectHelperCommandEvidence } from "./helper-command-evidence.js";
-import { hasSupportedHelperExtension } from "./helper-command-evidence.js";
+import {
+  collectHelperCommandEvidence,
+  type HelperCommandEvidence,
+  hasSupportedHelperExtension,
+} from "./helper-command-evidence.js";
 import { JS_TS_EXECUTABLE_DEPENDENCY_ANALYZER } from "./executable-dependency-js-ts.js";
 import { PYTHON_EXECUTABLE_DEPENDENCY_ANALYZER } from "./executable-dependency-python.js";
 import { SHELL_EXECUTABLE_DEPENDENCY_ANALYZER } from "./executable-dependency-shell.js";
@@ -52,7 +55,7 @@ export const BUILT_IN_EXECUTABLE_DEPENDENCY_ANALYZERS: readonly ExecutableDepend
 /** Identify the existing inventory surface candidates before path-state resolution. */
 export function executableSurfaceArtifacts(
   artifacts: readonly Artifact[],
-  documents: readonly ParsedDocument[],
+  commands: readonly HelperCommandEvidence[],
   explicitlyReferencedPaths: ReadonlySet<string> = new Set(),
 ): Artifact[] {
   const artifactsByPath = new Map(
@@ -68,7 +71,7 @@ export function executableSurfaceArtifacts(
       paths.add(artifact.path);
     }
   }
-  for (const evidence of collectHelperCommandEvidence(documents)) {
+  for (const evidence of commands) {
     if (evidence.pathResolution.kind !== "candidate") continue;
     if (artifactsByPath.has(evidence.pathResolution.path)) {
       paths.add(evidence.pathResolution.path);
@@ -99,7 +102,7 @@ export function collectExecutableDependencyCandidates(
   const occurrences = new Map<string, ExecutableDependencyCandidate>();
   for (const artifact of executableSurfaceArtifacts(
     artifacts,
-    documents,
+    collectHelperCommandEvidence(documents),
     explicitlyReferencedPaths,
   )) {
     for (const analyzer of BUILT_IN_EXECUTABLE_DEPENDENCY_ANALYZERS) {

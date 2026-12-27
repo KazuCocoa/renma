@@ -1,4 +1,9 @@
+import { POWERSHELL_HELPER_EXTENSION } from "./executable-path-contract.js";
 import path from "node:path";
+import {
+  boundedSnippet,
+  normalizeRelativeTarget,
+} from "./executable-dependency-evidence.js";
 
 import type {
   ExecutableDependencyAnalyzer,
@@ -6,7 +11,6 @@ import type {
   ExecutableDependencyRelation,
 } from "./executable-dependency-analyzer.js";
 
-const TARGET_EXTENSION = /\.ps1$/iu;
 const STATIC_PATH_FORBIDDEN_RE = /[\0\r\n`*?\[\]{}()$#|;&<>:]/u;
 const PSSCRIPTROOT = "$psscriptroot";
 
@@ -294,39 +298,15 @@ function normalizePowerShellTarget(
   specifier: PowerShellWord,
 ): { path?: string; unsafe: boolean } | undefined {
   const value = specifier.value;
-  let repositoryRelative: string;
-  if (hasPowerShellScriptRootAnchor(value)) {
-    if (specifier.quote === "'") return undefined;
-    const suffix = value.slice(PSSCRIPTROOT.length + 1);
-    if (!isStaticPowerShellPath(suffix)) return undefined;
-    repositoryRelative = path.posix.join(
-      path.posix.dirname(sourcePath),
-      suffix.replace(/\\/gu, "/"),
-    );
-  } else {
-    const normalizedSeparators = value.replace(/\\/gu, "/");
-    if (
-      (!normalizedSeparators.startsWith("./") &&
-        !normalizedSeparators.startsWith("../")) ||
-      !isStaticPowerShellPath(value)
-    ) {
-      return undefined;
-    }
-    repositoryRelative = path.posix.join(
-      path.posix.dirname(sourcePath),
-      normalizedSeparators,
-    );
-  }
-  if (!TARGET_EXTENSION.test(value)) return undefined;
-  const normalized = path.posix.normalize(repositoryRelative);
-  if (
-    normalized === ".." ||
-    normalized.startsWith("../") ||
-    path.posix.isAbsolute(normalized)
-  ) {
-    return { unsafe: true };
-  }
-  return { path: normalized, unsafe: false };
+  if (!POWERSHELL_HELPER_EXTENSION.test(value)) return undefined;
+  const anchored = hasPowerShellScriptRootAnchor(value);
+  if (anchored && specifier.quote === "'") return undefined;
+  const relative = anchored ? value.slice(PSSCRIPTROOT.length + 1) : value;
+  if (!isStaticPowerShellPath(relative)) return undefined;
+  const target = relative.replace(/\\/gu, "/");
+  if (!anchored && !target.startsWith("./") && !target.startsWith("../"))
+    return undefined;
+  return normalizeRelativeTarget(sourcePath, target);
 }
 
 function hasPowerShellScriptRootAnchor(value: string): boolean {
@@ -338,9 +318,4 @@ function hasPowerShellScriptRootAnchor(value: string): boolean {
 
 function isStaticPowerShellPath(value: string): boolean {
   return value.length > 0 && !STATIC_PATH_FORBIDDEN_RE.test(value);
-}
-
-function boundedSnippet(value: string): string {
-  const normalized = value.replace(/\s+/gu, " ").trim();
-  return normalized.length <= 240 ? normalized : `${normalized.slice(0, 239)}…`;
 }
