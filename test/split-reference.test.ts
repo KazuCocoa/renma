@@ -142,7 +142,7 @@ test("suggest-semantic-split builds a platform-neutral prompt that asks for infe
   );
   assert.ok(
     semanticSplitReviewBundle.context.siblingFiles.some((file) =>
-      file.path.endsWith("references/index.md"),
+      file.path.endsWith(path.join("references", "index.md")),
     ),
   );
 });

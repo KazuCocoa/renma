@@ -797,7 +797,7 @@ test("structured command invocations preserve POSIX and Windows argv", async () 
   );
   assert.deepEqual(inspectAction?.invocation.args, [
     "inspect",
-    target,
+    target.split(path.sep).join("/"),
     "--format",
     "json",
   ]);

@@ -530,7 +530,17 @@ test("bom markdown is a compact human-review report", async () => {
 });
 
 test("bom markdown escapes repository-derived table cells", async () => {
-  const report = await bom(await markdownEscapingFixture());
+  const directory = process.platform === "win32" ? "pipe-dir" : "pipe|dir";
+  const report = await bom(await markdownEscapingFixture(directory));
+  // Windows cannot create a path containing a pipe. Exercise the renderer
+  // with that character in the report instead.
+  const context = report.assets.find(
+    (asset) => asset.id === "context.testing.pipe",
+  );
+  assert.ok(context);
+  assert.equal(context.sourcePath, `contexts/${directory}/boundary.md`);
+  if (process.platform === "win32")
+    context.sourcePath = "contexts/pipe|dir/boundary.md";
   report.readiness.checks = report.readiness.checks.map((check, index) =>
     index === 0
       ? { ...check, summary: "readiness|summary\rone\r\ntwo\nthree" }
@@ -955,7 +965,7 @@ async function declaredDependencyPathFixture(options: {
   return root;
 }
 
-async function markdownEscapingFixture(): Promise<string> {
+async function markdownEscapingFixture(directory: string): Promise<string> {
   const root = await fixture();
   await mkdir(path.join(root, "skills", "pipe-skill"), { recursive: true });
   await writeFile(
@@ -968,7 +978,7 @@ async function markdownEscapingFixture(): Promise<string> {
         "owner: qa|platform",
         "status: stable",
         "requires_context:",
-        "  - contexts/pipe|dir/boundary.md",
+        `  - contexts/${directory}/boundary.md`,
         "  - context.testing.missing|pipe",
         "---",
         "# Pipe Skill",
@@ -997,9 +1007,9 @@ async function markdownEscapingFixture(): Promise<string> {
       ].join("\n"),
     ),
   );
-  await mkdir(path.join(root, "contexts", "pipe|dir"), { recursive: true });
+  await mkdir(path.join(root, "contexts", directory), { recursive: true });
   await writeFile(
-    path.join(root, "contexts", "pipe|dir", "boundary.md"),
+    path.join(root, "contexts", directory, "boundary.md"),
     [
       "---",
       "id: context.testing.pipe",
