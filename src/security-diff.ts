@@ -21,12 +21,7 @@ interface SecurityPostureDelta {
   resolved: SecurityPostureSummary;
 }
 
-interface PolicyBooleanDelta {
-  true: number;
-  false: number;
-  unspecified: number;
-}
-
+type PolicyBooleanDelta = PolicyBooleanCounts;
 type ExternalUploadGovernanceDelta = ExternalUploadGovernanceCounts;
 
 interface SecurityPolicyInventoryDelta {
@@ -124,39 +119,6 @@ function deltaProfileCounts(
   };
 }
 
-export function zeroSecurityPolicyInventoryDelta(): SecurityPolicyInventoryDelta {
-  return {
-    totalPolicyAssets: 0,
-    assetsWithLocalPolicyMetadata: 0,
-    assetsWithInheritedPolicy: 0,
-    assetsWithEffectivePolicy: 0,
-    assetsWithoutEffectivePolicy: 0,
-    policySources: {
-      local: 0,
-      security_profile: 0,
-      repository_config: 0,
-      owning_skill: 0,
-      owning_asset: 0,
-    },
-    networkAllowed: zeroPolicyBooleanDelta(),
-    externalUploadAllowed: zeroPolicyBooleanDelta(),
-    externalUploadGovernance: zeroExternalUploadGovernanceDelta(),
-    secretsAllowed: zeroPolicyBooleanDelta(),
-    humanApprovalRequired: zeroPolicyBooleanDelta(),
-    approvedNetworkDestinationCount: 0,
-    approvedUploadDestinationCount: 0,
-    forbiddenInputCount: 0,
-    disallowedCommandCount: 0,
-    securityProfiles: {
-      referenced: 0,
-      resolved: 0,
-      missing: 0,
-      cyclic: 0,
-      none: 0,
-    },
-  };
-}
-
 function deltaSecurityPolicyInventory(
   to: SecurityPolicyInventorySummary,
   from: SecurityPolicyInventorySummary,
@@ -209,24 +171,6 @@ function deltaSecurityPolicyInventory(
       to.securityProfiles,
       from.securityProfiles,
     ),
-  };
-}
-
-function zeroPolicyBooleanDelta(): PolicyBooleanDelta {
-  return {
-    true: 0,
-    false: 0,
-    unspecified: 0,
-  };
-}
-
-function zeroExternalUploadGovernanceDelta(): ExternalUploadGovernanceDelta {
-  return {
-    denied: 0,
-    allowedApprovalRequired: 0,
-    allowedNoApprovalRequired: 0,
-    allowedApprovalUnspecified: 0,
-    unspecified: 0,
   };
 }
 

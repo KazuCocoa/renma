@@ -24,13 +24,6 @@ export interface PolicyBooleanCounts {
   unspecified: number;
 }
 
-type ExternalUploadGovernanceState =
-  | "denied"
-  | "allowed_approval_required"
-  | "allowed_no_approval_required"
-  | "allowed_approval_unspecified"
-  | "unspecified";
-
 export interface ExternalUploadGovernanceCounts {
   denied: number;
   allowedApprovalRequired: number;
@@ -232,13 +225,11 @@ export function summarizeSecurityPolicyAssetEvidence(
       summary.externalUploadAllowed,
       policy.externalUploadAllowed,
     );
-    countExternalUploadGovernance(
-      summary.externalUploadGovernance,
-      externalUploadGovernanceState(
-        policy.externalUploadAllowed,
-        policy.humanApprovalRequired,
-      ),
+    const uploadKey = externalUploadGovernanceKey(
+      policy.externalUploadAllowed,
+      policy.humanApprovalRequired,
     );
+    summary.externalUploadGovernance[uploadKey] += 1;
     countPolicyBoolean(summary.secretsAllowed, policy.secretsAllowed);
     countPolicyBoolean(
       summary.humanApprovalRequired,
@@ -526,38 +517,15 @@ function zeroExternalUploadGovernanceCounts(): ExternalUploadGovernanceCounts {
   };
 }
 
-function externalUploadGovernanceState(
+function externalUploadGovernanceKey(
   externalUploadAllowed: boolean | null | undefined,
   humanApprovalRequired: boolean | null | undefined,
-): ExternalUploadGovernanceState {
+): keyof ExternalUploadGovernanceCounts {
   if (externalUploadAllowed === false) return "denied";
   if (externalUploadAllowed !== true) return "unspecified";
-  if (humanApprovalRequired === true) return "allowed_approval_required";
-  if (humanApprovalRequired === false) return "allowed_no_approval_required";
-  return "allowed_approval_unspecified";
-}
-
-function countExternalUploadGovernance(
-  counts: ExternalUploadGovernanceCounts,
-  state: ExternalUploadGovernanceState,
-): void {
-  switch (state) {
-    case "denied":
-      counts.denied += 1;
-      break;
-    case "allowed_approval_required":
-      counts.allowedApprovalRequired += 1;
-      break;
-    case "allowed_no_approval_required":
-      counts.allowedNoApprovalRequired += 1;
-      break;
-    case "allowed_approval_unspecified":
-      counts.allowedApprovalUnspecified += 1;
-      break;
-    case "unspecified":
-      counts.unspecified += 1;
-      break;
-  }
+  if (humanApprovalRequired === true) return "allowedApprovalRequired";
+  if (humanApprovalRequired === false) return "allowedNoApprovalRequired";
+  return "allowedApprovalUnspecified";
 }
 
 function countPolicyBoolean(
@@ -602,24 +570,15 @@ function countSecurityProfile(
 
   switch (asset.profileResolution) {
     case "missing":
-      summary.securityProfiles.missing += 1;
-      break;
     case "cyclic":
-      summary.securityProfiles.cyclic += 1;
-      break;
     case "resolved":
-      summary.securityProfiles.resolved += 1;
-      break;
     case "none":
-      summary.securityProfiles.none += 1;
-      break;
+      summary.securityProfiles[asset.profileResolution] += 1;
   }
 }
 
-function normalizeEffectivePolicy(
-  policy: SecurityPolicy,
-): EffectiveSecurityPolicyEvidence {
-  const summary = {
+function normalizedPolicyValues(policy: SecurityPolicy) {
+  return {
     allowedData: normalizeStringList([
       ...(policy.allowedDataClass ? [policy.allowedDataClass] : []),
       ...policy.allowedData,
@@ -637,6 +596,12 @@ function normalizeEffectivePolicy(
     ),
     disallowedCommands: normalizeStringList(policy.disallowedCommands),
   };
+}
+
+function normalizeEffectivePolicy(
+  policy: SecurityPolicy,
+): EffectiveSecurityPolicyEvidence {
+  const summary = normalizedPolicyValues(policy);
   return {
     fingerprint: `sha256:${createHash("sha256")
       .update(JSON.stringify(summary))
@@ -655,22 +620,7 @@ function normalizeDeclaredPolicy(
     invalidDeclared: [...policy.invalidDeclared].sort((left, right) =>
       compareUtf16CodeUnits(left, right),
     ),
-    allowedData: normalizeStringList([
-      ...(policy.allowedDataClass ? [policy.allowedDataClass] : []),
-      ...policy.allowedData,
-    ]),
-    forbiddenInputs: normalizeStringList(policy.forbiddenInputs),
-    networkAllowed: policy.networkAllowed ?? null,
-    externalUploadAllowed: policy.externalUploadAllowed ?? null,
-    secretsAllowed: policy.secretsAllowed ?? null,
-    humanApprovalRequired: policy.humanApprovalRequired ?? null,
-    approvedNetworkDestinations: normalizeStringList(
-      policy.approvedNetworkDestinations,
-    ),
-    approvedUploadDestinations: normalizeStringList(
-      policy.approvedUploadDestinations,
-    ),
-    disallowedCommands: normalizeStringList(policy.disallowedCommands),
+    ...normalizedPolicyValues(policy),
   };
 }
 
