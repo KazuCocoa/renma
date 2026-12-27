@@ -2,17 +2,12 @@ import { securitySummaryLines } from "../renderers/security-summary.js";
 import { stableAssets, compareEdgesWithSource } from "../graph-order.js";
 import { compareUtf16CodeUnits } from "../canonical-json.js";
 import packageJson from "../../package.json" with { type: "json" };
-import { graphFromRepositorySnapshot } from "./graph.js";
 import type { GraphEdge } from "../graph-report.js";
 import {
   type ReadinessLevel,
   type ReadinessReport,
 } from "../readiness-report.js";
-import {
-  buildReadinessReport,
-  readinessDiagnosticsFromRepositorySnapshot,
-} from "./readiness.js";
-import { scanFromRepositorySnapshot } from "../scanner.js";
+import { projectReadiness } from "./readiness.js";
 import {
   zeroExecutableSurfaceInventory,
   type ExecutableSurfaceInventory,
@@ -200,32 +195,12 @@ export function buildBomReport(
   snapshot: RepositorySnapshot,
   options: BomBuildOptions = {},
 ): BomReport {
-  const graphReport = graphFromRepositorySnapshot(snapshot);
-  const scanResult = scanFromRepositorySnapshot(
+  const { graphReport, scanResult, readinessReport } = projectReadiness(
     snapshot,
+    { includeSkillDiscovery: false },
     options.evaluationDate === undefined
-      ? { includeSkillDiscoveryDiagnostics: false }
-      : {
-          evaluationDate: options.evaluationDate,
-          includeSkillDiscoveryDiagnostics: false,
-        },
-  );
-  const readinessReport = buildReadinessReport(
-    graphReport,
-    scanResult.findings,
-    readinessDiagnosticsFromRepositorySnapshot(
-      snapshot,
-      scanResult.rawDiagnostics,
-      { includeSkillDiscovery: false },
-    ),
-    scanResult.contextLens,
-    scanResult.securityPolicyInventory,
-    scanResult.agentSkills,
-    undefined,
-    {
-      inspectionCoverage: scanResult.inspectionCoverage,
-      suppressedFindings: scanResult.suppressedFindings,
-    },
+      ? {}
+      : { evaluationDate: options.evaluationDate },
   );
   const dependencies = graphReport.edges
     .toSorted(compareEdgesWithSource)

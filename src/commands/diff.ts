@@ -25,13 +25,9 @@ import { promisify } from "node:util";
 import { execFile as execFileCallback } from "node:child_process";
 import { CLI_EXIT, CliUserError } from "../cli-errors.js";
 import { normalizeDependencyReference } from "../dependency-resolution.js";
-import { graphFromRepositorySnapshot } from "./graph.js";
 import type { GraphReport } from "../graph-report.js";
 import { type ReadinessReport } from "../readiness-report.js";
-import {
-  buildReadinessReport,
-  readinessDiagnosticsFromRepositorySnapshot,
-} from "./readiness.js";
+import { projectReadiness } from "./readiness.js";
 import {
   buildSecurityDiffSummary,
   type SecurityDiffSummary,
@@ -93,7 +89,6 @@ import {
   buildScanBoundaryDiff,
   type ScanBoundaryDiff,
 } from "../scan-boundary-diff.js";
-import { scanFromRepositorySnapshot } from "../scanner.js";
 import {
   buildQualityPolicyDiff,
   QUALITY_POLICY_DIFF_SCHEMA_VERSION,
@@ -1171,27 +1166,10 @@ function projectDiffSnapshot(
   snapshot: DiffSnapshot;
   effectiveBoundary?: EffectiveCiScanBoundaryEvidence;
 } {
-  const graphReport = graphFromRepositorySnapshot(repositorySnapshot);
-  const scanResult = scanFromRepositorySnapshot(repositorySnapshot, {
-    includeSkillDiscoveryDiagnostics: false,
-    ...(enforcementSuppressions ? { enforcementSuppressions } : {}),
-  });
-  const readinessReport = buildReadinessReport(
-    graphReport,
-    scanResult.findings,
-    readinessDiagnosticsFromRepositorySnapshot(
-      repositorySnapshot,
-      scanResult.rawDiagnostics,
-      { includeSkillDiscovery: false },
-    ),
-    scanResult.contextLens,
-    scanResult.securityPolicyInventory,
-    scanResult.agentSkills,
-    undefined,
-    {
-      inspectionCoverage: scanResult.inspectionCoverage,
-      suppressedFindings: scanResult.suppressedFindings,
-    },
+  const { graphReport, scanResult, readinessReport } = projectReadiness(
+    repositorySnapshot,
+    { includeSkillDiscovery: false },
+    enforcementSuppressions ? { enforcementSuppressions } : {},
   );
   return {
     snapshot: {

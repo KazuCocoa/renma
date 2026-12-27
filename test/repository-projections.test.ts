@@ -241,6 +241,13 @@ test("Readiness omits Skill Discovery preparation when its projection is exclude
   const second = readinessFromRepositorySnapshot(snapshot, {
     includeSkillDiscovery: false,
   });
+  const bom = buildBomReport(snapshot, { omitGeneratedAt: true });
+  assert.equal(bom.readiness.score, first.score);
+  assert.equal(bom.readiness.level, first.level);
+  assert.deepEqual(
+    bom.readiness.checks,
+    first.checks.filter((check) => !check.id.startsWith("discovery.")),
+  );
 
   assert.equal(parseCount, snapshot.scannedFileCount);
   assert.equal(projectionCounts.has("skill-discovery"), false);

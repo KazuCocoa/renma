@@ -22,7 +22,10 @@ import {
   zeroContextLensSummary,
   type ContextLensSummary,
 } from "../context-lens.js";
-import { scanFromRepositorySnapshot } from "../scanner.js";
+import {
+  scanFromRepositorySnapshot,
+  type ScanBuilderOptions,
+} from "../scanner.js";
 import { summarizeSecurityPosture } from "../security-posture.js";
 import {
   zeroSecurityPolicyInventorySummary,
@@ -141,8 +144,21 @@ export function readinessFromRepositorySnapshot(
   snapshot: RepositorySnapshot,
   projectionOptions: ReadinessProjectionOptions = {},
 ): ReadinessReport {
+  return projectReadiness(snapshot, projectionOptions).readinessReport;
+}
+
+/** BOM and diff also consume the graph and scan used to build readiness. */
+export function projectReadiness(
+  snapshot: RepositorySnapshot,
+  projectionOptions: ReadinessProjectionOptions,
+  scanOptions: Pick<
+    ScanBuilderOptions,
+    "evaluationDate" | "enforcementSuppressions"
+  > = {},
+) {
   const graphReport = graphFromRepositorySnapshot(snapshot);
   const scanResult = scanFromRepositorySnapshot(snapshot, {
+    ...scanOptions,
     includeSkillDiscoveryDiagnostics: false,
   });
   const diagnostics = readinessDiagnosticsFromRepositorySnapshot(
@@ -150,7 +166,7 @@ export function readinessFromRepositorySnapshot(
     scanResult.rawDiagnostics,
     projectionOptions,
   );
-  return buildReadinessReport(
+  const readinessReport = buildReadinessReport(
     graphReport,
     scanResult.findings,
     diagnostics,
@@ -165,6 +181,7 @@ export function readinessFromRepositorySnapshot(
       suppressedFindings: scanResult.suppressedFindings,
     },
   );
+  return { graphReport, scanResult, readinessReport };
 }
 
 /** Build the authoritative Readiness diagnostic collection for one snapshot. */
