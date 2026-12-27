@@ -203,9 +203,92 @@ function sourceDependencies(
   );
 }
 
+type RelatedAsset = CompositionAsset & { direct: boolean };
+
+interface ReachedAsset {
+  asset: Asset;
+  required: boolean;
+  optional: boolean;
+  direct: boolean;
+}
+
 interface TraversalState {
   asset: Asset;
+  identity: string;
   membership: CompositionMembership;
+}
+
+/** Both directions visit each asset once per membership, even in cycles. */
+export function startCompositionTraversal(root: Asset) {
+  const reached = new Map<string, ReachedAsset>();
+  const queue: TraversalState[] = [];
+
+  function visit(
+    asset: Asset,
+    membership: CompositionMembership,
+    direct: boolean,
+  ) {
+    const identity = compositionAssetIdentity(asset);
+    let entry = reached.get(identity);
+    if (!entry) {
+      entry = { asset, required: false, optional: false, direct };
+      reached.set(identity, entry);
+    } else {
+      entry.asset = asset;
+      entry.direct ||= direct;
+    }
+    if (!entry[membership]) {
+      entry[membership] = true;
+      queue.push({ asset, identity, membership });
+    }
+    return identity;
+  }
+
+  const rootId = visit(root, "required", false);
+
+  function results() {
+    const required: RelatedAsset[] = [];
+    const optional: RelatedAsset[] = [];
+    for (const [identity, entry] of reached) {
+      if (identity === rootId) continue;
+      // Required paths win classification without losing a direct optional link.
+      const assets = entry.required ? required : optional;
+      assets.push(compositionAsset(entry.asset, entry.direct));
+    }
+    return {
+      required: required.sort(compareCompositionAssets),
+      optional: optional.sort(compareCompositionAssets),
+    };
+  }
+
+  // The iterator includes states appended by visit during traversal.
+  return { rootId, reached, states: queue.values(), visit, results };
+}
+
+/** Omit the binding summary entirely when no declaration carries binding evidence. */
+export function summarizeBindings<
+  T extends Pick<CompositionProvenanceEdge, "bindings" | "bindingDiagnostics">,
+>(
+  edges: readonly T[],
+  membershipOf: (edge: T) => CompositionMembership,
+): Pick<DeclaredCompositionReport, "bindingSatisfaction"> {
+  let hasBindings = false;
+  let requiredSatisfied = true;
+  let optionalSatisfied = true;
+  for (const edge of edges) {
+    if (!edge.bindings?.length && !edge.bindingDiagnostics?.length) continue;
+    hasBindings = true;
+    if (
+      edge.bindingDiagnostics?.length ||
+      edge.bindings?.some((binding) => !binding.satisfied)
+    ) {
+      if (membershipOf(edge) === "required") requiredSatisfied = false;
+      else optionalSatisfied = false;
+    }
+  }
+  return hasBindings
+    ? { bindingSatisfaction: { requiredSatisfied, optionalSatisfied } }
+    : {};
 }
 
 interface CompositionCycleGroup {
@@ -273,31 +356,20 @@ export function resolveDeclaredCompositionFromIndex(
   rootReference: string,
   options: { evaluationDate?: string | Date } = {},
 ): DeclaredCompositionReport {
-  const root = resolveRoot(index, rootReference);
-  const reached = new Map<string, Set<CompositionMembership>>();
-  const reachedAssets = new Map<string, Asset>();
+  const root = resolveTraversalStart(index, rootReference, "composition root");
+  const traversal = startCompositionTraversal(root);
+  const { rootId, reached } = traversal;
   const edgeIdentities = new Map<
     CompositionProvenanceEdge,
     { from: string; to: string }
   >();
-  const directIds = new Set<string>();
-  const processed = new Set<string>();
-  const queue: TraversalState[] = [{ asset: root, membership: "required" }];
   const provenanceEdges: CompositionProvenanceEdge[] = [];
   const unresolvedRequired: CompositionResolutionIssue[] = [];
   const unresolvedOptional: CompositionResolutionIssue[] = [];
   const kindMismatches: CompositionKindMismatch[] = [];
   const recordedTransitions = new Set<string>();
-  reached.set(compositionAssetIdentity(root), new Set(["required"]));
-  reachedAssets.set(compositionAssetIdentity(root), root);
 
-  for (let cursor = 0; cursor < queue.length; cursor += 1) {
-    const state = queue[cursor];
-    if (!state) continue;
-    const stateKey = `${compositionAssetIdentity(state.asset)}\0${state.membership}`;
-    if (processed.has(stateKey)) continue;
-    processed.add(stateKey);
-
+  for (const state of traversal.states) {
     for (const dependency of sourceDependencies(index, state.asset)) {
       const relationship = compositionRelationship(dependency, index);
       if (!relationship) continue;
@@ -374,95 +446,44 @@ export function resolveDeclaredCompositionFromIndex(
           ? { declarationIndex: dependency.declarationIndex }
           : {}),
         membership,
-        direct:
-          compositionAssetIdentity(state.asset) ===
-          compositionAssetIdentity(root),
+        direct: state.identity === rootId,
         sourcePath: dependency.sourcePath,
         ...(dependency.evidence ? { evidence: dependency.evidence } : {}),
       };
       provenanceEdges.push(edge);
       edgeIdentities.set(edge, {
-        from: compositionAssetIdentity(state.asset),
-        to: compositionAssetIdentity(target),
+        from: state.identity,
+        to: traversal.visit(target, membership, edge.direct),
       });
-      if (edge.direct) directIds.add(compositionAssetIdentity(target));
-      reachedAssets.set(compositionAssetIdentity(target), target);
-      const memberships =
-        reached.get(compositionAssetIdentity(target)) ?? new Set();
-      if (!memberships.has(membership)) {
-        memberships.add(membership);
-        reached.set(compositionAssetIdentity(target), memberships);
-        queue.push({ asset: target, membership });
-      }
     }
   }
 
   const stableProvenance = provenanceEdges.sort(compareProvenanceEdges);
-
-  const requiredAssets = [...reached]
-    .filter(
-      ([assetId, memberships]) =>
-        assetId !== compositionAssetIdentity(root) &&
-        memberships.has("required"),
-    )
-    .flatMap(([assetId]) => {
-      const asset = reachedAssets.get(assetId);
-      return asset
-        ? [
-            compositionAsset(
-              asset,
-              directIds.has(compositionAssetIdentity(asset)),
-            ),
-          ]
-        : [];
-    })
-    .sort(compareCompositionAssets);
-  const optionalAssets = [...reached]
-    .filter(([assetId, memberships]) => {
-      return (
-        assetId !== compositionAssetIdentity(root) &&
-        memberships.has("optional") &&
-        !memberships.has("required")
-      );
-    })
-    .flatMap(([assetId]) => {
-      const asset = reachedAssets.get(assetId);
-      return asset
-        ? [
-            compositionAsset(
-              asset,
-              directIds.has(compositionAssetIdentity(asset)),
-            ),
-          ]
-        : [];
-    })
-    .sort(compareCompositionAssets);
+  const { required: requiredAssets, optional: optionalAssets } =
+    traversal.results();
   const requiredCycles = compositionCycles(
     stableProvenance,
     "required",
     edgeIdentities,
-    reachedAssets,
+    reached,
   );
   const requiredCycleKeys = new Set(requiredCycles.map(cycleIdentity));
   const optionalCycles = compositionCycles(
     stableProvenance,
     "optional",
     edgeIdentities,
-    reachedAssets,
+    reached,
   ).filter((cycle) => !requiredCycleKeys.has(cycleIdentity(cycle)));
   const conflicts = compositionConflicts(
     index,
-    root,
     reached,
     stableProvenance,
-    reachedAssets,
     edgeIdentities,
   );
   const evaluationDate = evaluationIsoDate(options.evaluationDate);
   const governance = compositionGovernanceFindings(
-    reachedAssets,
-    root,
     reached,
+    rootId,
     evaluationDate,
   );
   const requiredMismatch = kindMismatches.some(
@@ -480,33 +501,16 @@ export function resolveDeclaredCompositionFromIndex(
       isLifecycleUsable(root.metadata.status),
   );
 
-  const boundRelationships = [
-    ...stableProvenance,
-    ...unresolvedRequired,
-    ...unresolvedOptional,
-    ...kindMismatches,
-  ].filter((edge) => edge.bindings?.length || edge.bindingDiagnostics?.length);
   return {
-    ...(boundRelationships.length
-      ? {
-          bindingSatisfaction: {
-            requiredSatisfied: boundRelationships
-              .filter((edge) => edge.membership === "required")
-              .every(
-                (edge) =>
-                  !edge.bindingDiagnostics?.length &&
-                  (edge.bindings ?? []).every((binding) => binding.satisfied),
-              ),
-            optionalSatisfied: boundRelationships
-              .filter((edge) => edge.membership === "optional")
-              .every(
-                (edge) =>
-                  !edge.bindingDiagnostics?.length &&
-                  (edge.bindings ?? []).every((binding) => binding.satisfied),
-              ),
-          },
-        }
-      : {}),
+    ...summarizeBindings(
+      [
+        ...stableProvenance,
+        ...unresolvedRequired,
+        ...unresolvedOptional,
+        ...kindMismatches,
+      ],
+      (edge) => edge.membership,
+    ),
     root: compositionAsset(root),
     requiredAssets,
     optionalAssets,
@@ -1071,16 +1075,17 @@ function fallbackEvidence(dependency: Dependency): Evidence {
   };
 }
 
-function resolveRoot(
+export function resolveTraversalStart(
   index: DeclaredCompositionIndex,
   reference: string,
+  role: "composition root" | "impact focus",
 ): Asset {
   const normalized = normalizeDependencyReference(reference);
   const root =
     index.assetsByPath.get(normalized) ?? index.assetsById.get(reference);
   if (!root) {
     throw new Error(
-      `Declared composition root did not match any asset id or source path: ${reference}`,
+      `Declared ${role} did not match any asset id or source path: ${reference}`,
     );
   }
   return root;
@@ -1173,7 +1178,7 @@ export function isCompositionRelationship(
   );
 }
 
-function propagatedMembership(
+export function propagatedMembership(
   current: CompositionMembership,
   dependency: Dependency,
   relationship: CompositionRelationship,
@@ -1285,10 +1290,7 @@ function resolutionIssue(
   };
 }
 
-export function compositionAsset(
-  asset: Asset,
-  direct: boolean,
-): CompositionAsset & { direct: boolean };
+export function compositionAsset(asset: Asset, direct: boolean): RelatedAsset;
 export function compositionAsset(asset: Asset): CompositionAsset;
 export function compositionAsset(
   asset: Asset,
@@ -1317,7 +1319,7 @@ function compositionCycles(
     CompositionProvenanceEdge,
     { from: string; to: string }
   >,
-  assets: ReadonlyMap<string, Asset>,
+  reached: ReadonlyMap<string, ReachedAsset>,
 ): CompositionCycle[] {
   const edges = provenanceEdges.filter(
     (edge) => edge.membership === membership,
@@ -1335,7 +1337,7 @@ function compositionCycles(
       return {
         membership,
         assetIds: assetIds
-          .map((id) => assets.get(id)!.id)
+          .map((id) => reached.get(id)!.asset.id)
           .sort(compareUtf16CodeUnits),
         edges: edges
           .filter(
@@ -1356,39 +1358,29 @@ function compositionCycles(
 
 function compositionConflicts(
   index: DeclaredCompositionIndex,
-  root: Asset,
-  reached: Map<string, Set<CompositionMembership>>,
+  reached: ReadonlyMap<string, ReachedAsset>,
   provenanceEdges: CompositionProvenanceEdge[],
-  reachedAssets: ReadonlyMap<string, Asset>,
   edgeIdentities: ReadonlyMap<
     CompositionProvenanceEdge,
     { from: string; to: string }
   >,
 ): { required: CompositionConflict[]; optional: CompositionConflict[] } {
-  const included = new Set<string>([
-    compositionAssetIdentity(root),
-    ...reached.keys(),
-  ]);
   const declarationsByPair = new Map<
     string,
     CompositionConflictDeclaration[]
   >();
 
-  for (const sourceId of [...included].sort(compareUtf16CodeUnits)) {
+  for (const sourceId of [...reached.keys()].sort(compareUtf16CodeUnits)) {
     for (const dependency of sourceDependencies(
       index,
-      reachedAssets.get(sourceId)!,
+      reached.get(sourceId)!.asset,
     )) {
       if (dependency.kind !== "conflicts") continue;
       const target = resolveIndexedTarget(dependency, index);
-      if (
-        !target ||
-        !included.has(compositionAssetIdentity(target)) ||
-        sourceId === compositionAssetIdentity(target)
-      ) {
-        continue;
-      }
-      const key = normalizedPairKey(sourceId, compositionAssetIdentity(target));
+      if (!target) continue;
+      const targetId = compositionAssetIdentity(target);
+      if (!reached.has(targetId) || sourceId === targetId) continue;
+      const key = normalizedPairKey(sourceId, targetId);
       declarationsByPair.set(key, [
         ...(declarationsByPair.get(key) ?? []),
         {
@@ -1408,14 +1400,13 @@ function compositionConflicts(
   const optional: CompositionConflict[] = [];
   for (const [key, declarations] of declarationsByPair) {
     const [left, right] = key.split("\0") as [string, string];
+    const leftEntry = reached.get(left)!;
+    const rightEntry = reached.get(right)!;
     const membership =
-      assetMembership(left, root, reached) === "required" &&
-      assetMembership(right, root, reached) === "required"
-        ? "required"
-        : "optional";
+      leftEntry.required && rightEntry.required ? "required" : "optional";
     const conflict: CompositionConflict = {
-      left: reachedAssets.get(left)!.id,
-      right: reachedAssets.get(right)!.id,
+      left: leftEntry.asset.id,
+      right: rightEntry.asset.id,
       membership,
       declarations: declarations.sort(compareConflictDeclarations),
       leftProvenance: provenanceEdges
@@ -1434,24 +1425,9 @@ function compositionConflicts(
   };
 }
 
-function assetMembership(
-  assetId: string,
-  root: Asset,
-  reached: Map<string, Set<CompositionMembership>>,
-): CompositionMembership {
-  if (
-    assetId === compositionAssetIdentity(root) ||
-    reached.get(assetId)?.has("required")
-  ) {
-    return "required";
-  }
-  return "optional";
-}
-
 function compositionGovernanceFindings(
-  reachedAssets: ReadonlyMap<string, Asset>,
-  root: Asset,
-  reached: Map<string, Set<CompositionMembership>>,
+  reached: ReadonlyMap<string, ReachedAsset>,
+  rootId: string,
   today: string,
 ): {
   freshness: CompositionFreshnessFinding[];
@@ -1459,20 +1435,10 @@ function compositionGovernanceFindings(
 } {
   const freshness: CompositionFreshnessFinding[] = [];
   const lifecycle: CompositionLifecycleFinding[] = [];
-  const governedIds = new Set([
-    compositionAssetIdentity(root),
-    ...reached.keys(),
-  ]);
-  for (const assetId of [...governedIds].sort(compareUtf16CodeUnits)) {
-    const asset = reachedAssets.get(assetId);
-    if (!asset) continue;
-    const membership = assetMembership(
-      compositionAssetIdentity(asset),
-      root,
-      reached,
-    );
-    const isRoot =
-      compositionAssetIdentity(asset) === compositionAssetIdentity(root);
+  for (const assetId of [...reached.keys()].sort(compareUtf16CodeUnits)) {
+    const { asset, required } = reached.get(assetId)!;
+    const membership = required ? "required" : "optional";
+    const isRoot = assetId === rootId;
     const evaluation = evaluateAssetFreshness(asset.metadata, today);
     if (evaluation.expired && evaluation.expiresAt) {
       freshness.push({
@@ -1575,7 +1541,7 @@ function compareDependenciesBySource(
   );
 }
 
-export function compareCompositionAssets(
+function compareCompositionAssets(
   left: Pick<Asset, "id" | "sourcePath">,
   right: Pick<Asset, "id" | "sourcePath">,
 ): number {

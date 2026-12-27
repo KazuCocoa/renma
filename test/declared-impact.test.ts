@@ -203,6 +203,43 @@ test("required impact dominates classification while both route classes retain d
   );
 });
 
+test("a direct optional shortcut stays direct when a required path reaches the same asset", () => {
+  const catalog = makeCatalog(
+    [
+      asset("skill.root", "skill"),
+      asset("context.middle", "context"),
+      asset("context.focus", "context"),
+    ],
+    [
+      dependency("skill.root", "context.focus", "optional_context", 1),
+      dependency("skill.root", "context.middle", "requires_context", 2),
+      dependency("context.middle", "context.focus", "requires_context", 3),
+    ],
+  );
+  const index = prepareDeclaredImpactIndex(catalog);
+  const forward = resolveDeclaredCompositionFromIndex(index, "skill.root");
+  const reverse = resolveDeclaredImpactFromIndex(index, "context.focus");
+
+  assert.deepEqual(forward.optionalAssets, []);
+  assert.deepEqual(reverse.optionalDependents, []);
+  assert.deepEqual(
+    forward.requiredAssets.map(({ id, direct }) => [id, direct]),
+    [
+      ["context.focus", true],
+      ["context.middle", true],
+    ],
+  );
+  assert.deepEqual(
+    reverse.requiredDependents.map(({ id, direct }) => [id, direct]),
+    [
+      ["context.middle", true],
+      ["skill.root", true],
+    ],
+  );
+  assert.equal(forward.provenanceEdges.length, 3);
+  assert.equal(reverse.provenanceEdges.length, 3);
+});
+
 test("incoming index retains invalid resolved declarations without traversing them", () => {
   const catalog = makeCatalog(
     [
