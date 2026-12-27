@@ -532,7 +532,9 @@ test("bom markdown is a compact human-review report", async () => {
 test("bom markdown escapes repository-derived table cells", async () => {
   const report = await bom(await markdownEscapingFixture());
   report.readiness.checks = report.readiness.checks.map((check, index) =>
-    index === 0 ? { ...check, summary: "readiness|summary" } : check,
+    index === 0
+      ? { ...check, summary: "readiness|summary\rone\r\ntwo\nthree" }
+      : check,
   );
   const markdown = formatBomMarkdown(report);
 
@@ -545,7 +547,7 @@ test("bom markdown escapes repository-derived table cells", async () => {
     markdown,
     /\| skill\.testing\.pipe \| requires \| context\.testing\.missing\\\|pipe \| skills\/pipe-skill\/SKILL\.md \|/,
   );
-  assert.match(markdown, /readiness\\\|summary/);
+  assert.match(markdown, /readiness\\\|summary one two three/);
 });
 
 test("bom CLI supports JSON and Markdown formats", async () => {

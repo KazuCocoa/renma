@@ -545,3 +545,33 @@ test("graph and ownership escape delimiters in asset and edge cells", async (t) 
   }
   assert.ok(full.includes("| requires | context.a\\|b | yes | context.a\\|b "));
 });
+
+test("owner line breaks stay inside one Markdown heading and table row", async (t) => {
+  const repo = await RepositoryFixture.create({ testContext: t });
+  const owner = "qa\rteam\r\nand\ndocs";
+  await repo.write(
+    "contexts/demo.md",
+    "---\nid: context.demo\nowner: " +
+      JSON.stringify(owner) +
+      "\n---\n# Demo\n",
+  );
+  const report = await ownership(repo.root);
+  assert.equal(report.owners[0]?.owner, owner);
+  const all = formatOwnershipMarkdown(report);
+  const filtered = formatOwnershipMarkdown(
+    await ownership(repo.root, {}, { owner }),
+  );
+  assert.match(all, /^### qa team and docs$/m);
+  assert.match(filtered, /^## Owner: qa team and docs$/m);
+  for (const output of [
+    all,
+    filtered,
+    formatGraphMarkdown(await graph(repo.root), "full"),
+  ]) {
+    assert.match(
+      output,
+      /^\| context\.demo .* \| qa team and docs \(declared\) \|/m,
+    );
+    assert.doesNotMatch(output, /\r/);
+  }
+});

@@ -16,7 +16,7 @@ export function evidenceLabel(
 }
 
 export function tableText(value: string): string {
-  return value.replace(/\|/g, "\\|").replace(/\r?\n/g, " ");
+  return singleLine(value).replace(/\|/g, "\\|");
 }
 
 export function yesNo(value: boolean): string {
