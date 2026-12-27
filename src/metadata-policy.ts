@@ -1,3 +1,4 @@
+import { mustNotChange, requiresHumanDecision } from "./finding-guidance.js";
 import {
   documentLineEvidence,
   yamlFieldEvidence,
@@ -82,14 +83,12 @@ export function requiredMetadataPolicyDiagnostics(
         message: `Repository metadata policy requires ${definition.policyKey}, but ${serializedKey} is ${presence.state}. Add ${serializedKey} as ${valueGuidance}.`,
         evidence: presence.evidence ?? documentLineEvidence(document, 1),
         repairConstraints: [
-          {
-            kind: "must_not_change",
-            text: "Do not invent a value, infer it from Git, filesystem ownership, CODEOWNERS, nearby files, or inherited metadata, or rewrite the asset automatically.",
-          },
-          {
-            kind: "requires_human_decision",
-            text: `Obtain a reviewed value for repository-required field ${definition.policyKey}.`,
-          },
+          mustNotChange(
+            "Do not invent a value, infer it from Git, filesystem ownership, CODEOWNERS, nearby files, or inherited metadata, or rewrite the asset automatically.",
+          ),
+          requiresHumanDecision(
+            `Obtain a reviewed value for repository-required field ${definition.policyKey}.`,
+          ),
         ],
         verificationSteps: [
           {

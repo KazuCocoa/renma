@@ -1,4 +1,8 @@
 import {
+  allowedChange,
+  mustNotChange,
+  mustPreserve,
+  requiresHumanDecision,
   catalogVerificationSteps,
   scanVerificationStep,
 } from "./finding-guidance.js";
@@ -372,15 +376,9 @@ function expiredAssetFindings(
       remediation:
         "Review the asset with a human owner, then update expires_at, last_reviewed_at, review_cycle, status, or dependent references as appropriate.",
       repairConstraints: [
-        {
-          kind: "must_not_change",
-          text: "Do not infer freshness from file modification time.",
-        },
-        {
-          kind: "must_not_change",
-          text: "Do not introduce runtime context selection.",
-        },
-        { kind: "must_not_change", text: "Do not create prompt packages." },
+        mustNotChange("Do not infer freshness from file modification time."),
+        mustNotChange("Do not introduce runtime context selection."),
+        mustNotChange("Do not create prompt packages."),
       ],
       verificationSteps: [
         ...catalogVerificationSteps(),
@@ -418,15 +416,11 @@ function reviewOverdueAssetFindings(
       remediation:
         "Review the asset with a human owner, then update last_reviewed_at or review_cycle if the guidance is still current.",
       repairConstraints: [
-        {
-          kind: "must_not_change",
-          text: "Do not infer freshness from Git history or file modification time.",
-        },
-        {
-          kind: "must_not_change",
-          text: "Do not introduce runtime context selection.",
-        },
-        { kind: "must_not_change", text: "Do not create prompt packages." },
+        mustNotChange(
+          "Do not infer freshness from Git history or file modification time.",
+        ),
+        mustNotChange("Do not introduce runtime context selection."),
+        mustNotChange("Do not create prompt packages."),
       ],
       verificationSteps: [
         ...catalogVerificationSteps(),
@@ -466,20 +460,13 @@ function duplicateAssetIdFindings(entries: CatalogEntry[]): Finding[] {
       remediation:
         "Give each asset a unique stable id. If the assets represent the same source-of-truth knowledge, merge or deprecate one of them. If they are distinct, rename one id to reflect its actual scope.",
       repairConstraints: [
-        {
-          kind: "must_not_change",
-          text: "Do not introduce runtime context resolution.",
-        },
-        { kind: "must_not_change", text: "Do not create prompt packages." },
-        { kind: "must_not_change", text: "Do not make Renma call an LLM." },
-        {
-          kind: "must_not_change",
-          text: "Do not automatically rewrite ids during scan.",
-        },
-        {
-          kind: "allowed_change",
-          text: "Update declared references through a reviewable patch after renaming an id.",
-        },
+        mustNotChange("Do not introduce runtime context resolution."),
+        mustNotChange("Do not create prompt packages."),
+        mustNotChange("Do not make Renma call an LLM."),
+        mustNotChange("Do not automatically rewrite ids during scan."),
+        allowedChange(
+          "Update declared references through a reviewable patch after renaming an id.",
+        ),
       ],
       verificationSteps: [
         ...catalogVerificationSteps(),
@@ -531,10 +518,9 @@ function unknownReferenceFindings(
         remediation:
           "Fix the reference so it points to an existing asset id or repository-relative path, or remove it if the relationship is no longer needed.",
         repairConstraints: [
-          {
-            kind: "allowed_change",
-            text: "Replace the target only when repository evidence identifies one intended asset.",
-          },
+          allowedChange(
+            "Replace the target only when repository evidence identifies one intended asset.",
+          ),
         ],
         verificationSteps: [
           ...catalogVerificationSteps(),
@@ -597,19 +583,12 @@ function referenceDeprecatedAssetFindings(
         remediation:
           "Update the declared reference to point to the canonical replacement if one exists, or document why the deprecated or archived asset is still intentionally referenced.",
         repairConstraints: [
-          {
-            kind: "must_not_change",
-            text: "Do not introduce runtime context resolution.",
-          },
-          { kind: "must_not_change", text: "Do not create prompt packages." },
-          {
-            kind: "must_not_change",
-            text: "Do not automatically rewrite references during scan.",
-          },
-          {
-            kind: "must_preserve",
-            text: "Preserve compatibility shims when they are intentionally needed.",
-          },
+          mustNotChange("Do not introduce runtime context resolution."),
+          mustNotChange("Do not create prompt packages."),
+          mustNotChange("Do not automatically rewrite references during scan."),
+          mustPreserve(
+            "Preserve compatibility shims when they are intentionally needed.",
+          ),
         ],
         verificationSteps: [
           ...catalogVerificationSteps(),
@@ -668,22 +647,10 @@ function orphanedContextLensFindings(
         remediation:
           "If the lens should be used, reference it from a canonical Skill with metadata.renma.requires-lens or metadata.renma.optional-lens JSON-array metadata. Pre-0.16-only Skills use requires_lens or optional_lens only during migration. If the lens is not ready or no longer needed, update its lifecycle status after review.",
         repairConstraints: [
-          {
-            kind: "must_not_change",
-            text: "Do not make Renma select runtime lenses.",
-          },
-          {
-            kind: "must_not_change",
-            text: "Do not rank or retrieve lenses semantically.",
-          },
-          {
-            kind: "must_not_change",
-            text: "Do not assemble prompts or inject context.",
-          },
-          {
-            kind: "allowed_change",
-            text: "Treat this as repository governance only.",
-          },
+          mustNotChange("Do not make Renma select runtime lenses."),
+          mustNotChange("Do not rank or retrieve lenses semantically."),
+          mustNotChange("Do not assemble prompts or inject context."),
+          allowedChange("Treat this as repository governance only."),
         ],
         verificationSteps: [
           ...catalogVerificationSteps(),
@@ -742,22 +709,10 @@ function contextLensAppliesToInactiveContextFindings(
         remediation:
           "Point applies_to at the active replacement context when one exists, or mark the lens lifecycle appropriately if it only applies to archived knowledge.",
         repairConstraints: [
-          {
-            kind: "must_not_change",
-            text: "Do not infer a replacement context with an LLM.",
-          },
-          {
-            kind: "must_not_change",
-            text: "Do not make Renma select runtime lenses.",
-          },
-          {
-            kind: "must_not_change",
-            text: "Do not assemble prompts or inject context.",
-          },
-          {
-            kind: "must_preserve",
-            text: "Keep the check deterministic and relationship-based.",
-          },
+          mustNotChange("Do not infer a replacement context with an LLM."),
+          mustNotChange("Do not make Renma select runtime lenses."),
+          mustNotChange("Do not assemble prompts or inject context."),
+          mustPreserve("Keep the check deterministic and relationship-based."),
         ],
         verificationSteps: [
           ...catalogVerificationSteps(),
@@ -813,22 +768,12 @@ function orphanedContextAssetFindings(
         remediation:
           "If the context is intended to be used, reference it from the relevant skill or context metadata. If it is obsolete, deprecate or archive it. If it is intentionally standalone, document its intended discovery path.",
         repairConstraints: [
-          {
-            kind: "must_not_change",
-            text: "Do not delete context assets automatically.",
-          },
-          {
-            kind: "must_not_change",
-            text: "Do not require every context asset to be referenced immediately.",
-          },
-          {
-            kind: "must_not_change",
-            text: "Do not make Renma decide runtime context selection.",
-          },
-          {
-            kind: "allowed_change",
-            text: "Use this as a repository maintenance advisory.",
-          },
+          mustNotChange("Do not delete context assets automatically."),
+          mustNotChange(
+            "Do not require every context asset to be referenced immediately.",
+          ),
+          mustNotChange("Do not make Renma decide runtime context selection."),
+          allowedChange("Use this as a repository maintenance advisory."),
         ],
         verificationSteps: [
           ...catalogVerificationSteps(),
@@ -1184,23 +1129,15 @@ function skillTokenBudgetFinding(
       whyItMatters:
         "Long Skill bodies can make activated workflows harder to navigate and maintain. Token size is evidence for progressive-disclosure review, not proof that the Skill has the wrong structure or must be split.",
       repairConstraints: [
-        {
-          kind: "must_not_change",
-          text: "Do not introduce runtime context resolution.",
-        },
-        { kind: "must_not_change", text: "Do not create prompt packages." },
-        {
-          kind: "must_not_change",
-          text: "Do not make Renma responsible for selecting context.",
-        },
-        {
-          kind: "must_preserve",
-          text: "Preserve ordered workflow steps, constraints, and completion criteria.",
-        },
-        {
-          kind: "allowed_change",
-          text: "Choose a destination by semantic ownership, not by size alone.",
-        },
+        mustNotChange("Do not introduce runtime context resolution."),
+        mustNotChange("Do not create prompt packages."),
+        mustNotChange("Do not make Renma responsible for selecting context."),
+        mustPreserve(
+          "Preserve ordered workflow steps, constraints, and completion criteria.",
+        ),
+        allowedChange(
+          "Choose a destination by semantic ownership, not by size alone.",
+        ),
       ],
       verificationSteps: [
         scanVerificationStep(),
@@ -1266,23 +1203,13 @@ function requiredInputsFinding(
       whyItMatters:
         "Agents need explicit input requirements before starting a workflow. Missing required inputs can cause the agent to guess targets, assume permissions, or start without enough repository context.",
       repairConstraints: [
-        { kind: "must_not_change", text: "Do not infer runtime context." },
-        {
-          kind: "must_not_change",
-          text: "Do not assemble prompt packages.",
-        },
-        {
-          kind: "must_not_change",
-          text: "Do not require optional context selection.",
-        },
-        {
-          kind: "must_not_change",
-          text: "Do not make Renma decide whether the workflow can run for the current task.",
-        },
-        {
-          kind: "must_preserve",
-          text: "Keep the skill as a static workflow entrypoint.",
-        },
+        mustNotChange("Do not infer runtime context."),
+        mustNotChange("Do not assemble prompt packages."),
+        mustNotChange("Do not require optional context selection."),
+        mustNotChange(
+          "Do not make Renma decide whether the workflow can run for the current task.",
+        ),
+        mustPreserve("Keep the skill as a static workflow entrypoint."),
       ],
       verificationSteps: [
         scanVerificationStep(),
@@ -1327,23 +1254,13 @@ function completionCriteriaFinding(
       whyItMatters:
         "Agents need explicit completion criteria before finishing a workflow. Missing completion criteria can cause incomplete delivery, unnecessary follow-up work, or inconsistent final responses.",
       repairConstraints: [
-        { kind: "must_not_change", text: "Do not infer runtime context." },
-        {
-          kind: "must_not_change",
-          text: "Do not assemble prompt packages.",
-        },
-        {
-          kind: "must_not_change",
-          text: "Do not require optional context selection.",
-        },
-        {
-          kind: "must_not_change",
-          text: "Do not make Renma decide task-specific success at runtime.",
-        },
-        {
-          kind: "must_preserve",
-          text: "Keep the skill as a static workflow entrypoint.",
-        },
+        mustNotChange("Do not infer runtime context."),
+        mustNotChange("Do not assemble prompt packages."),
+        mustNotChange("Do not require optional context selection."),
+        mustNotChange(
+          "Do not make Renma decide task-specific success at runtime.",
+        ),
+        mustPreserve("Keep the skill as a static workflow entrypoint."),
       ],
       verificationSteps: [
         scanVerificationStep(),
@@ -1436,18 +1353,13 @@ function renmaScaffoldPlaceholderFindings(
         whyItMatters:
           "Renma's own starter prose is deterministic creation guidance, not authored workflow or Context content. Leaving it in place can make keyword-based quality checks overstate readiness.",
         repairConstraints: [
-          {
-            kind: "allowed_change",
-            text: "Replace only the evidenced Renma-generated marker.",
-          },
-          {
-            kind: "must_not_change",
-            text: "Do not invent domain facts, owners, policies, dependencies, or source authority.",
-          },
-          {
-            kind: "must_not_change",
-            text: "Do not treat this exact-marker check as proof of general semantic completeness.",
-          },
+          allowedChange("Replace only the evidenced Renma-generated marker."),
+          mustNotChange(
+            "Do not invent domain facts, owners, policies, dependencies, or source authority.",
+          ),
+          mustNotChange(
+            "Do not treat this exact-marker check as proof of general semantic completeness.",
+          ),
         ],
         verificationSteps: [
           {
@@ -1627,23 +1539,13 @@ function reusableContextCandidateFinding(
     remediation:
       "Review the matched headings and phrases. Promote content to contexts/ only when it needs cross-Skill reuse, independent ownership, lifecycle, or source-of-truth status; otherwise keep Skill-specific detail in SKILL.md or references/.",
     repairConstraints: [
-      {
-        kind: "must_not_change",
-        text: "Do not make Renma select runtime context.",
-      },
-      { kind: "must_not_change", text: "Do not assemble prompt packages." },
-      {
-        kind: "must_not_change",
-        text: "Do not automatically rewrite or split skills.",
-      },
-      {
-        kind: "must_preserve",
-        text: "Preserve SKILL.md as a focused workflow entrypoint.",
-      },
-      {
-        kind: "requires_human_decision",
-        text: "Give extracted context assets stable metadata such as id, owner, and status.",
-      },
+      mustNotChange("Do not make Renma select runtime context."),
+      mustNotChange("Do not assemble prompt packages."),
+      mustNotChange("Do not automatically rewrite or split skills."),
+      mustPreserve("Preserve SKILL.md as a focused workflow entrypoint."),
+      requiresHumanDecision(
+        "Give extracted context assets stable metadata such as id, owner, and status.",
+      ),
     ],
     verificationSteps: [
       scanVerificationStep(),
@@ -1760,28 +1662,17 @@ function supportSharedContextCandidateFindings({
       remediation:
         "Review this support file and decide whether reusable knowledge should be promoted to a shared context asset under contexts/. Keep only skill-specific reading order, local notes, or one-off examples under skills/*/references/. Update declared context references after any promotion.",
       repairConstraints: [
-        {
-          kind: "must_not_change",
-          text: "Do not introduce runtime context resolution.",
-        },
-        { kind: "must_not_change", text: "Do not create prompt packages." },
-        { kind: "must_not_change", text: "Do not make Renma call an LLM." },
-        {
-          kind: "must_not_change",
-          text: "Do not move files automatically as part of scan.",
-        },
-        {
-          kind: "must_not_change",
-          text: "Do not delete or summarize procedural details.",
-        },
-        {
-          kind: "must_preserve",
-          text: "Preserve skill-local references when they are truly local to one skill.",
-        },
-        {
-          kind: "requires_human_decision",
-          text: "Give promoted context assets stable metadata such as id, owner, and status.",
-        },
+        mustNotChange("Do not introduce runtime context resolution."),
+        mustNotChange("Do not create prompt packages."),
+        mustNotChange("Do not make Renma call an LLM."),
+        mustNotChange("Do not move files automatically as part of scan."),
+        mustNotChange("Do not delete or summarize procedural details."),
+        mustPreserve(
+          "Preserve skill-local references when they are truly local to one skill.",
+        ),
+        requiresHumanDecision(
+          "Give promoted context assets stable metadata such as id, owner, and status.",
+        ),
       ],
       verificationSteps: [
         ...catalogVerificationSteps(),
@@ -1842,28 +1733,17 @@ function contextPathNonSemanticFindings(document: ParsedDocument): Finding[] {
       remediation:
         "Move this context asset to a semantic path that reflects its source-of-truth scope. Prefer paths such as contexts/tools/<tool>/..., contexts/domain/<domain>/..., contexts/testing/..., contexts/teams/<team>/..., or contexts/policies/.... Update any declared context references after moving the file.",
       repairConstraints: [
-        {
-          kind: "must_not_change",
-          text: "Do not introduce runtime context resolution.",
-        },
-        { kind: "must_not_change", text: "Do not create prompt packages." },
-        { kind: "must_not_change", text: "Do not make Renma call an LLM." },
-        {
-          kind: "must_not_change",
-          text: "Do not move files automatically as part of scan.",
-        },
-        {
-          kind: "must_preserve",
-          text: "Preserve the context content and metadata.",
-        },
-        {
-          kind: "requires_human_decision",
-          text: "Update references only through a reviewable human or calling-agent patch.",
-        },
-        {
-          kind: "allowed_change",
-          text: "Temporary staging folders are acceptable outside final contexts/ paths, but final shared context assets should use semantic paths.",
-        },
+        mustNotChange("Do not introduce runtime context resolution."),
+        mustNotChange("Do not create prompt packages."),
+        mustNotChange("Do not make Renma call an LLM."),
+        mustNotChange("Do not move files automatically as part of scan."),
+        mustPreserve("Preserve the context content and metadata."),
+        requiresHumanDecision(
+          "Update references only through a reviewable human or calling-agent patch.",
+        ),
+        allowedChange(
+          "Temporary staging folders are acceptable outside final contexts/ paths, but final shared context assets should use semantic paths.",
+        ),
       ],
       verificationSteps: [
         ...catalogVerificationSteps(),
@@ -1950,16 +1830,14 @@ function skillContextReferenceNotDeclaredFindings(
       remediation:
         "Declare the shared context in metadata.renma.requires-context if required or metadata.renma.optional-context if optional, using a JSON-array string. Remove stale prose references. Pre-0.16 requires_context is migration input only and is not operational in Renma 0.16.0.",
       repairConstraints: [
-        { kind: "must_not_change", text: "Do not select runtime context." },
-        { kind: "must_not_change", text: "Do not assemble prompt packages." },
-        {
-          kind: "must_not_change",
-          text: "Do not make Renma decide which context a task should use.",
-        },
-        {
-          kind: "allowed_change",
-          text: "Only declare repository relationships that the skill already references or intentionally depends on.",
-        },
+        mustNotChange("Do not select runtime context."),
+        mustNotChange("Do not assemble prompt packages."),
+        mustNotChange(
+          "Do not make Renma decide which context a task should use.",
+        ),
+        allowedChange(
+          "Only declare repository relationships that the skill already references or intentionally depends on.",
+        ),
       ],
       verificationSteps: [
         ...catalogVerificationSteps(),
@@ -2021,28 +1899,21 @@ function skillReferencesSupersededAssetFindings(
         remediation:
           "Update the skill to reference the canonical shared context asset directly, or keep the deprecated local support file only as a clearly documented compatibility shim. If the local file still contains unique skill-specific guidance, reduce it to that local guidance and point to the shared context for reusable knowledge.",
         repairConstraints: [
-          {
-            kind: "must_not_change",
-            text: "Do not introduce runtime context resolution.",
-          },
-          { kind: "must_not_change", text: "Do not create prompt packages." },
-          { kind: "must_not_change", text: "Do not make Renma call an LLM." },
-          {
-            kind: "must_not_change",
-            text: "Do not automatically move or delete files during scan.",
-          },
-          {
-            kind: "must_preserve",
-            text: "Preserve compatibility shims if they are still needed.",
-          },
-          {
-            kind: "must_preserve",
-            text: "Preserve unique skill-local guidance if it is not reusable shared context.",
-          },
-          {
-            kind: "allowed_change",
-            text: "Update declared context references when pointing the skill directly at shared contexts.",
-          },
+          mustNotChange("Do not introduce runtime context resolution."),
+          mustNotChange("Do not create prompt packages."),
+          mustNotChange("Do not make Renma call an LLM."),
+          mustNotChange(
+            "Do not automatically move or delete files during scan.",
+          ),
+          mustPreserve(
+            "Preserve compatibility shims if they are still needed.",
+          ),
+          mustPreserve(
+            "Preserve unique skill-local guidance if it is not reusable shared context.",
+          ),
+          allowedChange(
+            "Update declared context references when pointing the skill directly at shared contexts.",
+          ),
         ],
         verificationSteps: [
           ...catalogVerificationSteps(),
@@ -2141,34 +2012,21 @@ function assetReferencesSupersededAssetFindings(
             remediation:
               "Update this asset to reference the canonical shared context asset directly, or keep the superseded reference only if it is intentionally needed as a compatibility shim. If the deprecated file still contains unique local guidance, preserve that local guidance and point reusable knowledge to the canonical context.",
             repairConstraints: [
-              {
-                kind: "must_not_change",
-                text: "Do not introduce runtime context resolution.",
-              },
-              {
-                kind: "must_not_change",
-                text: "Do not create prompt packages.",
-              },
-              {
-                kind: "must_not_change",
-                text: "Do not make Renma call an LLM.",
-              },
-              {
-                kind: "must_not_change",
-                text: "Do not automatically move or rewrite files during scan.",
-              },
-              {
-                kind: "must_preserve",
-                text: "Preserve compatibility shims if they are intentionally needed.",
-              },
-              {
-                kind: "must_preserve",
-                text: "Preserve unique local guidance not reusable shared context.",
-              },
-              {
-                kind: "requires_human_decision",
-                text: "Update references through a reviewable human or calling-agent patch.",
-              },
+              mustNotChange("Do not introduce runtime context resolution."),
+              mustNotChange("Do not create prompt packages."),
+              mustNotChange("Do not make Renma call an LLM."),
+              mustNotChange(
+                "Do not automatically move or rewrite files during scan.",
+              ),
+              mustPreserve(
+                "Preserve compatibility shims if they are intentionally needed.",
+              ),
+              mustPreserve(
+                "Preserve unique local guidance not reusable shared context.",
+              ),
+              requiresHumanDecision(
+                "Update references through a reviewable human or calling-agent patch.",
+              ),
             ],
             verificationSteps: [
               ...catalogVerificationSteps(),
@@ -2332,18 +2190,15 @@ function contextBudgetFindings(
         whyItMatters:
           "Token-budget overrides record a declared human decision. Malformed, ambiguous, incomplete, orphaned, or unnecessary metadata cannot safely raise the effective repository warning floor.",
         repairConstraints: [
-          {
-            kind: "must_not_change",
-            text: "Do not automatically insert token-budget override metadata.",
-          },
-          {
-            kind: "must_not_change",
-            text: "Do not treat the override as a general ignore mechanism.",
-          },
-          {
-            kind: "allowed_change",
-            text: "Ask whether a meaningful split preserves coherence and execution order before proposing an override.",
-          },
+          mustNotChange(
+            "Do not automatically insert token-budget override metadata.",
+          ),
+          mustNotChange(
+            "Do not treat the override as a general ignore mechanism.",
+          ),
+          allowedChange(
+            "Ask whether a meaningful split preserves coherence and execution order before proposing an override.",
+          ),
         ],
         verificationSteps: [scanVerificationStep()],
         llmHint: `${invalidReasonSummary} Report these reasons to the user in their existing order without inferring a correction. First ask whether the asset can be split along meaningful boundaries without harming coherence or execution order. Only if the user confirms it should remain long should you repair explicit override metadata with their rationale.`,
@@ -2400,31 +2255,21 @@ function contextBudgetFindings(
         whyItMatters:
           "Large content assets deserve a coherence and maintainability review. Token size is evidence only: a meaningful split may help when it preserves semantic boundaries, while an explicit override can record the user's declared decision for an intentionally coherent or ordered long-form asset.",
         repairConstraints: [
-          {
-            kind: "must_not_change",
-            text: "Do not introduce runtime context resolution.",
-          },
-          { kind: "must_not_change", text: "Do not create prompt packages." },
-          {
-            kind: "must_not_change",
-            text: "Do not split based on size alone.",
-          },
-          {
-            kind: "allowed_change",
-            text: "Require the user's decision before splitting or treating the asset as intentionally long.",
-          },
-          {
-            kind: "must_not_change",
-            text: "Do not automatically add or increase token-budget override metadata.",
-          },
-          {
-            kind: "must_preserve",
-            text: "Preserve concrete procedural steps losslessly if a semantic split is chosen.",
-          },
-          {
-            kind: "must_preserve",
-            text: "Keep static references from the parent file or SKILL.md to every split part.",
-          },
+          mustNotChange("Do not introduce runtime context resolution."),
+          mustNotChange("Do not create prompt packages."),
+          mustNotChange("Do not split based on size alone."),
+          allowedChange(
+            "Require the user's decision before splitting or treating the asset as intentionally long.",
+          ),
+          mustNotChange(
+            "Do not automatically add or increase token-budget override metadata.",
+          ),
+          mustPreserve(
+            "Preserve concrete procedural steps losslessly if a semantic split is chosen.",
+          ),
+          mustPreserve(
+            "Keep static references from the parent file or SKILL.md to every split part.",
+          ),
         ],
         verificationSteps: [
           scanVerificationStep(),
@@ -2542,22 +2387,16 @@ function skillLocalSupportReachabilityFindings(
             whyItMatters:
               "Local support files should be statically discoverable from the skill so humans and LLM coding agents can tell which repository evidence belongs to the skill without relying on runtime context selection.",
             repairConstraints: [
-              {
-                kind: "must_not_change",
-                text: "Do not introduce runtime context resolution.",
-              },
-              {
-                kind: "must_not_change",
-                text: "Do not make Renma responsible for selecting context.",
-              },
-              {
-                kind: "allowed_change",
-                text: "Use static repository references from SKILL.md to local support files or their index.",
-              },
-              {
-                kind: "must_preserve",
-                text: "Preserve original concrete steps and support content.",
-              },
+              mustNotChange("Do not introduce runtime context resolution."),
+              mustNotChange(
+                "Do not make Renma responsible for selecting context.",
+              ),
+              allowedChange(
+                "Use static repository references from SKILL.md to local support files or their index.",
+              ),
+              mustPreserve(
+                "Preserve original concrete steps and support content.",
+              ),
             ],
             verificationSteps: [
               scanVerificationStep(),
@@ -2597,22 +2436,16 @@ function skillLocalSupportReachabilityFindings(
               whyItMatters:
                 "Unreachable local support files can drift outside review and be missed by humans or LLM coding agents. Reachability should be static repository evidence, not runtime context assembly.",
               repairConstraints: [
-                {
-                  kind: "must_not_change",
-                  text: "Do not introduce runtime context resolution.",
-                },
-                {
-                  kind: "must_not_change",
-                  text: "Do not delete or summarize support content just to satisfy the check.",
-                },
-                {
-                  kind: "must_preserve",
-                  text: "Preserve ordered split parts and concrete procedural details.",
-                },
-                {
-                  kind: "allowed_change",
-                  text: "Use SKILL.md or a referenced parent support file for static reachability.",
-                },
+                mustNotChange("Do not introduce runtime context resolution."),
+                mustNotChange(
+                  "Do not delete or summarize support content just to satisfy the check.",
+                ),
+                mustPreserve(
+                  "Preserve ordered split parts and concrete procedural details.",
+                ),
+                allowedChange(
+                  "Use SKILL.md or a referenced parent support file for static reachability.",
+                ),
               ],
               verificationSteps: [
                 scanVerificationStep(),

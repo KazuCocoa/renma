@@ -1,4 +1,10 @@
 import {
+  allowedChange,
+  mustNotChange,
+  mustPreserve,
+  requiresHumanDecision,
+} from "./finding-guidance.js";
+import {
   firstLineEvidence,
   metadataListEvidence,
   metadataValueEvidence,
@@ -683,24 +689,20 @@ function revokedDependencyDiagnostic(
     message: `${required ? "Required" : "Optional"} ${relationship} declaration "${dependency.to}" from "${dependency.from}" resolves to revoked asset "${target.id}", whose trust or authorization for use has been explicitly withdrawn.`,
     ...(dependency.evidence ? { evidence: dependency.evidence } : {}),
     repairConstraints: [
-      {
-        kind: "must_preserve",
-        text: "Preserve the revoked target and its current lifecycle evidence while reviewing the direct declaration.",
-      },
-      {
-        kind: "must_not_change",
-        text: "Do not automatically restore, suspend, deprecate, archive, clone, delete, bypass, or replace the revoked asset.",
-      },
-      {
-        kind: "allowed_change",
-        text: required
+      mustPreserve(
+        "Preserve the revoked target and its current lifecycle evidence while reviewing the direct declaration.",
+      ),
+      mustNotChange(
+        "Do not automatically restore, suspend, deprecate, archive, clone, delete, bypass, or replace the revoked asset.",
+      ),
+      allowedChange(
+        required
           ? "After review, remove the dependency, retarget it to a reviewed replacement, change the dependent lifecycle if it cannot operate safely, retain a justified exception through existing policy, or restore/change the target only through a separate reviewed lifecycle decision."
           : "After review, retain a justified optional exception through existing policy, remove the dependency, retarget it to a reviewed replacement, or restore/change the target only through a separate reviewed lifecycle decision.",
-      },
-      {
-        kind: "requires_human_decision",
-        text: "Determine whether continued use by this active source remains authorized and safe; Renma does not choose the remediation.",
-      },
+      ),
+      requiresHumanDecision(
+        "Determine whether continued use by this active source remains authorized and safe; Renma does not choose the remediation.",
+      ),
     ],
     verificationSteps: [
       {
@@ -732,24 +734,20 @@ function suspendedDependencyDiagnostic(
     message: `${required ? "Required" : "Optional"} ${relationship} declaration "${dependency.to}" from "${dependency.from}" resolves to suspended asset "${target.id}".`,
     ...(dependency.evidence ? { evidence: dependency.evidence } : {}),
     repairConstraints: [
-      {
-        kind: "must_preserve",
-        text: "Preserve the suspended target and its lifecycle evidence while reviewing the direct declaration.",
-      },
-      {
-        kind: "must_not_change",
-        text: "Do not automatically restore, clone, delete, or bypass the suspended asset and do not invent a replacement.",
-      },
-      {
-        kind: "allowed_change",
-        text: required
+      mustPreserve(
+        "Preserve the suspended target and its lifecycle evidence while reviewing the direct declaration.",
+      ),
+      mustNotChange(
+        "Do not automatically restore, clone, delete, or bypass the suspended asset and do not invent a replacement.",
+      ),
+      allowedChange(
+        required
           ? "Retarget or remove the required declaration only when reviewed repository evidence supports that change, or restore the target through a separate reviewed lifecycle change."
           : "Keep the optional declaration as review evidence, retarget or remove it when reviewed, or restore the target through a separate reviewed lifecycle change.",
-      },
-      {
-        kind: "requires_human_decision",
-        text: "Confirm whether the active source still needs this suspended asset and whether restoration or relationship repair is intended.",
-      },
+      ),
+      requiresHumanDecision(
+        "Confirm whether the active source still needs this suspended asset and whether restoration or relationship repair is intended.",
+      ),
     ],
     verificationSteps: [
       {

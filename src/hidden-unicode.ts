@@ -1,3 +1,9 @@
+import {
+  allowedChange,
+  mustNotChange,
+  mustPreserve,
+  requiresHumanDecision,
+} from "./finding-guidance.js";
 import { DIAGNOSTIC_IDS } from "./diagnostic-ids.js";
 import type { Artifact } from "./types/artifact.js";
 import type {
@@ -237,22 +243,16 @@ const REMEDIATION =
   "Inspect the exact reported code point, then remove only that character or replace it with the intended visible text. Do not normalize or rewrite the whole file, and preserve legitimate multilingual content. When bidirectional formatting is intentional, request human confirmation. If a reported character is verified as necessary, use an existing narrowly path-scoped suppression with a documented reason.";
 
 const REPAIR_CONSTRAINTS: RepairConstraint[] = [
-  {
-    kind: "must_preserve",
-    text: "Preserve legitimate multilingual text and visible source content.",
-  },
-  {
-    kind: "must_not_change",
-    text: "Do not normalize or rewrite the entire file.",
-  },
-  {
-    kind: "requires_human_decision",
-    text: "Require human confirmation before retaining intentional bidirectional formatting.",
-  },
-  {
-    kind: "allowed_change",
-    text: "Use only an existing narrowly path-scoped suppression with a reason for a verified intentional occurrence.",
-  },
+  mustPreserve(
+    "Preserve legitimate multilingual text and visible source content.",
+  ),
+  mustNotChange("Do not normalize or rewrite the entire file."),
+  requiresHumanDecision(
+    "Require human confirmation before retaining intentional bidirectional formatting.",
+  ),
+  allowedChange(
+    "Use only an existing narrowly path-scoped suppression with a reason for a verified intentional occurrence.",
+  ),
 ];
 
 const VERIFICATION_STEPS: VerificationStep[] = [

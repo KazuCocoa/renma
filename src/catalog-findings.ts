@@ -1,4 +1,6 @@
 import {
+  mustNotChange,
+  mustPreserve,
   catalogVerificationSteps,
   copyFindingGuidance,
   scanVerificationStep,
@@ -37,19 +39,12 @@ const STATUS_FINDING = {
   remediation:
     "Use one of the supported lifecycle status values: experimental, stable, suspended, revoked, deprecated, archived. Do not use migration or relationship states such as active or delegated as lifecycle status.",
   repairConstraints: [
-    {
-      kind: "must_not_change",
-      text: "Do not introduce runtime context resolution.",
-    },
-    { kind: "must_not_change", text: "Do not create prompt packages." },
-    {
-      kind: "must_not_change",
-      text: "Do not silently rewrite metadata during scan.",
-    },
-    {
-      kind: "must_preserve",
-      text: "Keep lifecycle status separate from provenance, delegation, or replacement relationships.",
-    },
+    mustNotChange("Do not introduce runtime context resolution."),
+    mustNotChange("Do not create prompt packages."),
+    mustNotChange("Do not silently rewrite metadata during scan."),
+    mustPreserve(
+      "Keep lifecycle status separate from provenance, delegation, or replacement relationships.",
+    ),
   ],
   verificationSteps: [
     ...catalogVerificationSteps(),
@@ -70,19 +65,10 @@ const FRESHNESS_FINDING = {
   remediation:
     "Use ISO date values such as 2026-06-28 for last_reviewed_at and expires_at, and day-based ISO 8601 durations such as P90D for review_cycle.",
   repairConstraints: [
-    {
-      kind: "must_not_change",
-      text: "Do not infer freshness from file modification time.",
-    },
-    {
-      kind: "must_not_change",
-      text: "Do not introduce runtime context resolution.",
-    },
-    { kind: "must_not_change", text: "Do not create prompt packages." },
-    {
-      kind: "must_not_change",
-      text: "Do not silently rewrite metadata during scan.",
-    },
+    mustNotChange("Do not infer freshness from file modification time."),
+    mustNotChange("Do not introduce runtime context resolution."),
+    mustNotChange("Do not create prompt packages."),
+    mustNotChange("Do not silently rewrite metadata during scan."),
   ],
   verificationSteps: [
     ...catalogVerificationSteps(),
@@ -101,22 +87,16 @@ const METADATA_BUDGET_FINDING = {
   remediation:
     "Keep frontmatter as a compact deterministic index. Move long explanations, routing prose, examples, procedures, and detailed policy text into the markdown body or referenced context assets.",
   repairConstraints: [
-    {
-      kind: "must_not_change",
-      text: "Do not add new metadata fields to hide long prose.",
-    },
-    {
-      kind: "must_not_change",
-      text: "Do not delete substantive guidance just to satisfy the check.",
-    },
-    {
-      kind: "must_preserve",
-      text: "Preserve detailed knowledge in the asset body or referenced context assets.",
-    },
-    {
-      kind: "must_preserve",
-      text: "Keep metadata useful for deterministic cataloging, graph checks, readiness checks, and security diagnostics.",
-    },
+    mustNotChange("Do not add new metadata fields to hide long prose."),
+    mustNotChange(
+      "Do not delete substantive guidance just to satisfy the check.",
+    ),
+    mustPreserve(
+      "Preserve detailed knowledge in the asset body or referenced context assets.",
+    ),
+    mustPreserve(
+      "Keep metadata useful for deterministic cataloging, graph checks, readiness checks, and security diagnostics.",
+    ),
   ],
   verificationSteps: [
     ...catalogVerificationSteps(),
@@ -137,23 +117,15 @@ const USAGE_BOUNDARY_FINDING = {
   remediation:
     "Add compact, reviewed when_to_use and when_not_to_use entries. Keep detailed routing explanations, examples, procedures, and rationale in the markdown body or referenced context assets.",
   repairConstraints: [
-    {
-      kind: "must_not_change",
-      text: "Do not infer missing boundaries from broad body prose.",
-    },
-    {
-      kind: "must_not_change",
-      text: "Do not replace missing boundaries with TODO, TBD, unknown, none, or similar placeholders.",
-    },
-    {
-      kind: "must_not_change",
-      text: "Do not introduce runtime context resolution.",
-    },
-    { kind: "must_not_change", text: "Do not create prompt packages." },
-    {
-      kind: "must_preserve",
-      text: "Keep metadata compact and preserve detailed guidance outside frontmatter.",
-    },
+    mustNotChange("Do not infer missing boundaries from broad body prose."),
+    mustNotChange(
+      "Do not replace missing boundaries with TODO, TBD, unknown, none, or similar placeholders.",
+    ),
+    mustNotChange("Do not introduce runtime context resolution."),
+    mustNotChange("Do not create prompt packages."),
+    mustPreserve(
+      "Keep metadata compact and preserve detailed guidance outside frontmatter.",
+    ),
   ],
   verificationSteps: [
     ...catalogVerificationSteps(),
@@ -176,15 +148,9 @@ const GENERIC_CATALOG_FINDING = {
   remediation:
     "Update the asset metadata so catalog construction can identify the asset and validate declared relationships.",
   repairConstraints: [
-    {
-      kind: "must_not_change",
-      text: "Do not introduce runtime context resolution.",
-    },
-    { kind: "must_not_change", text: "Do not create prompt packages." },
-    {
-      kind: "must_not_change",
-      text: "Do not silently rewrite metadata during scan.",
-    },
+    mustNotChange("Do not introduce runtime context resolution."),
+    mustNotChange("Do not create prompt packages."),
+    mustNotChange("Do not silently rewrite metadata during scan."),
   ],
   verificationSteps: [
     ...catalogVerificationSteps(),
@@ -227,18 +193,9 @@ const CATALOG_FINDING_DEFINITION_LIST = [
     remediation:
       "Repair the exact Renma frontmatter envelope and keep one valid YAML declaration per operational field.",
     repairConstraints: [
-      {
-        kind: "must_not_change",
-        text: "Do not recover metadata values from raw lines.",
-      },
-      {
-        kind: "must_not_change",
-        text: "Do not broaden the exact non-Skill delimiter contract.",
-      },
-      {
-        kind: "must_not_change",
-        text: "Do not guess which duplicate declaration was intended.",
-      },
+      mustNotChange("Do not recover metadata values from raw lines."),
+      mustNotChange("Do not broaden the exact non-Skill delimiter contract."),
+      mustNotChange("Do not guess which duplicate declaration was intended."),
     ],
     verificationSteps: [
       scanVerificationStep(),
@@ -343,18 +300,13 @@ const CATALOG_FINDING_DEFINITION_LIST = [
     remediation:
       "Add the reviewed field using the exact Skill metadata.renma.* spelling or registered top-level non-Skill spelling identified in the finding. Do not infer or fabricate a value.",
     repairConstraints: [
-      {
-        kind: "must_not_change",
-        text: "Do not infer metadata from Git history, filesystem ownership, CODEOWNERS, nearby files, or inherited effective values.",
-      },
-      {
-        kind: "must_not_change",
-        text: "Do not rewrite or add metadata during scan.",
-      },
-      {
-        kind: "must_preserve",
-        text: "Preserve portable Agent Skills validity and use only canonical metadata.renma.* Skill declarations.",
-      },
+      mustNotChange(
+        "Do not infer metadata from Git history, filesystem ownership, CODEOWNERS, nearby files, or inherited effective values.",
+      ),
+      mustNotChange("Do not rewrite or add metadata during scan."),
+      mustPreserve(
+        "Preserve portable Agent Skills validity and use only canonical metadata.renma.* Skill declarations.",
+      ),
     ],
     verificationSteps: [
       { text: "Run renma scan . --format json.", command: "renma scan" },

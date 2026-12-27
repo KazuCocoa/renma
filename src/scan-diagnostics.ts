@@ -1,4 +1,10 @@
 import {
+  allowedChange,
+  mustNotChange,
+  mustPreserve,
+  requiresHumanDecision,
+} from "./finding-guidance.js";
+import {
   compareUtf16CodeUnits,
   sortedUniqueStrings,
 } from "./canonical-json.js";
@@ -162,14 +168,12 @@ function repairConstraintsForDiagnostic(
 
 function semanticRepairConstraints(): RepairConstraint[] {
   return [
-    {
-      kind: "must_preserve",
-      text: "Fix the underlying semantic issue, not just the warning count. Update the asset so it accurately represents the real dependencies, references, network requirements, and runtime behavior.",
-    },
-    {
-      kind: "must_not_change",
-      text: "Do not remove, weaken, relocate, or bypass declarations only to make the diagnostic disappear.",
-    },
+    mustPreserve(
+      "Fix the underlying semantic issue, not just the warning count. Update the asset so it accurately represents the real dependencies, references, network requirements, and runtime behavior.",
+    ),
+    mustNotChange(
+      "Do not remove, weaken, relocate, or bypass declarations only to make the diagnostic disappear.",
+    ),
   ];
 }
 
@@ -179,22 +183,18 @@ function specificRepairConstraints(code: string): RepairConstraint[] {
     code === CONTEXT_LENS_DIAGNOSTIC_CODES.DUPLICATE_ID
   ) {
     return [
-      {
-        kind: "must_preserve",
-        text: "Preserve existing references where possible and update only references affected by the chosen canonical id.",
-      },
-      {
-        kind: "must_not_change",
-        text: "Do not rename every duplicate blindly; identify the canonical asset or ask for review when intent is ambiguous.",
-      },
-      {
-        kind: "requires_human_decision",
-        text: "Choose whether duplicates represent the same source of truth, a deprecated copy, or distinct assets before renaming.",
-      },
-      {
-        kind: "allowed_change",
-        text: "Rename the non-canonical asset id and update declared references that pointed to it.",
-      },
+      mustPreserve(
+        "Preserve existing references where possible and update only references affected by the chosen canonical id.",
+      ),
+      mustNotChange(
+        "Do not rename every duplicate blindly; identify the canonical asset or ask for review when intent is ambiguous.",
+      ),
+      requiresHumanDecision(
+        "Choose whether duplicates represent the same source of truth, a deprecated copy, or distinct assets before renaming.",
+      ),
+      allowedChange(
+        "Rename the non-canonical asset id and update declared references that pointed to it.",
+      ),
     ];
   }
 
@@ -205,64 +205,50 @@ function specificRepairConstraints(code: string): RepairConstraint[] {
     code === DIAGNOSTIC_IDS.PATH_HELPER_COMMAND_UNRESOLVED
   ) {
     return [
-      {
-        kind: "must_not_change",
-        text: "Do not create a fake asset or dependency just to satisfy validation.",
-      },
-      {
-        kind: "must_preserve",
-        text: "Preserve the source asset's intended relationship when correcting the target.",
-      },
-      {
-        kind: "allowed_change",
-        text: "Correct the reference, add the missing asset only when clear source material exists, or remove the relationship if it is stale.",
-      },
-      {
-        kind: "requires_human_decision",
-        text: "Ask for review when the intended target cannot be inferred from repository evidence.",
-      },
+      mustNotChange(
+        "Do not create a fake asset or dependency just to satisfy validation.",
+      ),
+      mustPreserve(
+        "Preserve the source asset's intended relationship when correcting the target.",
+      ),
+      allowedChange(
+        "Correct the reference, add the missing asset only when clear source material exists, or remove the relationship if it is stale.",
+      ),
+      requiresHumanDecision(
+        "Ask for review when the intended target cannot be inferred from repository evidence.",
+      ),
     ];
   }
 
   if (code === DIAGNOSTIC_IDS.MAINT_ORPHANED_CONTEXT_ASSET) {
     return [
-      {
-        kind: "must_not_change",
-        text: "Do not delete the context asset automatically.",
-      },
-      {
-        kind: "must_preserve",
-        text: "Preserve asset content and metadata until ownership and intended reuse are reviewed.",
-      },
-      {
-        kind: "allowed_change",
-        text: "Attach the asset to a relevant skill or context, deprecate/archive it after review, or document that it is intentionally standalone.",
-      },
-      {
-        kind: "requires_human_decision",
-        text: "Confirm whether the asset is unused, newly staged, or missing declared references before removing or archiving it.",
-      },
+      mustNotChange("Do not delete the context asset automatically."),
+      mustPreserve(
+        "Preserve asset content and metadata until ownership and intended reuse are reviewed.",
+      ),
+      allowedChange(
+        "Attach the asset to a relevant skill or context, deprecate/archive it after review, or document that it is intentionally standalone.",
+      ),
+      requiresHumanDecision(
+        "Confirm whether the asset is unused, newly staged, or missing declared references before removing or archiving it.",
+      ),
     ];
   }
 
   if (code === DIAGNOSTIC_IDS.MAINT_ORPHANED_CONTEXT_LENS) {
     return [
-      {
-        kind: "must_not_change",
-        text: "Do not add runtime lens selection or prompt assembly to make the lens appear used.",
-      },
-      {
-        kind: "must_preserve",
-        text: "Preserve the lens purpose and applies_to relationship while reviewing reachability.",
-      },
-      {
-        kind: "allowed_change",
-        text: "Reference the lens from an appropriate skill, mark it inactive after review, or document why it is intentionally staged.",
-      },
-      {
-        kind: "requires_human_decision",
-        text: "Confirm whether an unreferenced active lens is staged, stale, or missing skill metadata.",
-      },
+      mustNotChange(
+        "Do not add runtime lens selection or prompt assembly to make the lens appear used.",
+      ),
+      mustPreserve(
+        "Preserve the lens purpose and applies_to relationship while reviewing reachability.",
+      ),
+      allowedChange(
+        "Reference the lens from an appropriate skill, mark it inactive after review, or document why it is intentionally staged.",
+      ),
+      requiresHumanDecision(
+        "Confirm whether an unreferenced active lens is staged, stale, or missing skill metadata.",
+      ),
     ];
   }
 
@@ -274,22 +260,18 @@ function specificRepairConstraints(code: string): RepairConstraint[] {
     code === DIAGNOSTIC_IDS.MAINT_ASSET_REFERENCES_SUPERSEDED_ASSET
   ) {
     return [
-      {
-        kind: "must_preserve",
-        text: "Preserve the source asset's intent and any compatibility guidance while retargeting references.",
-      },
-      {
-        kind: "must_not_change",
-        text: "Do not remove deprecated or archived assets unless repository policy and human review allow it.",
-      },
-      {
-        kind: "allowed_change",
-        text: "Retarget the reference when a reviewed superseded_by relationship or replacement guidance provides a destination.",
-      },
-      {
-        kind: "requires_human_decision",
-        text: "Keep the reference and document the reason when no reviewed replacement exists.",
-      },
+      mustPreserve(
+        "Preserve the source asset's intent and any compatibility guidance while retargeting references.",
+      ),
+      mustNotChange(
+        "Do not remove deprecated or archived assets unless repository policy and human review allow it.",
+      ),
+      allowedChange(
+        "Retarget the reference when a reviewed superseded_by relationship or replacement guidance provides a destination.",
+      ),
+      requiresHumanDecision(
+        "Keep the reference and document the reason when no reviewed replacement exists.",
+      ),
     ];
   }
 
@@ -298,31 +280,26 @@ function specificRepairConstraints(code: string): RepairConstraint[] {
     code === CONTEXT_LENS_DIAGNOSTIC_CODES.MISSING_REQUIRED_FIELD
   ) {
     return [
-      {
-        kind: "must_preserve",
-        text: "Preserve the asset body and existing metadata while adding the missing governance field.",
-      },
-      {
-        kind: "allowed_change",
-        text: "Add the smallest metadata field needed to satisfy the declared schema.",
-      },
-      {
-        kind: "requires_human_decision",
-        text: "Do not invent ownership, purpose, or usage boundaries when repository evidence is unclear.",
-      },
+      mustPreserve(
+        "Preserve the asset body and existing metadata while adding the missing governance field.",
+      ),
+      allowedChange(
+        "Add the smallest metadata field needed to satisfy the declared schema.",
+      ),
+      requiresHumanDecision(
+        "Do not invent ownership, purpose, or usage boundaries when repository evidence is unclear.",
+      ),
     ];
   }
 
   if (code.startsWith("SEC-")) {
     return [
-      {
-        kind: "must_preserve",
-        text: "Preserve the intended workflow only where it can remain policy-compliant.",
-      },
-      {
-        kind: "must_not_change",
-        text: "Do not weaken security policy, approval, redaction, destination, or secret-handling constraints to silence the finding.",
-      },
+      mustPreserve(
+        "Preserve the intended workflow only where it can remain policy-compliant.",
+      ),
+      mustNotChange(
+        "Do not weaken security policy, approval, redaction, destination, or secret-handling constraints to silence the finding.",
+      ),
       {
         kind: "risk",
         text: "Treat security repairs as review-sensitive when network access, uploads, credentials, secrets, or destructive commands are involved.",
@@ -332,39 +309,33 @@ function specificRepairConstraints(code: string): RepairConstraint[] {
 
   if (code === CONTEXT_LENS_DIAGNOSTIC_CODES.UNSUPPORTED_LEGACY_FIELD) {
     return [
-      {
-        kind: "must_not_change",
-        text: "Do not reinterpret the unsupported historical value as canonical Context Lens metadata.",
-      },
-      {
-        kind: "allowed_change",
-        text: "Remove the unsupported field and declare the supported Context Lens field only from reviewed intent.",
-      },
+      mustNotChange(
+        "Do not reinterpret the unsupported historical value as canonical Context Lens metadata.",
+      ),
+      allowedChange(
+        "Remove the unsupported field and declare the supported Context Lens field only from reviewed intent.",
+      ),
     ];
   }
 
   if (code === CONTEXT_LENS_DIAGNOSTIC_CODES.PATH_NORMALIZATION_MISMATCH) {
     return [
-      {
-        kind: "must_preserve",
-        text: "Preserve the target relationship while normalizing the path spelling.",
-      },
-      {
-        kind: "allowed_change",
-        text: "Replace the target path with the normalized repository-relative path reported by Renma.",
-      },
+      mustPreserve(
+        "Preserve the target relationship while normalizing the path spelling.",
+      ),
+      allowedChange(
+        "Replace the target path with the normalized repository-relative path reported by Renma.",
+      ),
     ];
   }
 
   return [
-    {
-      kind: "must_preserve",
-      text: "Preserve existing repository semantics and reviewable evidence while making the smallest repair.",
-    },
-    {
-      kind: "must_not_change",
-      text: "Do not introduce runtime context selection, prompt assembly, or hidden scan-time rewrites.",
-    },
+    mustPreserve(
+      "Preserve existing repository semantics and reviewable evidence while making the smallest repair.",
+    ),
+    mustNotChange(
+      "Do not introduce runtime context selection, prompt assembly, or hidden scan-time rewrites.",
+    ),
   ];
 }
 

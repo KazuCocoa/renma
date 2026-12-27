@@ -1,4 +1,10 @@
 import {
+  allowedChange,
+  mustNotChange,
+  mustPreserve,
+  requiresHumanDecision,
+} from "./finding-guidance.js";
+import {
   toMetadataEvidence,
   documentLineEvidence,
   yamlFieldEvidence,
@@ -784,18 +790,15 @@ function statusChangedAtDiagnostic(
     message: `Invalid status_changed_at "${statusChangedAt}". Expected a real ISO calendar date in YYYY-MM-DD format.`,
     ...(evidence ? { evidence } : {}),
     repairConstraints: [
-      {
-        kind: "must_preserve",
-        text: "Preserve the reviewed lifecycle status and reason while correcting only the declared transition date.",
-      },
-      {
-        kind: "must_not_change",
-        text: "Do not infer the date from Git history, file timestamps, the current date, or pull-request metadata.",
-      },
-      {
-        kind: "requires_human_decision",
-        text: "Confirm the real date of the latest reviewed lifecycle transition.",
-      },
+      mustPreserve(
+        "Preserve the reviewed lifecycle status and reason while correcting only the declared transition date.",
+      ),
+      mustNotChange(
+        "Do not infer the date from Git history, file timestamps, the current date, or pull-request metadata.",
+      ),
+      requiresHumanDecision(
+        "Confirm the real date of the latest reviewed lifecycle transition.",
+      ),
     ],
     verificationSteps: [
       {
@@ -835,22 +838,18 @@ function suspendedMetadataIncompleteDiagnostic(
       message: `Suspended lifecycle metadata is incomplete. Add ${missingFields.join(" and ")} with reviewed transition evidence.`,
       ...(statusEvidence ? { evidence: statusEvidence } : {}),
       repairConstraints: [
-        {
-          kind: "must_preserve",
-          text: "Preserve the suspended asset, its contents, inventory evidence, and the reviewed reason/date declarations that already exist.",
-        },
-        {
-          kind: "must_not_change",
-          text: "Do not reactivate, archive, delete, automatically restore, or invent lifecycle evidence merely to clear this diagnostic.",
-        },
-        {
-          kind: "allowed_change",
-          text: "Add a non-blank reason and a real YYYY-MM-DD date for the latest reviewed lifecycle transition.",
-        },
-        {
-          kind: "requires_human_decision",
-          text: "Confirm the reason and date of the reviewed suspension decision.",
-        },
+        mustPreserve(
+          "Preserve the suspended asset, its contents, inventory evidence, and the reviewed reason/date declarations that already exist.",
+        ),
+        mustNotChange(
+          "Do not reactivate, archive, delete, automatically restore, or invent lifecycle evidence merely to clear this diagnostic.",
+        ),
+        allowedChange(
+          "Add a non-blank reason and a real YYYY-MM-DD date for the latest reviewed lifecycle transition.",
+        ),
+        requiresHumanDecision(
+          "Confirm the reason and date of the reviewed suspension decision.",
+        ),
       ],
       verificationSteps: [
         {
@@ -900,22 +899,18 @@ function revokedMetadataIncompleteDiagnostic(
       message: `Revoked lifecycle metadata is incomplete (${issueSummary}). Record a non-blank status_reason and a real status_changed_at date with reviewed revocation evidence.`,
       ...(statusEvidence ? { evidence: statusEvidence } : {}),
       repairConstraints: [
-        {
-          kind: "must_preserve",
-          text: "Preserve the revoked asset, its contents, inventory evidence, and any reviewed reason/date declarations that already exist.",
-        },
-        {
-          kind: "must_not_change",
-          text: "Do not restore, suspend, deprecate, archive, delete, clone, or replace the asset merely to clear this diagnostic.",
-        },
-        {
-          kind: "allowed_change",
-          text: "Add or correct only the explicit non-blank reason and real YYYY-MM-DD date for the reviewed revocation decision.",
-        },
-        {
-          kind: "requires_human_decision",
-          text: "Confirm the known problem, explicit withdrawal of trust or authorization, and date of that reviewed decision.",
-        },
+        mustPreserve(
+          "Preserve the revoked asset, its contents, inventory evidence, and any reviewed reason/date declarations that already exist.",
+        ),
+        mustNotChange(
+          "Do not restore, suspend, deprecate, archive, delete, clone, or replace the asset merely to clear this diagnostic.",
+        ),
+        allowedChange(
+          "Add or correct only the explicit non-blank reason and real YYYY-MM-DD date for the reviewed revocation decision.",
+        ),
+        requiresHumanDecision(
+          "Confirm the known problem, explicit withdrawal of trust or authorization, and date of that reviewed decision.",
+        ),
       ],
       verificationSteps: [
         {

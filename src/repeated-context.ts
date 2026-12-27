@@ -1,3 +1,8 @@
+import {
+  allowedChange,
+  mustNotChange,
+  mustPreserve,
+} from "./finding-guidance.js";
 import { compareUtf16CodeUnits } from "./canonical-json.js";
 import { createHash } from "node:crypto";
 
@@ -319,18 +324,15 @@ function groupsToFindings(
             "Repeated agent context can drift across skills, agents, references, and examples. Renma reports deterministic evidence so an LLM or maintainer can propose consolidation and a human can approve it.",
           llmHint: `${title} detected for ${group.label}. ${alsoAppears} Use these locations as evidence for a consolidation proposal, but do not treat them as an automatic source-of-truth decision.`,
           repairConstraints: [
-            {
-              kind: "must_not_change",
-              text: "Do not delete or rewrite content solely because this finding exists.",
-            },
-            {
-              kind: "must_preserve",
-              text: "Preserve procedural details and ownership boundaries while consolidating.",
-            },
-            {
-              kind: "allowed_change",
-              text: "Treat this as deterministic evidence, not a semantic source-of-truth decision.",
-            },
+            mustNotChange(
+              "Do not delete or rewrite content solely because this finding exists.",
+            ),
+            mustPreserve(
+              "Preserve procedural details and ownership boundaries while consolidating.",
+            ),
+            allowedChange(
+              "Treat this as deterministic evidence, not a semantic source-of-truth decision.",
+            ),
           ],
           verificationSteps: [
             {
