@@ -377,6 +377,38 @@ test("diff and ci-report classify invalid comparison targets as user errors", as
   }
 });
 
+test("comparison commands distinguish an empty explicit root from an omitted root", async () => {
+  for (const cmd of ["diff", "ci-report"]) {
+    const result = await captureConsole(() =>
+      main([cmd, "", "--from", "HEAD"]),
+    );
+    assert.equal(result.code, CLI_EXIT.userError);
+    assert.equal(result.stdout, "");
+    assert.match(result.stderr, /non-empty repository directory/);
+  }
+});
+
+test("file arguments retain directory suffixes until CLI validation", async (t) => {
+  const repo = await RepositoryFixture.create({ testContext: t });
+  const file = await repo.write("contexts/sample.md", "# Example\n");
+  const config = await repo.write("config.json", "{}");
+  for (const suffix of ["/", "/.", "/sub/.."]) {
+    for (const args of [
+      ["inspect", file + suffix],
+      ["inspect", file + suffix, "--lines", "1"],
+      ["suggest-metadata", file + suffix],
+      ["suggest-semantic-split", file + suffix],
+      ["catalog", repo.root, "--config", config + suffix],
+      ["diff", repo.root, "--from", "HEAD", "--config", config + suffix],
+    ]) {
+      const result = await captureConsole(() => main(args));
+      assert.equal(result.code, CLI_EXIT.userError, args.join(" "));
+      assert.equal(result.stdout, "");
+      assert.match(result.stderr, /filename/);
+    }
+  }
+});
+
 async function captureConsole(
   callback: () => Promise<number>,
 ): Promise<{ code: number; stdout: string; stderr: string }> {
