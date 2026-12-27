@@ -276,7 +276,7 @@ export function validateSkillAuthoringHandoffIdentityAndGraph(
     "currentUnderstanding.unresolved",
   );
   rejectDuplicate(
-    [skill.id, ...supportingAssets.map((asset) => asset.id)],
+    [skill, ...supportingAssets].map((asset) => asset.id.trim()),
     "asset ID",
   );
   rejectDuplicate(
@@ -289,8 +289,13 @@ export function validateSkillAuthoringHandoffIdentityAndGraph(
     ["requiresContext", "optionalContext"],
     ["requiresLens", "optionalLens"],
   ] as const) {
-    const requiredRefs = skill[required].map(normalizeDependencyReference);
-    const optionalRefs = skill[optional].map(normalizeDependencyReference);
+    const requiredRefs = skill[required].map(normalizedHandoffReference);
+    const optionalRefs = skill[optional].map(normalizedHandoffReference);
+    if ([...skill[required], ...skill[optional]].some(matchesAsset(skill))) {
+      throw new CliUserError(
+        "A Context or Lens relationship cannot target the Skill itself.",
+      );
+    }
     rejectDuplicate(requiredRefs, required);
     rejectDuplicate(optionalRefs, optional);
     rejectSetOverlap(
@@ -597,8 +602,7 @@ function validateSupportingRelationship(
     asset.kind === "context"
       ? [skill.requiresContext, skill.optionalContext]
       : [skill.requiresLens, skill.optionalLens];
-  const matches = (ref: string) =>
-    relationshipRepresentsSupportingAsset(ref, asset);
+  const matches = matchesAsset(asset);
   const requiredCount = required.filter(matches).length;
   const optionalCount = optional.filter(matches).length;
   const label = `Supporting ${asset.kind} "${asset.id}"`;
@@ -617,17 +621,27 @@ function validateSupportingRelationship(
       `${label} is marked ${asset.relationship} but is absent from the matching Skill relationship list.`,
     );
   }
+  const wrongKind =
+    asset.kind === "context"
+      ? [...skill.requiresLens, ...skill.optionalLens]
+      : [...skill.requiresContext, ...skill.optionalContext];
+  if (wrongKind.some(matches)) {
+    const otherKind = asset.kind === "context" ? "Lens" : "Context";
+    throw new CliUserError(`${label} cannot also be a ${otherKind} target.`);
+  }
 }
 
-function relationshipRepresentsSupportingAsset(
-  reference: string,
-  asset: SkillAuthoringSupportingAsset,
-): boolean {
-  return (
-    reference === asset.id ||
-    normalizeDependencyReference(reference) ===
-      normalizeDependencyReference(asset.path)
-  );
+// Compare the values the catalog will read, preserving the original handoff.
+function normalizedHandoffReference(value: string): string {
+  return normalizeDependencyReference(value.trim());
+}
+
+function matchesAsset(asset: { id: string; path: string }) {
+  const id = asset.id.trim();
+  const assetPath = normalizeAssetRepositoryRelativePath(asset.path);
+  return (reference: string) =>
+    reference.trim() === id ||
+    normalizedHandoffReference(reference) === assetPath;
 }
 
 function isCallerCorrectableHandoffReadError(error: unknown): boolean {

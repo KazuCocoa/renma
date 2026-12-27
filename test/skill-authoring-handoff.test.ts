@@ -188,6 +188,13 @@ test("supporting Context and Lens relationships accept Renma ID-or-path forms wi
       metadataKey: "renma.requires-context",
     },
     {
+      name: "Context by ID with surrounding whitespace",
+      field: "requiresContext",
+      index: 0,
+      reference: " context.testing.boundaries ",
+      metadataKey: "renma.requires-context",
+    },
+    {
       name: "required Context by repository-relative path",
       field: "requiresContext",
       index: 0,
@@ -520,6 +527,58 @@ test("malformed and inconsistent handoffs are caller errors with no writes", asy
         );
       },
       expected: /requiresContext.*optionalContext.*overlap/,
+    },
+    {
+      name: "padded Skill ID collides with supporting asset",
+      mutate: ({ assetGraph }) => {
+        assetGraph.skill.id = " context.testing.boundaries ";
+      },
+      expected: /repeats asset ID/,
+    },
+    {
+      name: "padded dependency overlaps after metadata parsing",
+      mutate: ({ assetGraph }) => {
+        assetGraph.skill.optionalContext.push(" context.testing.boundaries ");
+      },
+      expected: /requiresContext.*optionalContext.*overlap/,
+    },
+    {
+      name: "padded path refers to required Context by another spelling",
+      mutate: ({ assetGraph }) => {
+        assetGraph.skill.optionalContext.push(
+          " ./contexts/testing/boundaries.md ",
+        );
+      },
+      expected: /both required and optional/,
+    },
+    {
+      name: "a declared Context is also used as a Lens",
+      mutate: ({ assetGraph }) => {
+        assetGraph.skill.optionalLens.push("./contexts/testing/boundaries.md");
+      },
+      expected: /context.*Lens/,
+    },
+    {
+      name: "a declared Lens is also used as a Context",
+      mutate: ({ assetGraph }) => {
+        assetGraph.skill.requiresContext.push("lens.testing.risk");
+      },
+      expected: /context_lens.*Context/,
+    },
+    {
+      name: "Skill refers to its own canonical path as a Lens",
+      mutate: ({ assetGraph }) => {
+        assetGraph.skill.path = "skills/./example/SKILL.md";
+        assetGraph.skill.optionalLens.push("./skills/example/SKILL.md");
+      },
+      expected: /Skill itself/,
+    },
+    {
+      name: "Skill refers to itself as a Context",
+      mutate: ({ assetGraph }) => {
+        assetGraph.skill.requiresContext.push("skill.example");
+      },
+      expected: /Skill itself/,
     },
     {
       name: "padded unowned placeholder",
