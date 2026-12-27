@@ -1,3 +1,4 @@
+import { parseDocument } from "../src/markdown.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 
@@ -221,6 +222,42 @@ test("corrupted closers never close or authorize parsed values", () => {
     assert.deepEqual(skill.values, {}, closer);
     assert.deepEqual(skill.metadataFields, [], closer);
   }
+});
+
+test("metadata keeps authored line ranges for multiline fields and nonblank list items", () => {
+  const content = [
+    "---",
+    "description: |",
+    "  First",
+    "  Second",
+    "tags:",
+    "  - first",
+    '  - ""',
+    "  - last",
+    "---",
+    "# Demo",
+  ].join("\r\n");
+  const document = parseDocument(artifact("context", "contexts/a.md", content));
+  assert.deepEqual(document.metadataFields.description, {
+    path: "contexts/a.md",
+    key: "description",
+    startLine: 2,
+    endLine: 4,
+    raw: "description: |\n  First\n  Second",
+  });
+  assert.deepEqual(document.metadata.tags, ["first", "last"]);
+  assert.deepEqual(
+    document.metadataListItems.tags?.map(({ key, startLine, endLine, raw }) => [
+      key,
+      startLine,
+      endLine,
+      raw,
+    ]),
+    [
+      ["tags", 6, 6, "  - first"],
+      ["tags", 8, 8, "  - last"],
+    ],
+  );
 });
 
 function artifact(

@@ -1,3 +1,4 @@
+import { metadataValueEvidence } from "./metadata-evidence.js";
 import { stronglyConnectedComponents } from "./graph-components.js";
 import type { AssetBindingDiagnostic } from "./types/asset-bindings.js";
 import { compareUtf16CodeUnits } from "./canonical-json.js";
@@ -1475,16 +1476,8 @@ function metadataEvidence(
   asset: Asset,
   field: string,
 ): { evidence?: Evidence } {
-  const evidence = asset.metadataFields[field];
-  if (!evidence) return {};
-  return {
-    evidence: {
-      path: evidence.path,
-      startLine: evidence.startLine,
-      endLine: evidence.endLine,
-      snippet: evidence.raw,
-    },
-  };
+  const evidence = metadataValueEvidence(asset, field);
+  return evidence ? { evidence } : {};
 }
 
 function evaluationIsoDate(value: Date | string | undefined): string {

@@ -1,6 +1,7 @@
 import {
   firstLineEvidence,
   metadataValueEvidence,
+  documentLineEvidence,
 } from "./metadata-evidence.js";
 import {
   createCatalogReferenceResolver,
@@ -304,7 +305,7 @@ function frontmatterDiagnostics(document: ParsedDocument): Diagnostic[] {
       severity: "error",
       path: document.artifact.path,
       message: `Context lens frontmatter contains invalid YAML (${error.code}). No operational lens metadata was selected.`,
-      evidence: lineEvidence(document, error.line),
+      evidence: documentLineEvidence(document, error.line),
     });
   }
   if (frontmatter.errors.length === 0 && !frontmatter.mapping) {
@@ -314,7 +315,7 @@ function frontmatterDiagnostics(document: ParsedDocument): Diagnostic[] {
       path: document.artifact.path,
       message:
         "Context lens frontmatter must be a YAML mapping. No operational lens metadata was selected.",
-      evidence: lineEvidence(document, 2),
+      evidence: documentLineEvidence(document, 2),
     });
   }
   for (const duplicate of frontmatter.duplicateFields.filter((field) =>
@@ -429,7 +430,7 @@ function unsupportedLegacyFieldDiagnostics(
           severity: "error",
           path: document.artifact.path,
           message: `Context lens field "${field}" is not supported in Renma v1. Replace it with "${replacement}"; the historical value is not interpreted.`,
-          evidence: lineEvidence(document, declaration.startLine),
+          evidence: documentLineEvidence(document, declaration.startLine),
         },
       ];
     },
@@ -670,7 +671,7 @@ function fieldEvidence(
     (item) => item.key === field,
   );
   return raw
-    ? lineEvidence(document, raw.startLine)
+    ? documentLineEvidence(document, raw.startLine)
     : missingFieldEvidence(document, field);
 }
 
@@ -697,19 +698,6 @@ function frontmatterRange(
   return frontmatter.closed
     ? { startLine: 1, endLine: frontmatter.bodyStartLine - 1 }
     : undefined;
-}
-
-function lineEvidence(
-  document: ParsedDocument,
-  requestedLine: number,
-): Evidence {
-  const line = Math.min(Math.max(requestedLine, 1), document.lines.length || 1);
-  return {
-    path: document.artifact.path,
-    startLine: line,
-    endLine: line,
-    snippet: document.lines[line - 1] ?? "",
-  };
 }
 
 function bodyLines(document: ParsedDocument): string[] {

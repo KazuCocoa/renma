@@ -1,3 +1,4 @@
+import { lineRangeEvidence } from "./metadata-evidence.js";
 import { inspectAgentSkill } from "./agent-skills.js";
 import {
   parseFloatingDependencyAllowance,
@@ -16,6 +17,7 @@ import type { ParsedDocument } from "./types/metadata.js";
 import type { SecurityConfig } from "./types/configuration.js";
 import {
   ensureYamlFrontmatterForDocument,
+  normalizeMetadataScalar,
   parseRenmaFrontmatter,
   recognizedMalformedTopLevelKeys,
   type ParsedYamlFrontmatter,
@@ -200,7 +202,7 @@ function parseRenmaSecurityMetadata(
       policy,
       issues,
       corruption.definition,
-      yamlSecurityFieldEvidence(lines, field),
+      lineRangeEvidence(lines, field),
       corruptedIdentifierReason(corruption),
       field.key,
       corruption.authority,
@@ -217,16 +219,16 @@ function parseRenmaSecurityMetadata(
         policy,
         issues,
         definition,
-        yamlSecurityFieldEvidence(lines, fields[1]!),
+        lineRangeEvidence(lines, fields[1]!),
         "field is declared more than once and is operationally ambiguous",
       );
       continue;
     }
 
     const field = fields[0]!;
-    const evidence = yamlSecurityFieldEvidence(lines, field);
+    const evidence = lineRangeEvidence(lines, field);
     if (definition.encoding === "boolean") {
-      const scalar = renmaScalarText(field.value);
+      const scalar = normalizeMetadataScalar(field.value);
       const parsed = scalar === undefined ? undefined : parseBoolean(scalar);
       if (parsed === undefined) {
         recordRenmaSecurityIssue(
@@ -277,7 +279,7 @@ function parseRenmaSecurityMetadata(
       continue;
     }
 
-    const profile = renmaScalarText(field.value)?.trim();
+    const profile = normalizeMetadataScalar(field.value)?.trim();
     if (profile === undefined) {
       recordRenmaSecurityIssue(
         policy,
@@ -376,36 +378,12 @@ function recordRenmaPolicyField(
   policy.evidenceByField.set(operationalField, evidence);
 }
 
-function yamlSecurityFieldEvidence(
-  lines: string[],
-  field: Pick<YamlFrontmatterField, "startLine" | "endLine">,
-): SecurityPolicyFieldEvidence {
-  return {
-    startLine: field.startLine,
-    endLine: field.endLine,
-    snippet: lines.slice(field.startLine - 1, field.endLine).join("\n"),
-  };
-}
-
-function renmaScalarText(value: unknown): string | undefined {
-  if (value === null || value === undefined) return "";
-  if (
-    typeof value === "string" ||
-    typeof value === "number" ||
-    typeof value === "boolean" ||
-    typeof value === "bigint"
-  ) {
-    return String(value);
-  }
-  return undefined;
-}
-
 type RenmaListParseResult =
   { valid: true; values: string[] } | { valid: false; reason: string };
 
 function renmaListValue(value: unknown): RenmaListParseResult {
   if (!Array.isArray(value)) {
-    const scalar = renmaScalarText(value);
+    const scalar = normalizeMetadataScalar(value);
     return scalar === undefined
       ? {
           valid: false,
@@ -414,7 +392,7 @@ function renmaListValue(value: unknown): RenmaListParseResult {
       : { valid: true, values: parseList(scalar) };
   }
 
-  const normalized = value.map(renmaScalarText);
+  const normalized = value.map(normalizeMetadataScalar);
   if (normalized.some((item) => item === undefined)) {
     return {
       valid: false,
@@ -494,14 +472,14 @@ export function validateCanonicalSecurityMetadata(
       reason: `canonical security metadata container contains reviewed invisible/default-ignorable code point${
         projection.removedCodePoints.length === 1 ? "" : "s"
       } ${projection.removedCodePoints.join(", ")}; it resembles exact Agent Skills key "metadata", but its contents and values were not interpreted`,
-      ...canonicalFieldEvidence(document, field),
+      ...lineRangeEvidence(document.lines, field),
       identifierAuthority: "canonical",
     });
   }
   for (const field of inspection.frontmatter.metadataFields) {
     const corruption = corruptedSecurityIdentifier(field.key, "canonical");
     if (corruption === undefined) continue;
-    const evidence = canonicalFieldEvidence(document, field);
+    const evidence = lineRangeEvidence(document.lines, field);
     issues.push({
       key: field.key,
       operationalField: corruption.definition.operationalField,
@@ -905,7 +883,7 @@ function recordCanonicalSecurityIssue(
   field: YamlFrontmatterField,
   expectation: string,
 ): void {
-  const evidence = canonicalFieldEvidence(document, field);
+  const evidence = lineRangeEvidence(document.lines, field);
   const issue: CanonicalSecurityMetadataIssue = {
     key: definition.skillKey,
     operationalField: definition.operationalField,
@@ -932,19 +910,6 @@ function describeRejectedValue(value: unknown): string {
   return serialized === undefined ? String(value) : serialized;
 }
 
-function canonicalFieldEvidence(
-  document: ParsedDocument,
-  field: Pick<YamlFrontmatterField, "startLine" | "endLine">,
-): SecurityPolicyFieldEvidence {
-  return {
-    startLine: field.startLine,
-    endLine: field.endLine,
-    snippet: document.lines
-      .slice(field.startLine - 1, field.endLine)
-      .join("\n"),
-  };
-}
-
 function recordCanonicalPolicyField(
   document: ParsedDocument,
   policy: SecurityPolicy,
@@ -958,7 +923,7 @@ function recordCanonicalPolicyField(
   policy.lineByField.set(operationalField, field.startLine);
   policy.evidenceByField.set(
     operationalField,
-    canonicalFieldEvidence(document, field),
+    lineRangeEvidence(document.lines, field),
   );
 }
 
