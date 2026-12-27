@@ -18,7 +18,12 @@ import type { MetadataPolicyRequiredFieldChange } from "../metadata-policy-diff.
 import type { DiagnosticSeverityCiEvaluation } from "../diagnostic-severity-ci-policy.js";
 import type { DiagnosticSeverityPolicyChange } from "../diagnostic-severity-policy-diff.js";
 import { formatMarkdownInlineCode } from "./markdown-inline-code.js";
-import { MAX_LIST_ITEMS, formatOverflow } from "./ci-report-list.js";
+import { MAX_LIST_ITEMS, formatCiList } from "./ci-report-list.js";
+import { formatPolicyOverflow } from "./diff-format.js";
+import {
+  formatQualityPolicyChange,
+  formatMetadataPolicyChange,
+} from "./diff-policy.js";
 
 interface CiPolicyRenderInput {
   securityPolicy: SecurityPolicyCiEvaluation | undefined;
@@ -133,21 +138,27 @@ function policyEffect(policy: {
     : policy.outcome.toUpperCase();
 }
 
+function formatConfiguredModes(
+  from: string,
+  to: string,
+  effective: string,
+): string[] {
+  return from === to
+    ? [`- CI review policy: ${from}`]
+    : [
+        `- CI review policy: ${from} -> ${to}`,
+        `- Effective CI review policy: ${effective}`,
+      ];
+}
+
 function formatSecurityPolicyRelaxationSection(
   policy: SecurityPolicyCiEvaluation,
 ): string[] {
   const { from, to, effective } = policy.configured;
-  const configured =
-    from === to
-      ? [`- CI review policy: ${from}`]
-      : [
-          `- CI review policy: ${from} -> ${to}`,
-          `- Effective CI review policy: ${effective}`,
-        ];
   return [
     "## Security Policy Relaxation",
     "",
-    ...configured,
+    ...formatConfiguredModes(from, to, effective),
     ...(effective === "off"
       ? [
           "- CI status effect: none — gate disabled; explicit human security review required",
@@ -156,10 +167,10 @@ function formatSecurityPolicyRelaxationSection(
           `- Policy outcome: ${policy.outcome.toUpperCase()} — explicit human security review required`,
         ]),
     "",
-    ...policy.matches
-      .slice(0, MAX_LIST_ITEMS)
-      .map((match) => `- ${formatSecurityPolicyCiMatch(match)}`),
-    ...formatOverflow(policy.matches.length),
+    ...formatCiList(
+      policy.matches,
+      (match) => `- ${formatSecurityPolicyCiMatch(match)}`,
+    ),
   ];
 }
 
@@ -184,21 +195,8 @@ function formatQualityPolicySection(
     "",
     ...(changes.length === 0
       ? ["- No numeric threshold changes."]
-      : [
-          ...changes
-            .slice(0, MAX_LIST_ITEMS)
-            .map((change) => `- ${formatQualityPolicyChange(change)}`),
-          ...formatOverflow(changes.length),
-        ]),
+      : formatCiList(changes, formatQualityPolicyChange)),
   ];
-}
-
-function formatQualityPolicyChange(
-  change: QualityPolicyThresholdChange,
-): string {
-  const direction =
-    change.direction === "weakening" ? "WEAKENING" : "tightening";
-  return `${direction}: ${change.assetKind} ${change.thresholdType} ${change.from.value} (${change.from.source}) -> ${change.to.value} (${change.to.source}); ${formatMarkdownInlineCode(change.configKey)}`;
 }
 
 function formatMetadataPolicySection(
@@ -220,19 +218,8 @@ function formatMetadataPolicySection(
       ? ["- CI status effect: none — gate disabled"]
       : []),
     "",
-    ...changes
-      .slice(0, MAX_LIST_ITEMS)
-      .map((change) => `- ${formatMetadataPolicyChange(change)}`),
-    ...formatOverflow(changes.length),
+    ...formatCiList(changes, formatMetadataPolicyChange),
   ];
-}
-
-function formatMetadataPolicyChange(
-  change: MetadataPolicyRequiredFieldChange,
-): string {
-  const direction =
-    change.direction === "weakening" ? "WEAKENING" : "tightening";
-  return `${direction}: required ${formatMarkdownInlineCode(change.field)} ${formatMetadataPolicyEndpoint(change.from)} -> ${formatMetadataPolicyEndpoint(change.to)}; ${formatMarkdownInlineCode(change.configKey)}`;
 }
 
 function formatDiagnosticSeverityPolicySection(
@@ -270,7 +257,7 @@ function formatDiagnosticSeverityPolicySection(
         ]
       : []),
     ...(impact.length > 0 ? [`> ${impact.join(" ")}`, ""] : []),
-    ...formatOverflow(changes.length),
+    ...formatPolicyOverflow(changes.length, 0),
     `- Configured CI review policy: ${from} -> ${to}; Effective CI review policy: ${effective}; Policy outcome: ${policy.outcome.toUpperCase()}`,
     `- Mode-transition direction: ${policy.modeTransition.direction}; Evaluator matches: ${policy.matchCount}`,
     `- Severity weakenings: ${policy.severityChanges.weakenings}; Severity strengthenings: ${policy.severityChanges.tightenings}; Severity neutral changes: ${policy.severityChanges.neutrals}; Severity review-required changes: ${policy.severityChanges.reviewRequired}`,
@@ -297,15 +284,6 @@ function formatDiagnosticSeverityPolicyChange(
   return `| ${diagnostic} | ${from} (${change.from.source}) | ${to} (${change.to.source}) | ${direction} |`;
 }
 
-function formatMetadataPolicyEndpoint(
-  endpoint: MetadataPolicyRequiredFieldChange["from"],
-): string {
-  if (endpoint.provenance.source === "renma_default") {
-    return `${endpoint.required ? "required" : "not required"} (renma default)`;
-  }
-  return `${endpoint.required ? "required" : "not required"} (repository configuration ${formatMarkdownInlineCode(endpoint.provenance.configPath ?? "(explicit config path)")})`;
-}
-
 function formatExecutableSurfaceCiPolicySection(
   policy: ExecutableSurfaceCiEvaluation,
 ): string[] {
@@ -320,10 +298,10 @@ function formatExecutableSurfaceCiPolicySection(
     ...(policy.matchCount > 0
       ? [
           "",
-          ...policy.matches
-            .slice(0, MAX_LIST_ITEMS)
-            .map((match) => `- ${formatExecutableSurfaceCiMatch(match)}`),
-          ...formatOverflow(policy.matches.length),
+          ...formatCiList(
+            policy.matches,
+            (match) => `- ${formatExecutableSurfaceCiMatch(match)}`,
+          ),
         ]
       : []),
   ];
@@ -360,18 +338,11 @@ function formatScanBoundaryWeakeningSection(
   policy: ScanBoundaryCiEvaluation,
 ): string[] {
   const { from, to, effective } = policy.configured;
-  const configured =
-    from === to
-      ? [`- CI review policy: ${from}`]
-      : [
-          `- CI review policy: ${from} -> ${to}`,
-          `- Effective CI review policy: ${effective}`,
-        ];
   const boundary = policy.effectiveBoundary;
   return [
     "## Scan Boundary Weakening",
     "",
-    ...configured,
+    ...formatConfiguredModes(from, to, effective),
     ...(effective === "off"
       ? ["- CI status effect: none — gate disabled; explicit review required"]
       : [`- Policy outcome: ${policy.outcome.toUpperCase()}`]),
@@ -382,10 +353,10 @@ function formatScanBoundaryWeakeningSection(
         ]
       : []),
     "",
-    ...policy.matches
-      .slice(0, MAX_LIST_ITEMS)
-      .map((match) => `- ${formatScanBoundaryCiMatch(match)}`),
-    ...formatOverflow(policy.matches.length),
+    ...formatCiList(
+      policy.matches,
+      (match) => `- ${formatScanBoundaryCiMatch(match)}`,
+    ),
   ];
 }
 

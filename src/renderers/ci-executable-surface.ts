@@ -1,5 +1,6 @@
+import { formatSignedNumber as formatDelta } from "./diff-format.js";
 import type { ExecutableSurfaceDiff } from "../executable-surface-diff.js";
-import { MAX_LIST_ITEMS, formatOverflow } from "./ci-report-list.js";
+import { formatCiList } from "./ci-report-list.js";
 
 type OptionalCiExecutableFields =
   | "newInvocationsWithMultipleEffectivePolicyFingerprints"
@@ -162,13 +163,7 @@ function appendDetails<T>(
   format: (item: T) => string,
 ): void {
   if (items.length === 0) return;
-  lines.push(
-    "",
-    `### ${heading}`,
-    "",
-    ...items.slice(0, MAX_LIST_ITEMS).map(format),
-    ...formatOverflow(items.length),
-  );
+  lines.push("", `### ${heading}`, "", ...formatCiList(items, format));
 }
 
 function formatInvocationGovernanceChange(
@@ -177,10 +172,4 @@ function formatInvocationGovernanceChange(
   >[number],
 ): string {
   return `- \`${invocation.sourcePath}:L${invocation.toLine}\` ${invocation.launcher} \`${invocation.target}\`: policy evidence ${invocation.fromHasEffectivePolicyEvidence ? "with" : "without"} -> ${invocation.toHasEffectivePolicyEvidence ? "with" : "without"}; owning Skill ${invocation.fromOwningSkillResolution} -> ${invocation.toOwningSkillResolution}; effective fingerprints ${invocation.fromDistinctEffectivePolicyFingerprints.length} -> ${invocation.toDistinctEffectivePolicyFingerprints.length}`;
-}
-
-function formatDelta(value: number): string {
-  if (value > 0) return `+${value}`;
-  if (value < 0) return String(value);
-  return "+0";
 }
