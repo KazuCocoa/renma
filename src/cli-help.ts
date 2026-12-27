@@ -145,6 +145,11 @@ const CONTEXT_LENS_GUIDE_URL =
 const GLOBAL_ERROR_EXIT_REFERENCE =
   "Exit 2 and 3 follow the global CLI contract; run renma --help for caller-correctable and unexpected failure handling.";
 
+const JSON_MARKDOWN_FORMAT = {
+  name: "format",
+  description: "Output format: json or markdown. Defaults to json.",
+} as const;
+
 export const COMMAND_HELP = [
   {
     name: "metadata-keys",
@@ -299,15 +304,7 @@ export const COMMAND_HELP = [
       "Run readiness for repository-level summary.",
       "Run scan for concrete findings to fix.",
     ],
-    options: [
-      "config",
-      {
-        name: "format",
-        description: "Output format: json or markdown. Defaults to json.",
-      },
-      "json",
-      "help",
-    ],
+    options: ["config", JSON_MARKDOWN_FORMAT, "json", "help"],
   },
   {
     name: "graph",
@@ -505,15 +502,7 @@ export const COMMAND_HELP = [
       "Use ownership when owner coverage needs deeper review.",
       "Use readiness for repository-level summary.",
     ],
-    options: [
-      "config",
-      {
-        name: "format",
-        description: "Output format: json or markdown. Defaults to json.",
-      },
-      "json",
-      "help",
-    ],
+    options: ["config", JSON_MARKDOWN_FORMAT, "json", "help"],
   },
   {
     name: "readiness",
@@ -551,15 +540,7 @@ export const COMMAND_HELP = [
       "Use catalog and graph to inspect inventory or relationship causes.",
       "Rerun readiness after the patch.",
     ],
-    options: [
-      "config",
-      {
-        name: "format",
-        description: "Output format: json or markdown. Defaults to json.",
-      },
-      "json",
-      "help",
-    ],
+    options: ["config", JSON_MARKDOWN_FORMAT, "json", "help"],
   },
   {
     name: "bom",
@@ -601,10 +582,7 @@ export const COMMAND_HELP = [
     ],
     options: [
       "config",
-      {
-        name: "format",
-        description: "Output format: json or markdown. Defaults to json.",
-      },
+      JSON_MARKDOWN_FORMAT,
       "json",
       "omit-generated-at",
       "help",
@@ -648,10 +626,7 @@ export const COMMAND_HELP = [
     ],
     options: [
       "config",
-      {
-        name: "format",
-        description: "Output format: json or markdown. Defaults to json.",
-      },
+      JSON_MARKDOWN_FORMAT,
       "json",
       "include-owned",
       {
@@ -704,10 +679,7 @@ export const COMMAND_HELP = [
       "from",
       "base",
       "to",
-      {
-        name: "format",
-        description: "Output format: json or markdown. Defaults to json.",
-      },
+      JSON_MARKDOWN_FORMAT,
       "json",
       "help",
     ],

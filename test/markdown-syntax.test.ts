@@ -4,8 +4,42 @@ import test from "node:test";
 import { MarkdownSecurityView } from "../src/markdown-security-view.js";
 import {
   markdownCodeLineNumbers,
+  type MarkdownSourceColumnRange,
   parseMarkdownSyntax,
 } from "../src/markdown-syntax.js";
+
+test("links and images retain use-site ranges and resolve the first definition", () => {
+  const syntax = parseMarkdownSyntax(
+    "[**Guide**](guide.md) ![Icon][id] [Read][id] ![]()\n\n[id]: a.png\n[id]: b.png",
+  );
+  assert.deepEqual(
+    syntax.linkTargets.map(
+      ({ kind, text, target, source, definitionStartLine }) => [
+        kind,
+        text,
+        target,
+        source,
+        definitionStartLine,
+      ],
+    ),
+    [
+      ["link", "Guide", "guide.md", "[**Guide**](guide.md)", undefined],
+      ["image", "Icon", "a.png", "![Icon][id]", 3],
+      ["link", "Read", "a.png", "[Read][id]", 3],
+      ["image", "", "", "![]()", undefined],
+    ],
+  );
+  const ranges = ({
+    startLine,
+    endLine,
+    startColumn,
+    endColumn,
+  }: MarkdownSourceColumnRange) => [startLine, endLine, startColumn, endColumn];
+  assert.deepEqual(
+    syntax.linkTargets.map(ranges),
+    syntax.linkSyntax.map(ranges),
+  );
+});
 
 interface FenceCase {
   name: string;
