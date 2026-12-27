@@ -37,6 +37,11 @@ export function singleLine(value: string): string {
   return value.replace(/\r\n?|\n/g, " ");
 }
 
+/** Each array entry is one Markdown line, including any interpolated metadata. */
+export function joinMarkdownLines(lines: readonly string[]): string {
+  return `${lines.map(singleLine).join("\n")}\n`;
+}
+
 /** Compact review label; unbound declarations retain their existing presentation. */
 export function bindingLabel(edge: {
   bindings?: DependencyBinding[];

@@ -9,6 +9,7 @@ import {
 import {
   bindingLabel,
   formatOwnership,
+  joinMarkdownLines,
   tableText,
   escapeMermaidLabel,
   escapeMermaidEdgeLabel,
@@ -660,7 +661,7 @@ export function formatGraphMarkdown(
     }
   }
 
-  return `${lines.join("\n")}\n`;
+  return joinMarkdownLines(lines);
 }
 
 function formatGraph(

@@ -15,6 +15,30 @@ import {
 import { CONTEXT_LENS_DIAGNOSTIC_CODES } from "../src/context-lens.js";
 import { collectRepositorySnapshot } from "../src/repository-evidence.js";
 import { focusSkillDiscoveryIndex } from "../src/skill-discovery.js";
+import { RepositoryFixture } from "./repository-fixture.js";
+
+test("published Skill metadata stays on one line in discovery Markdown", async (t) => {
+  const repo = await RepositoryFixture.create({ testContext: t });
+  await repo.skill("demo", {
+    publishedEntrypoint: true,
+    description: JSON.stringify("Review changes.\n## Details"),
+    metadata: { owner: "team\r\n## Review\rdocs" },
+  });
+  for (const args of [
+    ["skill-index", repo.root],
+    ["skill-index", repo.root, "--focus", "skill.demo"],
+    ["graph", repo.root, "--view", "discovery", "--format", "markdown"],
+  ]) {
+    const result = await captured(() => main(args));
+    assert.equal(result.code, 0, result.stderr);
+    assert.match(result.stdout, /^- Owner: team ## Review docs \(declared\)$/m);
+    assert.match(
+      result.stdout,
+      /^- Description: Review changes\. ## Details$/m,
+    );
+    assert.doesNotMatch(result.stdout, /^## (Review|Details)$/m);
+  }
+});
 
 test("skill-index help documents the static stdout-only command", async () => {
   const rootHelp = await captured(() => main(["--help"]));

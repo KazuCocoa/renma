@@ -2,6 +2,7 @@ import type { GraphReport } from "../graph-report.js";
 import {
   bindingLabel,
   evidenceLabel,
+  joinMarkdownLines,
   tableText,
   yesNo,
   escapeMermaidLabel,
@@ -97,7 +98,7 @@ export function formatImpactMarkdown(report: GraphReport): string {
     "",
     "Required and optional describe explicit dependent-to-focus declaration routes. They do not state that an asset is broken, loaded at runtime, selected, or required to change.",
   );
-  return `${lines.join("\n")}\n`;
+  return joinMarkdownLines(lines);
 }
 
 function renderImpactAssetTable(

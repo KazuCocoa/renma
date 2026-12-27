@@ -1066,6 +1066,26 @@ test("invalid config field is a usage error in CLI", async () => {
   assert.match(exitCode.stderr, /"failOn" \(unknown\)/);
 });
 
+test("Markdown reports keep multiline diagnostic values inside one list item", async (t) => {
+  const repo = await RepositoryFixture.create({ testContext: t });
+  const status = "pending\r\n## Other\nreview";
+  await repo.write(
+    "contexts/demo.md",
+    `---\nid: context.demo\nstatus: ${JSON.stringify(status)}\n---\n# Demo\n`,
+  );
+  for (const command of ["catalog", "ownership", "graph", "bom"]) {
+    const result = await withCapturedConsole(() =>
+      main([command, repo.root, "--format", "markdown"]),
+    );
+    assert.match(
+      result.stdout,
+      /Invalid status "pending ## Other review"/,
+      command,
+    );
+    assert.doesNotMatch(result.stdout, /^## Other$/m, command);
+  }
+});
+
 test("CLI reports JSON and fail-on exit code", async () => {
   const root = await fixture();
   await mkdir(path.join(root, "skills", "demo"), { recursive: true });

@@ -28,7 +28,7 @@ import {
   type RepositorySnapshot,
 } from "../repository-evidence.js";
 import {
-  singleLine,
+  joinMarkdownLines,
   tableText as escapeTableCell,
 } from "../renderers/graph-format.js";
 import { formatJsonDocument } from "../report.js";
@@ -429,14 +429,12 @@ export function formatBomMarkdown(report: BomReport): string {
     lines.push(
       ...report.diagnostics.map((diagnostic) => {
         const path = diagnostic.path ? `${diagnostic.path}: ` : "";
-        return `- ${diagnostic.severity}: ${path}${singleLine(
-          diagnostic.message,
-        )}`;
+        return `- ${diagnostic.severity}: ${path}${diagnostic.message}`;
       }),
     );
   }
 
-  return `${lines.join("\n")}\n`;
+  return joinMarkdownLines(lines);
 }
 
 function toBomAsset(asset: Asset, associations: BomAssociationIndex): BomAsset {

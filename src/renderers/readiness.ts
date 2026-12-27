@@ -1,4 +1,5 @@
 import { compareUtf16CodeUnits } from "../canonical-json.js";
+import { joinMarkdownLines } from "./graph-format.js";
 import { DEFAULT_QUALITY_PROFILE } from "../quality-profile.js";
 import { formatVersionedJsonDocument } from "../report.js";
 import {
@@ -177,7 +178,7 @@ export function formatReadinessMarkdown(report: ReadinessReport): string {
     }
   }
 
-  return `${lines.join("\n")}\n`;
+  return joinMarkdownLines(lines);
 }
 
 function formatSkillDiscoveryReadinessMarkdown(
