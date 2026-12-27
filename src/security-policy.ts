@@ -5,6 +5,7 @@ import {
   type FloatingDependencyAllowance,
 } from "./dependency-selectors.js";
 import { parseDocument } from "./markdown.js";
+import { splitSourceLines } from "./source-lines.js";
 import {
   frontmatterOpenerIntegrityInput,
   isFrontmatterOpener,
@@ -34,6 +35,13 @@ import {
   type SecurityIdentifierAuthority,
 } from "./security-identifier-integrity.js";
 
+export const PERMISSION_FIELDS = [
+  "networkAllowed",
+  "externalUploadAllowed",
+  "secretsAllowed",
+] as const;
+const BOOLEAN_FIELDS = [...PERMISSION_FIELDS, "humanApprovalRequired"] as const;
+
 interface SecurityPolicyFieldEvidence {
   startLine: number;
   endLine: number;
@@ -55,13 +63,13 @@ export interface SecurityPolicy {
   disallowedCommands: string[];
   declared: Set<string>;
   invalidDeclared: Set<string>;
-  lineByField: Map<string, number>;
   evidenceByField: Map<string, SecurityPolicyFieldEvidence>;
 }
 
 type EffectivePolicySource = "local" | "security_profile" | "repository_config";
 
 interface ResolvedSecurityPolicy {
+  chain: SecurityProfileChain;
   policy: SecurityPolicy;
   policySources: EffectivePolicySource[];
 }
@@ -142,17 +150,16 @@ function nonSkillSecurityFields(
 }
 
 export function parseSecurityPolicy(content: string): SecurityPolicy {
-  return parseRenmaSecurityMetadata(content, parseRenmaFrontmatter(content))
-    .policy;
+  const lines = splitSourceLines(content);
+  return parseRenmaSecurityMetadata(lines, parseRenmaFrontmatter(lines)).policy;
 }
 
 function parseRenmaSecurityMetadata(
-  content: string,
+  lines: string[],
   frontmatter: ParsedYamlFrontmatter,
 ): CanonicalSecurityMetadataResult {
   const policy = emptySecurityPolicy();
   const issues: CanonicalSecurityMetadataIssue[] = [];
-  const lines = content.split(/\r?\n/);
   const openerCorruption = corruptedFrontmatterAuthorityOpener(
     lines[0] ?? "",
     "non-skill",
@@ -241,7 +248,7 @@ function parseRenmaSecurityMetadata(
         continue;
       }
       policy[definition.operationalField] = parsed;
-      recordRenmaPolicyField(policy, definition.operationalField, evidence);
+      recordPolicyField(policy, definition.operationalField, evidence);
       continue;
     }
 
@@ -257,25 +264,17 @@ function parseRenmaSecurityMetadata(
         );
         continue;
       }
-      if (definition.operationalField === "allowedFloatingDependencies") {
-        const allowances = parsed.values.map(parseFloatingDependencyAllowance);
-        if (allowances.some((allowance) => allowance === undefined)) {
-          recordRenmaSecurityIssue(
-            policy,
-            issues,
-            definition,
-            evidence,
-            "expected selector-specific npm: or pypi: floating dependency entries",
-          );
-          continue;
-        }
-        policy.allowedFloatingDependencies.push(
-          ...(allowances as FloatingDependencyAllowance[]),
+      if (!appendPolicyList(policy, definition, parsed.values)) {
+        recordRenmaSecurityIssue(
+          policy,
+          issues,
+          definition,
+          evidence,
+          "expected selector-specific npm: or pypi: floating dependency entries",
         );
-      } else {
-        policy[definition.operationalField].push(...parsed.values);
+        continue;
       }
-      recordRenmaPolicyField(policy, definition.operationalField, evidence);
+      recordPolicyField(policy, definition.operationalField, evidence);
       continue;
     }
 
@@ -291,7 +290,7 @@ function parseRenmaSecurityMetadata(
       continue;
     }
     policy.securityProfile = profile;
-    recordRenmaPolicyField(policy, definition.operationalField, evidence);
+    recordPolicyField(policy, definition.operationalField, evidence);
   }
 
   return { policy, issues };
@@ -319,7 +318,7 @@ function recognizedRenmaSecurityDeclarations(
   );
 
   for (const declaration of recognizedMalformedTopLevelKeys(
-    lines.join("\n"),
+    lines,
     frontmatter,
     new Set(definitions.keys()),
   )) {
@@ -368,13 +367,12 @@ function recordRenmaSecurityIssue(
   );
 }
 
-function recordRenmaPolicyField(
+function recordPolicyField(
   policy: SecurityPolicy,
   operationalField: CanonicalSecurityOperationalField,
   evidence: SecurityPolicyFieldEvidence,
 ): void {
   policy.declared.add(operationalField);
-  policy.lineByField.set(operationalField, evidence.startLine);
   policy.evidenceByField.set(operationalField, evidence);
 }
 
@@ -419,7 +417,7 @@ export function resolveOperationalSecurityPolicy(
   const document = isParsedDocument(input) ? input : parseDocument(input);
   if (document.artifact.kind !== "skill") {
     return parseRenmaSecurityMetadata(
-      document.artifact.content,
+      document.lines,
       ensureYamlFrontmatterForDocument(document),
     );
   }
@@ -498,15 +496,7 @@ export function validateCanonicalSecurityMetadata(
     if (definition === undefined) continue;
 
     if (definition.encoding === "boolean") {
-      if (field.value === "true" || field.value === "false") {
-        policy[definition.operationalField] = field.value === "true";
-        recordCanonicalPolicyField(
-          document,
-          policy,
-          definition.operationalField,
-          field,
-        );
-      } else {
+      if (field.value !== "true" && field.value !== "false") {
         recordCanonicalSecurityIssue(
           document,
           policy,
@@ -515,18 +505,12 @@ export function validateCanonicalSecurityMetadata(
           field,
           'expected the exact string "true" or "false"',
         );
+        continue;
       }
+      policy[definition.operationalField] = field.value === "true";
     } else if (definition.encoding === "list") {
       const values = canonicalStringArray(field.value);
-      const floatingAllowances =
-        definition.operationalField === "allowedFloatingDependencies"
-          ? canonicalFloatingDependencyAllowances(field.value)
-          : undefined;
-      if (
-        values === undefined ||
-        (definition.operationalField === "allowedFloatingDependencies" &&
-          floatingAllowances === undefined)
-      ) {
+      if (!values || !appendPolicyList(policy, definition, values)) {
         recordCanonicalSecurityIssue(
           document,
           policy,
@@ -537,39 +521,27 @@ export function validateCanonicalSecurityMetadata(
             ? 'expected a JSON-array string of selector-specific "npm:" or "pypi:" floating dependency entries'
             : "expected a JSON-array string containing strings only",
         );
-      } else {
-        if (definition.operationalField === "allowedFloatingDependencies") {
-          policy.allowedFloatingDependencies.push(
-            ...(floatingAllowances ?? []),
-          );
-        } else {
-          policy[definition.operationalField].push(...values);
-        }
-        recordCanonicalPolicyField(
+        continue;
+      }
+    } else {
+      if (typeof field.value !== "string" || !field.value.trim()) {
+        recordCanonicalSecurityIssue(
           document,
           policy,
-          definition.operationalField,
+          issues,
+          definition,
           field,
+          "expected a trimmed non-empty string",
         );
+        continue;
       }
-    } else if (typeof field.value !== "string" || !field.value.trim()) {
-      recordCanonicalSecurityIssue(
-        document,
-        policy,
-        issues,
-        definition,
-        field,
-        "expected a trimmed non-empty string",
-      );
-    } else {
       policy.securityProfile = field.value.trim();
-      recordCanonicalPolicyField(
-        document,
-        policy,
-        definition.operationalField,
-        field,
-      );
     }
+    recordPolicyField(
+      policy,
+      definition.operationalField,
+      lineRangeEvidence(document.lines, field),
+    );
   }
 
   return { policy, issues };
@@ -643,14 +615,11 @@ export function resolveSecurityConfig(
 ): ResolvedSecurityPolicy {
   const sources = new Set<EffectivePolicySource>();
   recordLocalPolicyContributions(policy, sources);
+  const chain = securityProfileChain(policy.securityProfile, config);
   if (config === undefined) {
-    return { policy, policySources: orderedPolicySources(sources) };
+    return { policy, chain, policySources: orderedPolicySources(sources) };
   }
 
-  const declared = new Set(policy.declared);
-  const invalidDeclared = new Set(policy.invalidDeclared);
-  const lineByField = new Map(policy.lineByField);
-  const evidenceByField = new Map(policy.evidenceByField);
   const resolved: SecurityPolicy = {
     ...policy,
     allowedData: [...policy.allowedData],
@@ -659,87 +628,37 @@ export function resolveSecurityConfig(
     approvedUploadDestinations: [...policy.approvedUploadDestinations],
     allowedFloatingDependencies: [...policy.allowedFloatingDependencies],
     disallowedCommands: [...policy.disallowedCommands],
-    declared,
-    invalidDeclared,
-    lineByField,
-    evidenceByField,
+    declared: new Set(policy.declared),
+    invalidDeclared: new Set(policy.invalidDeclared),
+    evidenceByField: new Map(policy.evidenceByField),
   };
 
-  const chain = securityProfileChain(policy.securityProfile, config);
   const invalidProfile = policy.invalidDeclared.has("securityProfile");
-  const inheritedNetwork = inheritedProfileBoolean(chain, "networkAllowed");
-  const inheritedUpload = inheritedProfileBoolean(
-    chain,
-    "externalUploadAllowed",
-  );
-  const inheritedSecrets = inheritedProfileBoolean(chain, "secretsAllowed");
-  const inheritedApproval = inheritedProfileBoolean(
-    chain,
-    "humanApprovalRequired",
-  );
-  setResolvedBoolean(
-    resolved,
-    "networkAllowed",
-    resolvePermissionBoolean(
-      policy.networkAllowed,
-      inheritedNetwork,
-      policy.invalidDeclared.has("networkAllowed") || invalidProfile,
-    ),
-  );
-  setResolvedBoolean(
-    resolved,
-    "externalUploadAllowed",
-    resolvePermissionBoolean(
-      policy.externalUploadAllowed,
-      inheritedUpload,
-      policy.invalidDeclared.has("externalUploadAllowed") || invalidProfile,
-    ),
-  );
-  setResolvedBoolean(
-    resolved,
-    "secretsAllowed",
-    resolvePermissionBoolean(
-      policy.secretsAllowed,
-      inheritedSecrets,
-      policy.invalidDeclared.has("secretsAllowed") || invalidProfile,
-    ),
-  );
-  setResolvedBoolean(
-    resolved,
-    "humanApprovalRequired",
-    resolveRequiredBoolean(
-      policy.humanApprovalRequired,
-      inheritedApproval,
-      policy.invalidDeclared.has("humanApprovalRequired") || invalidProfile,
-    ),
-  );
-  if (
-    (policy.networkAllowed === undefined &&
-      resolved.networkAllowed !== undefined &&
-      inheritedNetwork !== undefined) ||
-    (policy.externalUploadAllowed === undefined &&
-      resolved.externalUploadAllowed !== undefined &&
-      inheritedUpload !== undefined) ||
-    (policy.secretsAllowed === undefined &&
-      resolved.secretsAllowed !== undefined &&
-      inheritedSecrets !== undefined) ||
-    (policy.humanApprovalRequired === undefined &&
-      resolved.humanApprovalRequired !== undefined &&
-      inheritedApproval !== undefined)
-  ) {
-    sources.add("security_profile");
+  for (const field of BOOLEAN_FIELDS) {
+    const inherited = inheritedProfileBoolean(chain, field);
+    const resolve =
+      field === "humanApprovalRequired"
+        ? resolveRequiredBoolean
+        : resolvePermissionBoolean;
+    const value = resolve(
+      policy[field],
+      inherited,
+      invalidProfile || policy.invalidDeclared.has(field),
+    );
+    if (value === undefined) delete resolved[field];
+    else {
+      resolved[field] = value;
+      if (policy[field] === undefined) sources.add("security_profile");
+    }
   }
 
   for (const item of chain.profiles) {
     const profile = item.profile;
-    if (
-      mayInheritAllowedData(policy) &&
-      profile.allowedDataClass !== undefined
-    ) {
-      resolved.allowedDataClass = profile.allowedDataClass;
-      sources.add("security_profile");
-    }
     if (mayInheritAllowedData(policy)) {
+      if (profile.allowedDataClass !== undefined) {
+        resolved.allowedDataClass = profile.allowedDataClass;
+        sources.add("security_profile");
+      }
       resolved.allowedData.push(...profile.allowedData);
       if (profile.allowedData.length > 0) sources.add("security_profile");
     }
@@ -783,7 +702,11 @@ export function resolveSecurityConfig(
   );
   resolved.disallowedCommands = uniqueStrings(resolved.disallowedCommands);
 
-  return { policy: resolved, policySources: orderedPolicySources(sources) };
+  return {
+    policy: resolved,
+    chain,
+    policySources: orderedPolicySources(sources),
+  };
 }
 
 function recordLocalPolicyContributions(
@@ -831,7 +754,6 @@ export function emptySecurityPolicy(): SecurityPolicy {
     disallowedCommands: [],
     declared: new Set(),
     invalidDeclared: new Set(),
-    lineByField: new Map(),
     evidenceByField: new Map(),
   };
 }
@@ -852,27 +774,29 @@ function canonicalStringArray(value: unknown): string[] | undefined {
   }
   if (!Array.isArray(parsed) || parsed.some((item) => typeof item !== "string"))
     return undefined;
-  return parsed.map((item) => item.trim()).filter(Boolean);
+  return parsed.map((item) => item.trim());
 }
 
-function canonicalFloatingDependencyAllowances(
-  value: unknown,
-): FloatingDependencyAllowance[] | undefined {
-  if (typeof value !== "string") return undefined;
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(value);
-  } catch {
-    return undefined;
+function appendPolicyList(
+  policy: SecurityPolicy,
+  {
+    operationalField,
+  }: Extract<SecurityMetadataFieldDefinition, { encoding: "list" }>,
+  values: string[],
+): boolean {
+  if (operationalField !== "allowedFloatingDependencies") {
+    policy[operationalField].push(...values.filter(Boolean));
+    return true;
   }
-  if (!Array.isArray(parsed) || parsed.some((item) => typeof item !== "string"))
-    return undefined;
-  const allowances = parsed.map((item) =>
-    parseFloatingDependencyAllowance(item.trim()),
-  );
-  return allowances.some((allowance) => allowance === undefined)
-    ? undefined
-    : (allowances as FloatingDependencyAllowance[]);
+  // Validate every selector, including empty entries, before adding any.
+  const allowances: FloatingDependencyAllowance[] = [];
+  for (const value of values) {
+    const allowance = parseFloatingDependencyAllowance(value);
+    if (!allowance) return false;
+    allowances.push(allowance);
+  }
+  policy.allowedFloatingDependencies.push(...allowances);
+  return true;
 }
 
 function recordCanonicalSecurityIssue(
@@ -900,7 +824,6 @@ function recordInvalidCanonicalPolicyField(
   evidence: SecurityPolicyFieldEvidence,
 ): void {
   policy.invalidDeclared.add(operationalField);
-  policy.lineByField.set(operationalField, evidence.startLine);
   policy.evidenceByField.set(operationalField, evidence);
 }
 
@@ -908,23 +831,6 @@ function describeRejectedValue(value: unknown): string {
   if (typeof value === "string") return JSON.stringify(value);
   const serialized = JSON.stringify(value);
   return serialized === undefined ? String(value) : serialized;
-}
-
-function recordCanonicalPolicyField(
-  document: ParsedDocument,
-  policy: SecurityPolicy,
-  operationalField: string,
-  field: {
-    startLine: number;
-    endLine: number;
-  },
-): void {
-  policy.declared.add(operationalField);
-  policy.lineByField.set(operationalField, field.startLine);
-  policy.evidenceByField.set(
-    operationalField,
-    lineRangeEvidence(document.lines, field),
-  );
 }
 
 function resolvePermissionBoolean(
@@ -937,22 +843,6 @@ function resolvePermissionBoolean(
   return inherited;
 }
 
-function setResolvedBoolean(
-  policy: SecurityPolicy,
-  field:
-    | "networkAllowed"
-    | "externalUploadAllowed"
-    | "secretsAllowed"
-    | "humanApprovalRequired",
-  value: boolean | undefined,
-): void {
-  if (value === undefined) {
-    delete policy[field];
-  } else {
-    policy[field] = value;
-  }
-}
-
 function resolveRequiredBoolean(
   local: boolean | undefined,
   inherited: boolean | undefined,
@@ -963,13 +853,9 @@ function resolveRequiredBoolean(
   return inherited;
 }
 
-function inheritedProfileBoolean(
+export function inheritedProfileBoolean(
   chain: SecurityProfileChain,
-  field:
-    | "networkAllowed"
-    | "externalUploadAllowed"
-    | "secretsAllowed"
-    | "humanApprovalRequired",
+  field: (typeof BOOLEAN_FIELDS)[number],
 ): boolean | undefined {
   let inherited: boolean | undefined;
   for (const item of chain.profiles) {

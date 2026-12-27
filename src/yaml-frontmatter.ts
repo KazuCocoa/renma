@@ -19,6 +19,7 @@ import {
 import { AGENT_SKILL_TOP_LEVEL_KEYS } from "./metadata-definitions.js";
 import type { Artifact } from "./types/artifact.js";
 import type { ParsedDocument } from "./types/metadata.js";
+import { splitSourceLines } from "./source-lines.js";
 
 /** Normalize compatible scalar values without accepting nested arrays or maps. */
 export function normalizeMetadataScalar(value: unknown): string | undefined {
@@ -107,21 +108,24 @@ const frontmatterByDocument = new WeakMap<
 export function parseAgentSkillFrontmatter(
   content: string,
 ): ParsedYamlFrontmatter {
-  const lines = content.split(/\r\n|[\r\n]/);
+  const lines = splitSourceLines(content);
   return parseFrontmatterEnvelope(lines, agentSkillFrontmatterEnvelope(lines));
 }
 
 /** Parse the exact general Renma frontmatter envelope as YAML 1.2. */
-export function parseRenmaFrontmatter(content: string): ParsedYamlFrontmatter {
-  const lines = content.split(/\r\n|[\r\n]/);
+export function parseRenmaFrontmatter(
+  content: string | string[],
+): ParsedYamlFrontmatter {
+  const lines =
+    typeof content === "string" ? splitSourceLines(content) : content;
   return parseFrontmatterEnvelope(lines, renmaFrontmatterEnvelope(lines));
 }
 
 /** Select one envelope contract from the discovered artifact role and parse it once. */
 export function parseFrontmatterForArtifact(
   artifact: Pick<Artifact, "kind" | "content">,
+  lines = splitSourceLines(artifact.content),
 ): ParsedYamlFrontmatter {
-  const lines = artifact.content.split(/\r\n|[\r\n]/);
   return parseFrontmatterEnvelope(
     lines,
     frontmatterEnvelopeForArtifact(artifact, lines),
@@ -162,7 +166,7 @@ export function ensureYamlFrontmatterForDocument(
  * top-level authority.
  */
 export function recognizedMalformedTopLevelKeys(
-  content: string,
+  lines: readonly string[],
   frontmatter: ParsedYamlFrontmatter,
   knownKeys: ReadonlySet<string>,
 ): YamlTopLevelKeyEvidence[] {
@@ -186,7 +190,6 @@ export function recognizedMalformedTopLevelKeys(
     }
   }
 
-  const lines = content.split(/\r\n|[\r\n]/);
   const endIndex = frontmatter.closed
     ? frontmatter.bodyStartLine - 2
     : lines.length;

@@ -1,4 +1,5 @@
 import { errorMessage } from "./error-details.js";
+import { splitSourceLines } from "./source-lines.js";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import type {
   Code,
@@ -127,10 +128,11 @@ export function markdownBodyStartLine(sourceLines: string[]): number {
  * default is the exact general Renma contract.
  */
 export function parseMarkdownSyntax(
-  content: string,
+  content: string | string[],
   bodyStartLine?: number,
 ): MarkdownSyntax {
-  const sourceLines = content.split(/\r\n|[\r\n]/);
+  const sourceLines =
+    typeof content === "string" ? splitSourceLines(content) : content;
   const resolvedBodyStartLine =
     bodyStartLine ?? markdownBodyStartLine(sourceLines);
   const body = sourceLines.slice(resolvedBodyStartLine - 1).join("\n");
@@ -275,9 +277,9 @@ export function ensureMarkdownSyntaxForDocument(
   ) {
     return undefined;
   }
-  const sourceLines = document.artifact.content.split(/\r\n|[\r\n]/);
+  const sourceLines = splitSourceLines(document.artifact.content);
   const syntax = parseMarkdownSyntax(
-    document.artifact.content,
+    sourceLines,
     markdownBodyStartLineForArtifact(document.artifact, sourceLines),
   );
   attachMarkdownSyntax(document, syntax);

@@ -56,6 +56,23 @@ metadata:
   });
 });
 
+test("a blank selector rejects the whole allowance list without dropping ordinary list values", () => {
+  const policy = parseOperationalSecurityPolicy(
+    skillDocument(`---
+name: demo
+description: Review dependency metadata when preparing a package update.
+metadata:
+  renma.allowed-data: '["public", " "]'
+  renma.allowed-floating-dependencies: '["npm:appium@latest", " "]'
+---
+# Demo
+`),
+  );
+  assert.deepEqual(policy.allowedData, ["public"]);
+  assert.deepEqual(policy.allowedFloatingDependencies, []);
+  assert.ok(policy.invalidDeclared.has("allowedFloatingDependencies"));
+});
+
 test("canonical Skill security values use exact string encodings without coercion", () => {
   const policy = parseOperationalSecurityPolicy(
     skillDocument(`---

@@ -1011,7 +1011,6 @@ function effectiveFieldUnderConfig(
     disallowedCommands: [...declared.disallowedCommands],
     declared: new Set(declared.fields),
     invalidDeclared: new Set(declared.invalidDeclared),
-    lineByField: new Map(),
     evidenceByField: new Map(),
   };
   const effective = resolveSecurityConfig(policy, config).policy;

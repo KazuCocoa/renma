@@ -392,7 +392,7 @@ function rawTokenBudgetFields(
   evidence: Evidence;
 }> {
   return recognizedMalformedTopLevelKeys(
-    document.artifact.content,
+    document.lines,
     frontmatter,
     SUPPORT_ASSET_TOKEN_BUDGET_METADATA_KEY_SET,
   ).map((field) => ({
