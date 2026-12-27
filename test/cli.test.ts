@@ -52,6 +52,35 @@ test("inspect preserves Context callers without labeling them as Skills in Lens 
   ]);
 });
 
+test("inspect preserves invalid Lens declarations without presenting them as Context chains", async (t) => {
+  const repo = await RepositoryFixture.create({ testContext: t });
+  await repo.skill("demo", {
+    id: "skill.demo",
+    metadata: { "requires-lens": '["lens.review"]' },
+  });
+  await repo.context("contexts/real.md", { id: "context.real" });
+  const lens = await repo.write(
+    "lenses/review.md",
+    "---\nid: lens.review\npurpose: Review\napplies_to: [contexts/real.md, skill.demo, context.absent]\n---\n# Review\n",
+  );
+  const { asset } = await buildInspectOutline(lens);
+  assert.deepEqual(
+    asset?.outboundDependencies.map(({ to, resolved, targetKind }) => [
+      to,
+      resolved,
+      targetKind,
+    ]),
+    [
+      ["context.absent", false, undefined],
+      ["contexts/real.md", true, "context"],
+      ["skill.demo", true, "skill"],
+    ],
+  );
+  assert.deepEqual(asset?.relationshipChains, [
+    { skill: "skill.demo", lens: "lens.review", context: "context.real" },
+  ]);
+});
+
 test("scan discovers default artifacts and emits deterministic findings", async () => {
   const root = await fixture();
   await mkdir(path.join(root, "skills", "demo"), { recursive: true });
