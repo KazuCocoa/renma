@@ -74,6 +74,29 @@ test("repository-relative Skill paths normalize dots without escaping roots", ()
   }
 });
 
+test("canonical and migration paths share root checks but differ on historical names", () => {
+  for (const root of SKILL_ROOTS) {
+    const relative = root + "/old/../demo/skill.md";
+    const absolute = "C:/repo/" + relative;
+    const windows = absolute.replaceAll("/", "\\");
+    assert.equal(classifyAbsoluteSkillEntrypointPath(windows), undefined);
+    assert.equal(
+      classifyAbsoluteSkillMigrationEntrypointPath(windows)?.currentPath,
+      "C:/repo/" + root + "/demo/skill.md",
+    );
+    assert.equal(
+      classifyRepositorySkillMigrationEntrypointPath(relative)?.currentPath,
+      root + "/demo/skill.md",
+    );
+    const escaped = root + "/../" + root + "/demo/SKILL.md";
+    assert.equal(normalizeRepositorySkillRelativePath(escaped), undefined);
+    assert.equal(
+      classifyRepositorySkillMigrationEntrypointPath(escaped),
+      undefined,
+    );
+  }
+});
+
 test("repository Skill roots are anchored and do not restart in nested directories", () => {
   assert.equal(
     classifyRepositorySkillEntrypointPath("skills/demo/SKILL.md")?.kind,

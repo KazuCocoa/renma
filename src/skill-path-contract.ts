@@ -94,9 +94,7 @@ export function matchRepositorySkillRoot(
 }
 
 /** Find non-overlapping recognized Skill roots within an absolute path. */
-export function findAbsoluteSkillRoots(
-  segments: readonly string[],
-): SkillRootMatch[] {
+function findAbsoluteSkillRoots(segments: readonly string[]): SkillRootMatch[] {
   const matches: SkillRootMatch[] = [];
   for (let index = 0; index < segments.length; index += 1) {
     const match = matchSkillRootAt(segments, index);
@@ -131,7 +129,7 @@ function matchSkillRootAt(
 export function classifyRepositorySkillMigrationEntrypointPath(
   relativePath: string,
 ): SkillMigrationEntrypointPath | undefined {
-  const currentPath = normalizeMigrationRelativePath(relativePath);
+  const currentPath = normalizeSkillPathWithinRoot(relativePath);
   if (!currentPath) return undefined;
   const segments = currentPath.split("/").filter(Boolean);
   const rootMatch = matchRepositorySkillRoot(segments);
@@ -148,6 +146,19 @@ export function classifyRepositorySkillMigrationEntrypointPath(
 export function classifyAbsoluteSkillMigrationEntrypointPath(
   absolutePath: string,
 ): SkillMigrationEntrypointPath | undefined {
+  const resolved = resolveAbsoluteSkillPath(absolutePath);
+  if (!resolved) return undefined;
+  const { currentPath, segments, rootEndIndex } = resolved;
+  return classifySkillEntrypointAtRoot(
+    currentPath,
+    segments,
+    rootEndIndex,
+    true,
+  );
+}
+
+/** Require one unambiguous Skill root both before and after normalization. */
+export function resolveAbsoluteSkillPath(absolutePath: string) {
   const rawPath = absolutePath.replaceAll("\\", "/");
   if (!isAbsoluteLike(rawPath)) return undefined;
   const rawRoots = findAbsoluteSkillRoots(rawPath.split("/").filter(Boolean));
@@ -156,12 +167,7 @@ export function classifyAbsoluteSkillMigrationEntrypointPath(
   const segments = currentPath.split("/").filter(Boolean);
   const roots = findAbsoluteSkillRoots(segments);
   if (roots.length !== 1) return undefined;
-  return classifySkillEntrypointAtRoot(
-    currentPath,
-    segments,
-    roots[0]!.endIndex,
-    true,
-  );
+  return { currentPath, segments, rootEndIndex: roots[0]!.endIndex };
 }
 
 /** Classify one exact canonical entrypoint after its supported root is known. */
@@ -230,7 +236,10 @@ function classifySkillEntrypointAtRoot(
   };
 }
 
-function normalizeMigrationRelativePath(filePath: string): string | undefined {
+/** Normalize relative Skill paths while keeping their original root intact. */
+export function normalizeSkillPathWithinRoot(
+  filePath: string,
+): string | undefined {
   const normalizedSeparators = filePath.replaceAll("\\", "/");
   if (isAbsoluteLike(normalizedSeparators)) return undefined;
   const rawSegments = normalizedSeparators.split("/");
@@ -259,6 +268,6 @@ function normalizeMigrationRelativePath(filePath: string): string | undefined {
   return resolved.join("/");
 }
 
-function isAbsoluteLike(filePath: string): boolean {
+export function isAbsoluteLike(filePath: string): boolean {
   return filePath.startsWith("/") || /^[A-Za-z]:\//.test(filePath);
 }

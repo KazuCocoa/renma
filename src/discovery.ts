@@ -21,7 +21,9 @@ import {
 import {
   classifyRepositorySkillMigrationEntrypointPath,
   classifyCanonicalSkillEntrypointAtRoot,
-  findAbsoluteSkillRoots,
+  isAbsoluteLike,
+  normalizeSkillPathWithinRoot,
+  resolveAbsoluteSkillPath,
   matchRepositorySkillRoot,
   RESERVED_SKILL_SUPPORT_DIRS,
   SKILL_SUPPORT_EXISTENCE_GLOBS,
@@ -185,18 +187,13 @@ export function classifyRepositorySkillEntrypointPath(
 export function classifyAbsoluteSkillEntrypointPath(
   absolutePath: string,
 ): CanonicalSkillEntrypointPath | undefined {
-  const rawPath = toPosix(absolutePath);
-  if (!isAbsoluteLike(rawPath)) return undefined;
-  const rawRoots = findAbsoluteSkillRoots(rawPath.split("/").filter(Boolean));
-  if (rawRoots.length !== 1) return undefined;
-  const currentPath = path.posix.normalize(rawPath);
-  const segments = currentPath.split("/").filter(Boolean);
-  const roots = findAbsoluteSkillRoots(segments);
-  if (roots.length !== 1) return undefined;
+  const resolved = resolveAbsoluteSkillPath(absolutePath);
+  if (!resolved) return undefined;
+  const { currentPath, segments, rootEndIndex } = resolved;
   return classifyCanonicalSkillEntrypointAtRoot(
     currentPath,
     segments,
-    roots[0]!.endIndex,
+    rootEndIndex,
   );
 }
 
@@ -204,30 +201,7 @@ export function classifyAbsoluteSkillEntrypointPath(
 export function normalizeRepositorySkillRelativePath(
   filePath: string,
 ): string | undefined {
-  const normalizedSeparators = toPosix(filePath);
-  if (isAbsoluteLike(normalizedSeparators)) return undefined;
-  const rawSegments = normalizedSeparators.split("/");
-  while (rawSegments[0] === "." || rawSegments[0] === "") {
-    rawSegments.shift();
-  }
-
-  const rootEndIndex = repositorySkillRootEndIndex(rawSegments);
-  if (rootEndIndex === undefined) return undefined;
-  const resolved = rawSegments.slice(0, rootEndIndex);
-  for (const segment of rawSegments.slice(rootEndIndex)) {
-    if (!segment || segment === ".") continue;
-    if (segment === "..") {
-      if (resolved.length <= rootEndIndex) return undefined;
-      resolved.pop();
-      continue;
-    }
-    resolved.push(segment);
-  }
-
-  const normalized = resolved.join("/");
-  if (normalized === ".." || normalized.startsWith("../")) return undefined;
-  const normalizedRootEndIndex = repositorySkillRootEndIndex(resolved);
-  return normalizedRootEndIndex === rootEndIndex ? normalized : undefined;
+  return normalizeSkillPathWithinRoot(filePath);
 }
 
 /**
@@ -433,10 +407,10 @@ export function classifyAssetPath(
 
   // Paths below a Skill root that did not match the canonical support set are
   // repository files, not implicitly governed Skill-local resources.
-  if (isUnderSkillRoot(currentPath)) {
-    const segments = currentPath.split("/");
-    const rootEnd = repositorySkillRootEndIndex(segments) ?? 0;
-    const localSegments = segments.slice(rootEnd);
+  const segments = currentPath.split("/");
+  const skillRoot = matchRepositorySkillRoot(segments);
+  if (skillRoot) {
+    const localSegments = segments.slice(skillRoot.endIndex);
     if (localSegments.includes("tools")) {
       return {
         ...classification(
@@ -446,7 +420,7 @@ export function classifyAssetPath(
           "unsupported-skill-local-directory",
           "The tools/ directory is not a canonical Skill-local support directory; use scripts/ for Skill-local executable support.",
         ),
-        recognizedRoot: repositorySkillRoot(segments),
+        recognizedRoot: skillRoot.root,
         competingRules: [
           {
             rule: "skill-local-support",
@@ -461,7 +435,6 @@ export function classifyAssetPath(
   }
 
   // 3. Recognized top-level asset roots.
-  const segments = currentPath.split("/");
   const root = segments[0] ?? "";
   if (isGovernedRepositoryScriptPath(currentPath)) {
     return {
@@ -796,11 +769,6 @@ function genericSupportRule(
     case "scripts":
       return "unknown";
   }
-}
-
-function isUnderSkillRoot(relativePath: string): boolean {
-  const segments = relativePath.split("/");
-  return repositorySkillRootEndIndex(segments) !== undefined;
 }
 
 /** Discover and read scan artifacts according to the provided scan configuration. */
@@ -1255,22 +1223,6 @@ function isReservedSkillSupportDirectory(
   segment: string,
 ): segment is ReservedSkillSupportDirectory {
   return (RESERVED_SKILL_SUPPORT_DIRS as readonly string[]).includes(segment);
-}
-
-function repositorySkillRoot(segments: string[]): SkillRoot {
-  const match = matchRepositorySkillRoot(segments);
-  if (!match) {
-    throw new Error("Expected a recognized repository Skill root.");
-  }
-  return match.root;
-}
-
-function repositorySkillRootEndIndex(segments: string[]): number | undefined {
-  return matchRepositorySkillRoot(segments)?.endIndex;
-}
-
-function isAbsoluteLike(filePath: string): boolean {
-  return filePath.startsWith("/") || /^[A-Za-z]:\//.test(filePath);
 }
 
 async function mapLimit<T, R>(
