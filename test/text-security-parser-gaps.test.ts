@@ -404,6 +404,41 @@ test("static support uses resolved reference links without definition authority"
   );
 });
 
+test("support cycles preserve shortest depth and deterministic evidence across equal paths", () => {
+  const skill = skillDocument("[z](references/z.md)\n[a](references/a.md)");
+  const base = "skills/demo/references/";
+  const a = supportDocument(base + "a.md", "[next](./next.md)");
+  const z = supportDocument(base + "z.md", "[next](./next.md)");
+  const next = supportDocument(base + "next.md", "[back](./z.md)");
+  const orphan = supportDocument(base + "unused.md", "[missing](./missing.md)");
+  const parents = new Map([
+    [
+      "skills/demo",
+      [{ id: "skill.demo", owner: null, sourcePath: skill.artifact.path }],
+    ],
+  ]);
+  const documents = [skill, z, a, next, orphan];
+  for (const order of [documents, [...documents].reverse()]) {
+    const { paths } = staticallyExpectedSupportInspection(
+      order,
+      order.map((doc) => doc.artifact.path),
+      parents,
+    );
+    assert.deepEqual(
+      paths.map(({ targetPath, sourcePath, depth }) => [
+        targetPath,
+        sourcePath,
+        depth,
+      ]),
+      [
+        [a.artifact.path, skill.artifact.path, 1],
+        [next.artifact.path, a.artifact.path, 2],
+        [z.artifact.path, skill.artifact.path, 1],
+      ],
+    );
+  }
+});
+
 test("transitive reference links retain source and depth provenance", () => {
   const skill = skillDocument(`Read [the support index][index].
 

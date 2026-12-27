@@ -36,6 +36,7 @@ import type {
   SecurityPolicySource,
 } from "./security-policy-inventory.js";
 import {
+  indexSkillSupport,
   localSupportReachabilityDepth,
   staticallyExpectedSupportInspection,
   staticSupportReferences,
@@ -292,14 +293,21 @@ export function buildExecutableSurfaceInventory(
     explicitlyReferencedPaths,
   );
 
+  const supportFor = indexSkillSupport(
+    input.documents,
+    (document) => document.artifact.path,
+    input.repositoryPaths,
+    input.incompleteSupportDirectories ?? [],
+  );
   const staticReferences = collectStaticSurfaceReferences(
     input,
+    supportFor,
     expectedSupport.paths,
   );
   const policiesByPath = new Map(
     input.securityPolicies.map((policy) => [policy.path, policy]),
   );
-  const reachabilityByPath = collectReachability(input);
+  const reachabilityByPath = collectReachability(input, supportFor);
   const scriptParents = buildRepositoryScriptParentIndex(input.documents);
   const baseSurfaces = surfaceArtifacts
     .map((artifact) => {
@@ -826,8 +834,11 @@ function invocationPolicyRelationCount(
   );
 }
 
+type SkillSupportLookup = ReturnType<typeof indexSkillSupport<ParsedDocument>>;
+
 function collectStaticSurfaceReferences(
   input: ExecutableSurfaceInventoryInput,
+  supportFor: SkillSupportLookup,
   expectedSupport: readonly StaticSupportReachabilityEvidence[] = [],
 ): StaticSurfaceReference[] {
   const references = new Map<string, StaticSurfaceReference>();
@@ -857,35 +868,19 @@ function collectStaticSurfaceReferences(
     };
     references.set(`${row.sourcePath}\0${row.line}\0${row.targetPath}`, row);
   }
-  const skillDirectories = new Set(
-    input.documents
-      .map((document) => logicalSkillDirectory(document.artifact.path))
-      .filter((value): value is string => value !== undefined),
+  const sourcesBySkill = Map.groupBy(input.documents, (document) =>
+    logicalSkillDirectory(document.artifact.path),
   );
-  for (const skillDirectory of [...skillDirectories].sort((left, right) =>
-    compareUtf16CodeUnits(left, right),
-  )) {
-    const sources = input.documents.filter(
-      (document) =>
-        logicalSkillDirectory(document.artifact.path) === skillDirectory,
-    );
-    const candidatePaths = [...input.repositoryPaths].filter((candidate) => {
-      const classified = classifyRepositorySkillPath(candidate);
-      return (
-        classified?.kind === "support" &&
-        classified.skillDirectory === skillDirectory
-      );
-    });
-    const incompleteCandidateDirectories = localIncompleteSupportDirectories(
-      input,
-      skillDirectory,
-    );
+  for (const [skillDirectory, sources] of sourcesBySkill) {
+    if (!skillDirectory) continue;
+    const { candidatePaths, incompleteDirectories } =
+      supportFor(skillDirectory);
     for (const source of sources) {
       for (const reference of staticSupportReferences(
         source,
         skillDirectory,
         candidatePaths,
-        incompleteCandidateDirectories,
+        incompleteDirectories,
       )) {
         const row = {
           sourcePath: source.artifact.path,
@@ -942,6 +937,7 @@ function containsExactRepositoryPath(line: string, repositoryPath: string) {
 
 function collectReachability(
   input: ExecutableSurfaceInventoryInput,
+  supportFor: SkillSupportLookup,
 ): ReadonlyMap<string, number> {
   const result = new Map<string, number>();
   const documentsByPath = new Map(
@@ -951,48 +947,22 @@ function collectReachability(
     if (parents.length !== 1) continue;
     const skill = documentsByPath.get(parents[0]!.sourcePath);
     if (!skill) continue;
-    const localSupportDocs = input.documents.filter((document) => {
-      const classified = classifyRepositorySkillPath(document.artifact.path);
-      return (
-        classified?.kind === "support" &&
-        classified.skillDirectory === skillDirectory
-      );
-    });
-    const candidatePaths = [...input.repositoryPaths].filter((candidate) => {
-      const classified = classifyRepositorySkillPath(candidate);
-      return (
-        classified?.kind === "support" &&
-        classified.skillDirectory === skillDirectory
-      );
-    });
-    const incompleteCandidateDirectories = localIncompleteSupportDirectories(
-      input,
-      skillDirectory,
-    );
+    const {
+      items: localSupportDocs,
+      candidatePaths,
+      incompleteDirectories,
+    } = supportFor(skillDirectory);
     for (const [surfacePath, depth] of localSupportReachabilityDepth(
       skill,
       skillDirectory,
       localSupportDocs,
       candidatePaths,
-      incompleteCandidateDirectories,
+      incompleteDirectories,
     )) {
       result.set(surfacePath, depth);
     }
   }
   return result;
-}
-
-function localIncompleteSupportDirectories(
-  input: ExecutableSurfaceInventoryInput,
-  skillDirectory: string,
-): string[] {
-  return [...(input.incompleteSupportDirectories ?? [])].filter((candidate) => {
-    const classified = classifyRepositorySkillPath(candidate);
-    return (
-      classified?.kind === "support" &&
-      classified.skillDirectory === skillDirectory
-    );
-  });
 }
 
 function surfaceScope(

@@ -79,7 +79,42 @@ interface StaticSupportReferenceAnalysis {
   incompleteBasenameReferences: IncompleteStaticSupportBasenameReference[];
 }
 
-/** Parse exact, repository-local support references once for rules and graphs. */
+/** Only canonical support belongs to a Skill. Package inspection also considers explicit noncanonical files. */
+export function supportSkillDirectory(file: string): string | undefined {
+  const classified = classifyRepositorySkillPath(file);
+  return classified?.kind === "support" ? classified.skillDirectory : undefined;
+}
+
+/** Group once per scan stage, preserving input order and its candidate set. */
+export function indexSkillSupport<T>(
+  items: Iterable<T>,
+  pathOf: (item: T) => string,
+  repositoryPaths: Iterable<string> | undefined,
+  incompleteDirectories: Iterable<string>,
+) {
+  const bySkill = Map.groupBy(items, (item) =>
+    supportSkillDirectory(pathOf(item)),
+  );
+  const paths =
+    repositoryPaths && Map.groupBy(repositoryPaths, supportSkillDirectory);
+  const incomplete = Map.groupBy(incompleteDirectories, supportSkillDirectory);
+  return (skillDirectory: string) => {
+    const local = bySkill.get(skillDirectory) ?? [];
+    return {
+      items: local,
+      candidatePaths: paths
+        ? (paths.get(skillDirectory) ?? [])
+        : local.map(pathOf),
+      incompleteDirectories: incomplete.get(skillDirectory) ?? [],
+    };
+  };
+}
+
+function groupCandidatesByBasename(paths: readonly string[]) {
+  return Map.groupBy(new Set(paths), (file) => path.posix.basename(file));
+}
+
+/** Parse exact, repository-local support references for rules and graphs. */
 export function staticSupportReferences(
   document: ParsedDocument,
   skillDirectory: string,
@@ -89,31 +124,22 @@ export function staticSupportReferences(
   return analyzeStaticSupportReferences(
     document,
     skillDirectory,
-    localCandidatePaths,
-    incompleteCandidateDirectories,
+    groupCandidatesByBasename(localCandidatePaths),
+    incompleteCandidateDirectories.length > 0,
   ).references;
 }
 
 function analyzeStaticSupportReferences(
   document: ParsedDocument,
   skillDirectory: string,
-  localCandidatePaths: readonly string[],
-  incompleteCandidateDirectories: readonly string[],
+  candidatesByBasename: ReadonlyMap<string, readonly string[]>,
+  candidateSetIncomplete: boolean,
 ): StaticSupportReferenceAnalysis {
-  const candidatesByBasename = new Map<string, string[]>();
-  for (const candidate of new Set(localCandidatePaths)) {
-    const basename = path.posix.basename(candidate);
-    const values = candidatesByBasename.get(basename) ?? [];
-    values.push(candidate);
-    candidatesByBasename.set(basename, values);
-  }
-
   const references: StaticSupportReference[] = [];
   const incompleteBasenameReferences: IncompleteStaticSupportBasenameReference[] =
     [];
   const seenReferences = new Set<string>();
   const seenIncomplete = new Set<string>();
-  const candidateSetIncomplete = incompleteCandidateDirectories.length > 0;
   const markdownSyntax = ensureMarkdownSyntaxForDocument(document);
   const markdownStructuralRanges = [
     ...(markdownSyntax?.linkSyntax ?? []),
@@ -349,6 +375,10 @@ export function staticallyExpectedSupportInspection(
     StaticSupportBoundaryReachabilityEvidence
   >();
 
+  const incompleteBySkill = Map.groupBy(
+    incompleteCandidateDirectories,
+    supportSkillDirectory,
+  );
   for (const [skillDirectory, parents] of [...skillParents].sort(
     ([left], [right]) => compareUtf16CodeUnits(left, right),
   )) {
@@ -363,21 +393,12 @@ export function staticallyExpectedSupportInspection(
     const localCandidatePaths = candidatePaths.filter((candidate) =>
       isWithinSkillPackage(candidate, skillDirectory),
     );
-    const localIncompleteDirectories = incompleteCandidateDirectories.filter(
-      (candidate) => {
-        const classified = classifyRepositorySkillPath(candidate);
-        return (
-          classified?.kind === "support" &&
-          classified.skillDirectory === skillDirectory
-        );
-      },
-    );
     const reachability = localSupportReferenceReachability(
       skill,
       skillDirectory,
       localSupportDocs,
       localCandidatePaths,
-      localIncompleteDirectories,
+      incompleteBySkill.get(skillDirectory) ?? [],
     );
     for (const evidence of reachability.paths.values()) {
       const previous = expectedPaths.get(evidence.targetPath);
@@ -427,39 +448,27 @@ export function plainTextSupportSecurityReachability(
     skillsByDirectory.set(classified.skillDirectory, skills);
   }
 
+  const supportFor = indexSkillSupport(
+    documents,
+    (document) => document.artifact.path,
+    repositoryPaths,
+    incompleteCandidateDirectories,
+  );
   const eligible: Array<[string, PlainTextSupportSecurityReachability]> = [];
   for (const [skillDirectory, skills] of skillsByDirectory) {
     if (skills.length !== 1) continue;
     const skill = skills[0]!;
-    const localSupportDocs = documents.filter((document) => {
-      const classified = classifyRepositorySkillPath(document.artifact.path);
-      return (
-        classified?.kind === "support" &&
-        classified.skillDirectory === skillDirectory
-      );
-    });
-    const candidatePaths = [...repositoryPaths].filter((candidate) => {
-      const classified = classifyRepositorySkillPath(candidate);
-      return (
-        classified?.kind === "support" &&
-        classified.skillDirectory === skillDirectory
-      );
-    });
-    const localIncompleteDirectories = [
-      ...incompleteCandidateDirectories,
-    ].filter((candidate) => {
-      const classified = classifyRepositorySkillPath(candidate);
-      return (
-        classified?.kind === "support" &&
-        classified.skillDirectory === skillDirectory
-      );
-    });
+    const {
+      items: localSupportDocs,
+      candidatePaths,
+      incompleteDirectories,
+    } = supportFor(skillDirectory);
     const reachability = localSupportReachabilityDepth(
       skill,
       skillDirectory,
       localSupportDocs,
       candidatePaths,
-      localIncompleteDirectories,
+      incompleteDirectories,
     );
 
     for (const document of localSupportDocs) {
@@ -497,72 +506,65 @@ function localSupportReferenceReachability(
   paths: Map<string, StaticSupportReachabilityEvidence>;
   incompleteBoundaries: Map<string, StaticSupportBoundaryReachabilityEvidence>;
 } {
-  const sources = [skill, ...localSupportDocs].sort((left, right) =>
-    compareUtf16CodeUnits(left.artifact.path, right.artifact.path),
+  const documentsByPath = new Map(
+    localSupportDocs.map((document) => [document.artifact.path, document]),
   );
-  const analyses = new Map(
-    sources.map((document) => [
-      document.artifact.path,
-      analyzeStaticSupportReferences(
-        document,
-        skillDirectory,
-        candidatePaths,
-        incompleteCandidateDirectories,
-      ),
-    ]),
-  );
+  const candidatesByBasename = groupCandidatesByBasename(candidatePaths);
   const paths = new Map<string, StaticSupportReachabilityEvidence>();
   const incompleteBoundaries = new Map<
     string,
     StaticSupportBoundaryReachabilityEvidence
   >();
-  let changed = true;
 
-  while (changed) {
-    changed = false;
-    for (const source of sources) {
-      const sourceDepth =
-        source.artifact.path === skill.artifact.path
-          ? 0
-          : paths.get(source.artifact.path)?.depth;
-      if (sourceDepth === undefined) continue;
-      const analysis = analyses.get(source.artifact.path);
-      for (const reference of analysis?.references ?? []) {
-        const evidence: StaticSupportReachabilityEvidence = {
-          targetPath: reference.targetPath,
-          packageContentKind: staticSkillPackageContentKind(
-            reference.targetPath,
-            skillDirectory,
-          ),
+  // Breadth-first traversal fixes depth on first discovery. Equal-depth
+  // paths can still improve evidence without revisiting the target.
+  const queue = [{ source: skill, depth: 0 }];
+  for (const { source, depth } of queue) {
+    const analysis = analyzeStaticSupportReferences(
+      source,
+      skillDirectory,
+      candidatesByBasename,
+      incompleteCandidateDirectories.length > 0,
+    );
+    for (const reference of analysis.references) {
+      const evidence: StaticSupportReachabilityEvidence = {
+        targetPath: reference.targetPath,
+        packageContentKind: staticSkillPackageContentKind(
+          reference.targetPath,
+          skillDirectory,
+        ),
+        owningSkillPath: skill.artifact.path,
+        sourcePath: reference.sourcePath,
+        sourceLine: reference.line,
+        sourceRaw: reference.raw,
+        depth: depth + 1,
+      };
+      const previous = paths.get(reference.targetPath);
+      if (!previous || compareReachabilityEvidence(evidence, previous) < 0) {
+        paths.set(reference.targetPath, evidence);
+        const target = documentsByPath.get(reference.targetPath);
+        if (
+          !previous &&
+          target &&
+          reference.targetPath !== skill.artifact.path
+        ) {
+          queue.push({ source: target, depth: evidence.depth });
+        }
+      }
+    }
+    for (const reference of analysis.incompleteBasenameReferences) {
+      for (const boundaryPath of incompleteCandidateDirectories) {
+        const evidence: StaticSupportBoundaryReachabilityEvidence = {
+          boundaryPath,
           owningSkillPath: skill.artifact.path,
           sourcePath: reference.sourcePath,
           sourceLine: reference.line,
           sourceRaw: reference.raw,
-          depth: sourceDepth + 1,
+          depth: depth + 1,
         };
-        const previous = paths.get(reference.targetPath);
+        const previous = incompleteBoundaries.get(boundaryPath);
         if (!previous || compareReachabilityEvidence(evidence, previous) < 0) {
-          paths.set(reference.targetPath, evidence);
-          changed = true;
-        }
-      }
-      for (const reference of analysis?.incompleteBasenameReferences ?? []) {
-        for (const boundaryPath of incompleteCandidateDirectories) {
-          const evidence: StaticSupportBoundaryReachabilityEvidence = {
-            boundaryPath,
-            owningSkillPath: skill.artifact.path,
-            sourcePath: reference.sourcePath,
-            sourceLine: reference.line,
-            sourceRaw: reference.raw,
-            depth: sourceDepth + 1,
-          };
-          const previous = incompleteBoundaries.get(boundaryPath);
-          if (
-            !previous ||
-            compareReachabilityEvidence(evidence, previous) < 0
-          ) {
-            incompleteBoundaries.set(boundaryPath, evidence);
-          }
+          incompleteBoundaries.set(boundaryPath, evidence);
         }
       }
     }
@@ -629,6 +631,12 @@ export function buildStaticSupportDependencies(
   const entriesByPath = new Map(
     entries.map((entry) => [entry.sourcePath, entry]),
   );
+  const supportFor = indexSkillSupport(
+    entries,
+    (entry) => entry.sourcePath,
+    repositoryPaths,
+    incompleteCandidateDirectories,
+  );
   const skillEntries = entries.filter((entry) => entry.kind === "skill");
   const skillCounts = new Map<string, number>();
   for (const skill of skillEntries) {
@@ -664,13 +672,11 @@ export function buildStaticSupportDependencies(
     const skillDirectory = logicalSkillDirectory(skill.sourcePath);
     if (!skillDirectory) continue;
     if (skillCounts.get(skillDirectory) !== 1) continue;
-    const localEntries = entries.filter((entry) => {
-      const classified = classifyRepositorySkillPath(entry.sourcePath);
-      return (
-        classified?.kind === "support" &&
-        classified.skillDirectory === skillDirectory
-      );
-    });
+    const {
+      items: localEntries,
+      candidatePaths,
+      incompleteDirectories,
+    } = supportFor(skillDirectory);
     for (const local of localEntries) {
       result.push({
         from: skill.id,
@@ -696,22 +702,6 @@ export function buildStaticSupportDependencies(
       }
     }
 
-    const candidatePaths = [...repositoryPaths].filter((candidate) => {
-      const classified = classifyRepositorySkillPath(candidate);
-      return (
-        classified?.kind === "support" &&
-        classified.skillDirectory === skillDirectory
-      );
-    });
-    const localIncompleteDirectories = [
-      ...incompleteCandidateDirectories,
-    ].filter((candidate) => {
-      const classified = classifyRepositorySkillPath(candidate);
-      return (
-        classified?.kind === "support" &&
-        classified.skillDirectory === skillDirectory
-      );
-    });
     const sources = [skill, ...localEntries]
       .map((entry) => documentsByPath.get(entry.sourcePath))
       .filter((document): document is ParsedDocument => document !== undefined);
@@ -720,7 +710,7 @@ export function buildStaticSupportDependencies(
         source,
         skillDirectory,
         candidatePaths,
-        localIncompleteDirectories,
+        incompleteDirectories,
       )) {
         const target = entriesByPath.get(reference.targetPath);
         if (!target || target.sourcePath === source.artifact.path) continue;
@@ -1102,12 +1092,12 @@ function normalizeMarkdownStaticSupportReference(
   if (!basename) return direct;
   const candidates = candidatesByBasename.get(basename) ?? [];
   if (candidates.includes(direct.targetPath)) return direct;
+  // A visible match cannot establish uniqueness in an incomplete package.
+  if (candidateSetIncomplete) return undefined;
   if (candidates.length === 1) {
     return normalizeStaticSupportReference(candidates[0]!, skillDirectory);
   }
-  return candidates.length === 0 && !candidateSetIncomplete
-    ? direct
-    : undefined;
+  return candidates.length === 0 ? direct : undefined;
 }
 
 function hasExplicitProsePathSignal(value: string): boolean {

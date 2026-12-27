@@ -960,6 +960,34 @@ test("a visible basename candidate cannot become unique beside an excluded suppo
   );
 });
 
+test("a Markdown basename needs complete candidates but an exact link does not", async (t) => {
+  const boundary = "skills/demo/examples";
+  const fixture = await referencedSupportFixture(
+    t,
+    { exclude: ["node_modules", "dist", ".git", boundary] },
+    "Read [runtime](runtime.txt#usage).",
+  );
+  await fixture.write(SUPPORT_PATH, "Runtime notes.");
+  await fixture.write(`${boundary}/runtime.txt`, "Example notes.");
+
+  const ambiguous = await scan(fixture.root);
+  assert.deepEqual(
+    ambiguous.inspectionCoverage.blockingIssues.map((issue) => issue.path),
+    [boundary],
+  );
+  assert.ok(
+    !ambiguous.inspectionCoverage.inspectedPaths.includes(SUPPORT_PATH),
+  );
+
+  await fixture.write(
+    "skills/demo/SKILL.md",
+    skillDocument("Read [runtime](references/runtime.txt#usage)."),
+  );
+  const exact = await scan(fixture.root);
+  assert.deepEqual(exact.inspectionCoverage.blockingIssues, []);
+  assert.ok(exact.inspectionCoverage.inspectedPaths.includes(SUPPORT_PATH));
+});
+
 test("known duplicate basename candidates remain ambiguous beside an excluded subtree", async (t) => {
   const boundaryPath = "skills/demo/examples";
   const fixture = await referencedSupportFixture(

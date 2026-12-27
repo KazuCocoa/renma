@@ -9,6 +9,7 @@ import { collectHelperCommandEvidence } from "./helper-command-evidence.js";
 import type { Catalog } from "./model.js";
 import {
   staticSupportReferences,
+  supportSkillDirectory,
   explicitRepositorySupportReferences,
 } from "./static-support.js";
 import type { Artifact } from "./types/artifact.js";
@@ -94,6 +95,10 @@ function staticSupportPathCandidates(
       (skillDirectories.get(classified.skillDirectory) ?? 0) + 1,
     );
   }
+  const incompleteBySkill = Map.groupBy(
+    incompleteSupportDirectories,
+    supportSkillDirectory,
+  );
   return [...skillDirectories]
     .filter(([, count]) => count === 1)
     .flatMap(([skillDirectory]) => {
@@ -110,7 +115,7 @@ function staticSupportPathCandidates(
           document,
           skillDirectory,
           localCandidates,
-          incompleteSupportDirectories,
+          incompleteBySkill.get(skillDirectory) ?? [],
         ).map((reference) => reference.targetPath),
       );
     });
