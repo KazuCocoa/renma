@@ -897,6 +897,75 @@ test("migration validates the target directory without trimming filesystem names
   }
 });
 
+test("migration keeps punctuation inside paths, versions and URLs in body descriptions", async () => {
+  const usage =
+    "Use this skill when reviewing src/index.ts for v1.2.3 at https://example.org/a?b=1.";
+  const exclusion = "Do not use this skill for releases!";
+  const { target } = await skillFixture(
+    "demo",
+    `---\nid: skill.demo\n---\n# Demo\n\n${usage} Never edit app.config. ${exclusion}\n`,
+  );
+  const { agentSkills } = await buildMetadataSuggestion(target);
+  assert.equal(
+    agentSkills?.candidateAgentSkillsFields.description,
+    usage + " " + exclusion,
+  );
+  assert.ok(agentSkills?.canonicalFrontmatter);
+});
+
+test("migration skips examples and negative-only paragraphs when recovering usage", async () => {
+  const usage = "Use when reviewing the actual demo.";
+  const { target } = await skillFixture(
+    "demo",
+    [
+      "---",
+      "id: skill.demo",
+      "---",
+      "# Demo",
+      "",
+      "    Use when reviewing indented sample code.",
+      "",
+      "> Use for a quoted example.",
+      "",
+      "<!-- Use for an unpublished example. -->",
+      "",
+      "Never use for live builds. Ask the reviewer.",
+      "",
+      "Do not use this skill when publishing.",
+      "",
+      usage,
+    ].join("\n"),
+  );
+  const { agentSkills } = await buildMetadataSuggestion(target);
+  assert.equal(agentSkills?.candidateAgentSkillsFields.description, usage);
+});
+
+test("migration keeps a usage statement and its same-sentence exclusion", async () => {
+  const description =
+    "Use when editing docs; do not use this skill for builds.";
+  const { target } = await skillFixture(
+    "demo",
+    "---\nid: skill.demo\n---\n\n" + description,
+  );
+  const { agentSkills } = await buildMetadataSuggestion(target);
+  assert.equal(
+    agentSkills?.candidateAgentSkillsFields.description,
+    description,
+  );
+});
+
+test("a prohibition alone cannot supply a migration description", async () => {
+  const { target } = await skillFixture(
+    "demo",
+    "---\nid: skill.demo\n---\n# Demo\n\nNever use for live builds. Ask the reviewer.\n",
+  );
+  const suggestion = await buildMetadataSuggestion(target);
+  assert.equal(suggestion.agentSkills?.canonicalFrontmatter, undefined);
+  assert.ok(
+    suggestion.blockedMetadata.some((item) => item.field === "description"),
+  );
+});
+
 test("migration description extraction ignores both fence characters and lengths", async () => {
   for (const fenced of [
     [
