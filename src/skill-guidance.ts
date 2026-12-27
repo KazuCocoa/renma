@@ -1,8 +1,13 @@
 // Shared by skill authoring checks and repository quality rules.
 export function hasScopedTask(description: string): boolean {
-  const opening = guidanceStatements(description)[0] ?? "";
+  // Only the leading task clause can establish a trigger. A later clause
+  // can discuss when to choose a skill without stating that condition.
+  const [opening = ""] = (guidanceStatements(description)[0] ?? "").split(
+    /\b(?:and|but|without|not|never)\b/iu,
+    1,
+  );
   return (
-    /^(?:inspect|diagnose|review|analy[sz]e|validate|triage)\s+.+?\s+(?:when|before|after)\s+\S/iu.test(
+    /^(?:inspect|diagnose|review|analy[sz]e|validate|triage)\s+.+?\s+(?:when|before|after)\s+(?!this (?:skill|entrypoint)\b)\S/iu.test(
       opening,
     ) ||
     /^(?:diagnose|triage|debug)\s+.*?\b(?:failures?|errors?|issues?)\s+(?:in|on|during)\s+\S/iu.test(

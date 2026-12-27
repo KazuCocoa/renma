@@ -144,6 +144,7 @@ const TOP_LEVEL_MODULE_LAYERS: ReadonlyMap<string, LayerClassification> =
       "markdown-security-view.ts",
       "markdown-syntax.ts",
       "markdown.ts",
+      "skill-guidance.ts",
       "token-estimator.ts",
       "yaml-frontmatter.ts",
     ]),
