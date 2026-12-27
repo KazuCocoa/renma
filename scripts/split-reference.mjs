@@ -109,19 +109,19 @@ function parseArgs(args) {
 function splitByLineBoundary(content, maxBytes) {
   if (Buffer.byteLength(content) <= maxBytes) return [content];
 
-  const lines = content.match(/[^\n]*(?:\n|$)/g)?.filter((line) => line !== "");
-  if (!lines?.length) return [content];
-
   const parts = [];
   let current = "";
-  for (const line of lines) {
-    const next = `${current}${line}`;
-    if (current && Buffer.byteLength(next) > maxBytes) {
+  let currentBytes = 0;
+  for (const [line] of content.matchAll(/[^\r\n]*(?:\r\n?|\n|$)/gu)) {
+    if (!line) break;
+    const bytes = Buffer.byteLength(line);
+    if (currentBytes && currentBytes + bytes > maxBytes) {
       parts.push(current);
-      current = line;
-    } else {
-      current = next;
+      current = "";
+      currentBytes = 0;
     }
+    current += line;
+    currentBytes += bytes;
   }
   if (current) parts.push(current);
   return parts;

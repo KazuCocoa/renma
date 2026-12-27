@@ -264,3 +264,18 @@ test("semantic split prompt contains a parseable JSON example for native paths",
     "# First\n## Second",
   );
 });
+
+test("split-reference preserves CR, CRLF and LF boundaries when counting UTF-8 bytes", async (t) => {
+  const repo = await RepositoryFixture.create({ testContext: t });
+  const parts = ["あ\r", "ab\r\n", "c\rd\n", "end"];
+  const source = await repo.write("mixed.md", parts.join(""));
+  await execFileAsync(process.execPath, [
+    "scripts/split-reference.mjs",
+    source,
+    "--part-size-bytes",
+    "4",
+  ]);
+  for (const [i, part] of parts.entries()) {
+    assert.equal(await repo.read("mixed-0" + (i + 1) + ".md"), part);
+  }
+});
