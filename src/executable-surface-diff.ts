@@ -187,95 +187,128 @@ export function buildExecutableSurfaceDiff(
   const toSurfaces = new Map(
     to.surfaces.map((surface) => [surface.path, surface]),
   );
-  const fromInvocations = semanticInvocationMap(from.invocations);
-  const toInvocations = semanticInvocationMap(to.invocations);
-  const fromDependencies = semanticDependencyMap(from.dependencies);
-  const toDependencies = semanticDependencyMap(to.dependencies);
   const fromDependencyGraphSignatures = dependencyGraphSignatures(from);
   const toDependencyGraphSignatures = dependencyGraphSignatures(to);
 
-  const addedSurfacePaths = [...toSurfaces.keys()]
-    .filter((surfacePath) => !fromSurfaces.has(surfacePath))
-    .sort(compareUtf16CodeUnits);
-  const removedSurfacePaths = [...fromSurfaces.keys()]
-    .filter((surfacePath) => !toSurfaces.has(surfacePath))
-    .sort(compareUtf16CodeUnits);
-  const changedSurfaces = [...toSurfaces]
-    .flatMap(([surfacePath, toSurface]) => {
-      const fromSurface = fromSurfaces.get(surfacePath);
-      if (!fromSurface || fromSurface.fingerprint === toSurface.fingerprint) {
-        return [];
-      }
-      return [
-        {
-          path: surfacePath,
-          reasons: surfaceChangeReasons(
-            fromSurface,
-            toSurface,
-            fromDependencyGraphSignatures.get(surfacePath) ?? "",
-            toDependencyGraphSignatures.get(surfacePath) ?? "",
-          ),
-          fromFingerprint: fromSurface.fingerprint,
-          toFingerprint: toSurface.fingerprint,
-        },
-      ];
-    })
-    .sort((left, right) => compareUtf16CodeUnits(left.path, right.path));
+  const addedSurfacePaths: string[] = [];
+  const removedSurfacePaths: string[] = [];
+  const changedSurfaces: ExecutableSurfaceChange[] = [];
+  const newlyTransitivelyReachableSurfacePaths: string[] = [];
+  const surfacesLostStaticInvocationReachability: string[] = [];
+  const invocationDependencyDepthChanges: ExecutableSurfaceInvocationDepthChange[] =
+    [];
+  const newlyReachableSkillLocalPaths: string[] = [];
+  const newlyUnreachableSkillLocalPaths: string[] = [];
 
-  const invocationResolutionChanges = [...toInvocations]
-    .flatMap(([key, toInvocation]) => {
-      const fromInvocation = fromInvocations.get(key);
-      if (
-        !fromInvocation ||
-        fromInvocation.resolution === toInvocation.resolution
-      ) {
-        return [];
+  const paths = new Set([...fromSurfaces.keys(), ...toSurfaces.keys()]);
+  for (const path of [...paths].sort(compareUtf16CodeUnits)) {
+    const before = fromSurfaces.get(path);
+    const after = toSurfaces.get(path);
+    const previous = before?.dependencyEvidence.staticInvocationReachability;
+    const current = after?.dependencyEvidence.staticInvocationReachability;
+    if (
+      previous !== undefined &&
+      previous !== "unreached" &&
+      (current === undefined || current === "unreached")
+    ) {
+      surfacesLostStaticInvocationReachability.push(path);
+    }
+    if (!after) {
+      removedSurfacePaths.push(path);
+      continue;
+    }
+    if (current === "transitive" && previous !== current)
+      newlyTransitivelyReachableSurfacePaths.push(path);
+    if (after.scope === "skill-local") {
+      const reachable = after.reachableFromOwningSkill === true;
+      if (!before || reachable !== (before.reachableFromOwningSkill === true)) {
+        const changed = reachable
+          ? newlyReachableSkillLocalPaths
+          : newlyUnreachableSkillLocalPaths;
+        changed.push(path);
       }
-      return [
-        {
-          sourcePath: toInvocation.sourcePath,
-          launcher: toInvocation.launcher,
-          target: toInvocation.target,
-          occurrenceOrdinal: toInvocation.occurrenceOrdinal,
-          fromResolution: fromInvocation.resolution,
-          toResolution: toInvocation.resolution,
-          fromLine: fromInvocation.line,
-          toLine: toInvocation.line,
-        },
-      ];
-    })
-    .sort(compareInvocationIdentity);
-  const invocationGovernanceChanges = [...toInvocations]
-    .flatMap(([key, toInvocation]) => {
-      const fromInvocation = fromInvocations.get(key);
-      if (
-        !fromInvocation ||
-        fromInvocation.governance.fingerprint ===
-          toInvocation.governance.fingerprint
-      ) {
-        return [];
-      }
-      return [governanceChange(fromInvocation, toInvocation)];
-    })
-    .sort(compareInvocationIdentity);
-  const newInvocationsWithoutEffectivePolicyEvidence = [...toInvocations]
-    .filter(
-      ([key, invocation]) =>
-        !fromInvocations.has(key) &&
-        !invocation.governance.hasEffectivePolicyEvidence,
-    )
-    .map(([, invocation]) => governanceDelta(invocation))
-    .sort(compareInvocationIdentity);
-  const newInvocationsWithMultipleEffectivePolicyFingerprints = [
-    ...toInvocations,
-  ]
-    .filter(
-      ([key, invocation]) =>
-        !fromInvocations.has(key) &&
-        invocation.governance.distinctEffectivePolicyFingerprints.length > 1,
-    )
-    .map(([, invocation]) => governanceDelta(invocation))
-    .sort(compareInvocationIdentity);
+    }
+    if (!before) {
+      addedSurfacePaths.push(path);
+      continue;
+    }
+    const depth = depthChange(
+      path,
+      before.dependencyEvidence,
+      after.dependencyEvidence,
+    );
+    if (depth) invocationDependencyDepthChanges.push(depth);
+    if (before.fingerprint !== after.fingerprint) {
+      changedSurfaces.push({
+        path,
+        reasons: surfaceChangeReasons(
+          before,
+          after,
+          fromDependencyGraphSignatures.get(path) ?? "",
+          toDependencyGraphSignatures.get(path) ?? "",
+        ),
+        fromFingerprint: before.fingerprint,
+        toFingerprint: after.fingerprint,
+      });
+    }
+  }
+  return {
+    summary: summaryDelta(from.summary, to.summary),
+    fromSummary: from.summary,
+    toSummary: to.summary,
+    addedSurfacePaths,
+    removedSurfacePaths,
+    changedSurfaces,
+    ...invocationChanges(from.invocations, to.invocations),
+    ...dependencyChanges(from.dependencies, to.dependencies),
+    newlyTransitivelyReachableSurfacePaths,
+    surfacesLostStaticInvocationReachability,
+    invocationDependencyDepthChanges,
+    newlyReachableSkillLocalPaths,
+    newlyUnreachableSkillLocalPaths,
+  };
+}
+
+function invocationChanges(
+  from: ExecutableSurfaceInvocation[],
+  to: ExecutableSurfaceInvocation[],
+) {
+  const previous = semanticInvocationMap(from);
+  const current = semanticInvocationMap(to);
+  const resolutions: ExecutableSurfaceInvocationResolutionChange[] = [];
+  const invocationGovernanceChanges: ExecutableInvocationGovernanceChange[] =
+    [];
+  const withoutEvidence: ExecutableInvocationGovernanceDelta[] = [];
+  const multipleFingerprints: ExecutableInvocationGovernanceDelta[] = [];
+  const problematic: ExecutableSurfaceInvocationDelta[] = [];
+  for (const [key, row] of current) {
+    const before = previous.get(key);
+    if (row.resolution !== "resolved" && row.resolution !== before?.resolution)
+      problematic.push(row);
+    if (!before) {
+      if (!row.governance.hasEffectivePolicyEvidence)
+        withoutEvidence.push(governanceDelta(row));
+      if (row.governance.distinctEffectivePolicyFingerprints.length > 1)
+        multipleFingerprints.push(governanceDelta(row));
+      continue;
+    }
+    if (before.governance.fingerprint !== row.governance.fingerprint)
+      invocationGovernanceChanges.push(governanceChange(before, row));
+    if (before.resolution !== row.resolution) {
+      const { sourcePath, launcher, target, occurrenceOrdinal } = row;
+      resolutions.push({
+        sourcePath,
+        launcher,
+        target,
+        occurrenceOrdinal,
+        fromResolution: before.resolution,
+        toResolution: row.resolution,
+        fromLine: before.line,
+        toLine: row.line,
+      });
+    }
+  }
+  invocationGovernanceChanges.sort(compareInvocationIdentity);
   const invocationsGainedEffectivePolicyEvidence =
     invocationGovernanceChanges.filter(
       (change) =>
@@ -294,100 +327,60 @@ export function buildExecutableSurfaceDiff(
         change.fromDistinctEffectivePolicyFingerprints.length > 1 ||
         change.toDistinctEffectivePolicyFingerprints.length > 1,
     );
-  const newProblematicInvocations = [...toInvocations]
-    .filter(([key, invocation]) => {
-      const previous = fromInvocations.get(key);
-      return (
-        invocation.resolution !== "resolved" &&
-        previous?.resolution !== invocation.resolution
-      );
-    })
-    .map(([, invocation]) => invocation)
-    .sort(compareInvocationIdentity);
-  const addedDependencies = [...toDependencies]
-    .filter(([key]) => !fromDependencies.has(key))
-    .map(([, dependency]) => dependencyDelta(dependency))
-    .sort(compareDependencyIdentity);
-  const removedDependencies = [...fromDependencies]
-    .filter(([key]) => !toDependencies.has(key))
-    .map(([, dependency]) => dependencyDelta(dependency))
-    .sort(compareDependencyIdentity);
-  const dependencyResolutionChanges = [...toDependencies]
-    .flatMap(([key, toDependency]) => {
-      const fromDependency = fromDependencies.get(key);
-      if (
-        !fromDependency ||
-        fromDependency.resolution === toDependency.resolution
-      ) {
-        return [];
-      }
-      return [
-        {
-          sourcePath: toDependency.sourcePath,
-          analyzer: toDependency.analyzer,
-          relation: toDependency.relation,
-          target: toDependency.target,
-          occurrenceOrdinal: toDependency.occurrenceOrdinal,
-          fromResolution: fromDependency.resolution,
-          toResolution: toDependency.resolution,
-          fromLine: fromDependency.line,
-          toLine: toDependency.line,
-        },
-      ];
-    })
-    .sort(compareDependencyIdentity);
-  const newProblematicDependencies = [...toDependencies]
-    .filter(([key, dependency]) => {
-      const previous = fromDependencies.get(key);
-      return (
-        dependency.resolution !== "resolved" &&
-        previous?.resolution !== dependency.resolution
-      );
-    })
-    .map(([, dependency]) => dependencyDelta(dependency))
-    .sort(compareDependencyIdentity);
-
   return {
-    summary: summaryDelta(from.summary, to.summary),
-    fromSummary: from.summary,
-    toSummary: to.summary,
-    addedSurfacePaths,
-    removedSurfacePaths,
-    changedSurfaces,
-    invocationResolutionChanges,
+    invocationResolutionChanges: resolutions.sort(compareInvocationIdentity),
     invocationGovernanceChanges,
-    newInvocationsWithoutEffectivePolicyEvidence,
-    newInvocationsWithMultipleEffectivePolicyFingerprints,
+    newInvocationsWithoutEffectivePolicyEvidence: withoutEvidence.sort(
+      compareInvocationIdentity,
+    ),
+    newInvocationsWithMultipleEffectivePolicyFingerprints:
+      multipleFingerprints.sort(compareInvocationIdentity),
     invocationsGainedEffectivePolicyEvidence,
     invocationsLostEffectivePolicyEvidence,
     invocationGovernanceChangesWithMultipleEffectivePolicyFingerprints,
-    newProblematicInvocations,
-    addedDependencies,
-    removedDependencies,
-    dependencyResolutionChanges,
-    newProblematicDependencies,
-    newlyTransitivelyReachableSurfacePaths: staticReachabilityChanges(
-      fromSurfaces,
-      toSurfaces,
-      "transitive",
-    ),
-    surfacesLostStaticInvocationReachability: lostStaticReachability(
-      fromSurfaces,
-      toSurfaces,
-    ),
-    invocationDependencyDepthChanges: invocationDepthChanges(
-      fromSurfaces,
-      toSurfaces,
-    ),
-    newlyReachableSkillLocalPaths: reachabilityChanges(
-      fromSurfaces,
-      toSurfaces,
-      true,
-    ),
-    newlyUnreachableSkillLocalPaths: reachabilityChanges(
-      fromSurfaces,
-      toSurfaces,
-      false,
+    newProblematicInvocations: problematic.sort(compareInvocationIdentity),
+  };
+}
+
+function dependencyChanges(
+  from: ExecutableSurfaceDependency[],
+  to: ExecutableSurfaceDependency[],
+) {
+  const previous = semanticDependencyMap(from);
+  const current = semanticDependencyMap(to);
+  const addedDependencies: ExecutableSurfaceDependencyDelta[] = [];
+  const removedDependencies: ExecutableSurfaceDependencyDelta[] = [];
+  const resolutions: ExecutableSurfaceDependencyResolutionChange[] = [];
+  const problematicDependencies: ExecutableSurfaceDependencyDelta[] = [];
+  for (const [key, row] of previous) {
+    if (!current.has(key)) removedDependencies.push(row);
+  }
+  for (const [key, row] of current) {
+    const before = previous.get(key);
+    if (!before) addedDependencies.push(row);
+    if (before?.resolution === row.resolution) continue;
+    if (row.resolution !== "resolved") problematicDependencies.push({ ...row });
+    if (before) {
+      const { sourcePath, analyzer, relation, target, occurrenceOrdinal } = row;
+      resolutions.push({
+        sourcePath,
+        analyzer,
+        relation,
+        target,
+        occurrenceOrdinal,
+        fromResolution: before.resolution,
+        toResolution: row.resolution,
+        fromLine: before.line,
+        toLine: row.line,
+      });
+    }
+  }
+  return {
+    addedDependencies: addedDependencies.sort(compareDependencyIdentity),
+    removedDependencies: removedDependencies.sort(compareDependencyIdentity),
+    dependencyResolutionChanges: resolutions.sort(compareDependencyIdentity),
+    newProblematicDependencies: problematicDependencies.sort(
+      compareDependencyIdentity,
     ),
   };
 }
@@ -589,25 +582,8 @@ function dependencyGraphSignatures(
   );
 }
 
-interface SemanticInvocation {
-  sourcePath: string;
-  launcher: string;
-  target: string;
-  occurrenceOrdinal: number;
-  resolution: ExecutableSurfaceInvocation["resolution"];
+interface SemanticInvocation extends ExecutableSurfaceInvocationDelta {
   governance: ExecutableInvocationGovernance;
-  line: number;
-}
-
-interface SemanticDependency {
-  sourcePath: string;
-  analyzer: ExecutableSurfaceDependency["analyzer"];
-  relation: ExecutableSurfaceDependency["relation"];
-  target: string;
-  rawSpecifier: string;
-  occurrenceOrdinal: number;
-  resolution: ExecutableSurfaceDependencyResolution;
-  line: number;
 }
 
 function semanticInvocationMap(
@@ -649,7 +625,7 @@ function semanticInvocationMap(
 
 function semanticDependencyMap(
   dependencies: readonly ExecutableSurfaceDependency[],
-): Map<string, SemanticDependency> {
+): Map<string, ExecutableSurfaceDependencyDelta> {
   const ordinals = new Map<string, number>();
   return new Map(
     [...dependencies]
@@ -681,7 +657,6 @@ function semanticDependencyMap(
           analyzer: dependency.analyzer,
           relation: dependency.relation,
           target,
-          rawSpecifier: dependency.rawSpecifier,
           occurrenceOrdinal,
           resolution: dependency.resolution,
           line: dependency.line,
@@ -689,20 +664,6 @@ function semanticDependencyMap(
         return [`${base}\0${occurrenceOrdinal}`, row] as const;
       }),
   );
-}
-
-function dependencyDelta(
-  dependency: SemanticDependency,
-): ExecutableSurfaceDependencyDelta {
-  return {
-    sourcePath: dependency.sourcePath,
-    analyzer: dependency.analyzer,
-    relation: dependency.relation,
-    target: dependency.target,
-    occurrenceOrdinal: dependency.occurrenceOrdinal,
-    resolution: dependency.resolution,
-    line: dependency.line,
-  };
 }
 
 function governanceChange(
@@ -750,99 +711,28 @@ function governanceDelta(
   };
 }
 
-function reachabilityChanges(
-  from: ReadonlyMap<string, ExecutableSurfaceEntry>,
-  to: ReadonlyMap<string, ExecutableSurfaceEntry>,
-  reachable: boolean,
-): string[] {
-  return [...to]
-    .filter(([surfacePath, surface]) => {
-      if (surface.scope !== "skill-local") return false;
-      const current = surface.reachableFromOwningSkill === true;
-      const previousSurface = from.get(surfacePath);
-      if (!previousSurface) return current === reachable;
-      const previous = previousSurface.reachableFromOwningSkill === true;
-      return current === reachable && previous !== reachable;
-    })
-    .map(([surfacePath]) => surfacePath)
-    .sort(compareUtf16CodeUnits);
-}
-
-function staticReachabilityChanges(
-  from: ReadonlyMap<string, ExecutableSurfaceEntry>,
-  to: ReadonlyMap<string, ExecutableSurfaceEntry>,
-  reachability: StaticInvocationReachability,
-): string[] {
-  return [...to]
-    .filter(([surfacePath, surface]) => {
-      const current = surface.dependencyEvidence.staticInvocationReachability;
-      const previous =
-        from.get(surfacePath)?.dependencyEvidence.staticInvocationReachability;
-      return current === reachability && previous !== reachability;
-    })
-    .map(([surfacePath]) => surfacePath)
-    .sort(compareUtf16CodeUnits);
-}
-
-function lostStaticReachability(
-  from: ReadonlyMap<string, ExecutableSurfaceEntry>,
-  to: ReadonlyMap<string, ExecutableSurfaceEntry>,
-): string[] {
-  return [...from]
-    .filter(([surfacePath, surface]) => {
-      const previous = surface.dependencyEvidence.staticInvocationReachability;
-      const current =
-        to.get(surfacePath)?.dependencyEvidence.staticInvocationReachability;
-      return (
-        previous !== "unreached" &&
-        (current === undefined || current === "unreached")
-      );
-    })
-    .map(([surfacePath]) => surfacePath)
-    .sort(compareUtf16CodeUnits);
-}
-
-function invocationDepthChanges(
-  from: ReadonlyMap<string, ExecutableSurfaceEntry>,
-  to: ReadonlyMap<string, ExecutableSurfaceEntry>,
-): ExecutableSurfaceInvocationDepthChange[] {
-  return [...to]
-    .flatMap(([surfacePath, toSurface]) => {
-      const fromSurface = from.get(surfacePath);
-      if (!fromSurface) return [];
-      const fromEvidence = fromSurface.dependencyEvidence;
-      const toEvidence = toSurface.dependencyEvidence;
-      if (
-        fromEvidence.minimumInvocationDependencyDepth ===
-          toEvidence.minimumInvocationDependencyDepth &&
-        fromEvidence.staticInvocationReachability ===
-          toEvidence.staticInvocationReachability
-      ) {
-        return [];
-      }
-      if (
-        fromEvidence.minimumInvocationDependencyDepth === undefined &&
-        toEvidence.minimumInvocationDependencyDepth === undefined
-      ) {
-        return [];
-      }
-      return [
-        {
-          path: surfacePath,
-          fromReachability: fromEvidence.staticInvocationReachability,
-          toReachability: toEvidence.staticInvocationReachability,
-          ...(fromEvidence.minimumInvocationDependencyDepth !== undefined
-            ? {
-                fromDepth: fromEvidence.minimumInvocationDependencyDepth,
-              }
-            : {}),
-          ...(toEvidence.minimumInvocationDependencyDepth !== undefined
-            ? { toDepth: toEvidence.minimumInvocationDependencyDepth }
-            : {}),
-        },
-      ];
-    })
-    .sort((left, right) => compareUtf16CodeUnits(left.path, right.path));
+function depthChange(
+  path: string,
+  before: ExecutableSurfaceEntry["dependencyEvidence"],
+  after: ExecutableSurfaceEntry["dependencyEvidence"],
+): ExecutableSurfaceInvocationDepthChange | undefined {
+  const {
+    minimumInvocationDependencyDepth: fromDepth,
+    staticInvocationReachability: fromReachability,
+  } = before;
+  const {
+    minimumInvocationDependencyDepth: toDepth,
+    staticInvocationReachability: toReachability,
+  } = after;
+  if (fromDepth === undefined && toDepth === undefined) return;
+  if (fromDepth === toDepth && fromReachability === toReachability) return;
+  return {
+    path,
+    fromReachability,
+    toReachability,
+    ...(fromDepth !== undefined ? { fromDepth } : {}),
+    ...(toDepth !== undefined ? { toDepth } : {}),
+  };
 }
 
 function invocationTarget(invocation: ExecutableSurfaceInvocation): string {

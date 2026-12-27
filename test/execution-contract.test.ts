@@ -883,6 +883,39 @@ test("execution contract evidence membership and coverage follow the canonical e
   });
 });
 
+test("an unresolved occurrence cannot borrow another occurrence's resolved edge", async (t) => {
+  const fixture = await propertyFixture(t);
+  const snapshot = await collectRepositorySnapshot(fixture.root);
+  const invocation = snapshot.executableSurfaceInventory.invocations[0]!;
+  const dependency = snapshot.executableSurfaceInventory.dependencies[0]!;
+  const mixed = snapshotWithEvidence(snapshot, {
+    invocations: [
+      invocation,
+      { ...invocation, resolution: "missing", occurrenceOrdinal: 2 },
+    ],
+    dependencies: [
+      dependency,
+      { ...dependency, resolution: "missing", occurrenceOrdinal: 2 },
+    ],
+  });
+  const { relationships, unresolvedEvidence } = buildExecutionContract(mixed, {
+    entrypoint: "skill.property",
+  }).executableEvidence;
+  assert.deepEqual(
+    relationships.map(({ evidence }) => evidence.map((row) => row.resolution)),
+    [["resolved"], ["resolved"]],
+  );
+  assert.deepEqual(
+    unresolvedEvidence
+      .map((row) => [row.type, row.resolution, row.occurrenceOrdinal])
+      .sort(),
+    [
+      ["dependency", "missing", 2],
+      ["invocation", "missing", 2],
+    ],
+  );
+});
+
 test("canonical relationship topology is invariant under evidence permutations and duplicates while multiplicity remains auditable", async (t) => {
   const fixture = await propertyFixture(t);
   const snapshot = await collectRepositorySnapshot(fixture.root);
