@@ -1,3 +1,4 @@
+import { captureStdout } from "./process-output.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 
@@ -540,20 +541,4 @@ function assertPolicyChange(
   assert.equal(diff.changes[0]?.direction, direction, assertionMessage);
   assert.equal(diff.changes[0]?.from.severity, fromSeverity, assertionMessage);
   assert.equal(diff.changes[0]?.to.severity, toSeverity, assertionMessage);
-}
-
-async function captureStdout(
-  action: () => Promise<number>,
-): Promise<{ code: number; stdout: string }> {
-  const originalWrite = process.stdout.write;
-  let stdout = "";
-  process.stdout.write = ((chunk: string | Uint8Array) => {
-    stdout += chunk.toString();
-    return true;
-  }) as typeof process.stdout.write;
-  try {
-    return { code: await action(), stdout };
-  } finally {
-    process.stdout.write = originalWrite;
-  }
 }

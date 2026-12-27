@@ -1,3 +1,4 @@
+import { captureProcessOutput as captureConsole } from "./process-output.js";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
@@ -408,36 +409,3 @@ test("file arguments retain directory suffixes until CLI validation", async (t) 
     }
   }
 });
-
-async function captureConsole(
-  callback: () => Promise<number>,
-): Promise<{ code: number; stdout: string; stderr: string }> {
-  const log = console.log;
-  const error = console.error;
-  const stdoutWrite = process.stdout.write;
-  const stderrWrite = process.stderr.write;
-  let stdout = "";
-  let stderr = "";
-  console.log = (...values: unknown[]) => {
-    stdout += `${values.map(String).join(" ")}\n`;
-  };
-  console.error = (...values: unknown[]) => {
-    stderr += `${values.map(String).join(" ")}\n`;
-  };
-  process.stdout.write = ((chunk: string | Uint8Array) => {
-    stdout += chunk.toString();
-    return true;
-  }) as typeof process.stdout.write;
-  process.stderr.write = ((chunk: string | Uint8Array) => {
-    stderr += chunk.toString();
-    return true;
-  }) as typeof process.stderr.write;
-  try {
-    return { code: await callback(), stdout, stderr };
-  } finally {
-    console.log = log;
-    console.error = error;
-    process.stdout.write = stdoutWrite;
-    process.stderr.write = stderrWrite;
-  }
-}

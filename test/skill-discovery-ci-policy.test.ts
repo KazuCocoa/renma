@@ -1,3 +1,4 @@
+import { neutralSkillDiscoveryDiff } from "./comparison-fixture.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import fc from "fast-check";
@@ -515,49 +516,9 @@ function discoveryWith(
 
 function neutralDiscovery(): SkillDiscoveryDiff {
   return {
-    schemaVersion: "renma.skill-discovery-diff.v1",
-    adoption: {
-      from: "adopted",
-      to: "adopted",
-      changed: false,
-    },
-    coverage: {
-      from: "authoritative",
-      to: "authoritative",
-      changed: false,
-    },
-    summary: {
-      publishedEntrypointCountDelta: 0,
-      routeEligibleSkillCountDelta: 0,
-      reachableSkillCountDelta: 0,
-      notReachedSkillCountDelta: 0,
-      unroutedSkillCountDelta: 0,
-      usableRouteCountDelta: 0,
-      unusableRouteCountDelta: 0,
-      unresolvedRouteCountDelta: 0,
-      cycleComponentCountDelta: 0,
-    },
-    publishedEntrypoints: {
-      added: [],
-      removed: [],
-    },
-    reachability: {
-      newlyReachable: [],
-      newlyNotReached: [],
-    },
-    unroutedSkills: {
-      newlyUnrouted: [],
-      resolvedUnrouted: [],
-    },
-    routes: {
-      added: [],
-      removed: [],
-      changed: [],
-    },
-    cycles: {
-      added: [],
-      resolved: [],
-    },
+    ...neutralSkillDiscoveryDiff(),
+    adoption: { from: "adopted", to: "adopted", changed: false },
+    coverage: { from: "authoritative", to: "authoritative", changed: false },
   };
 }
 

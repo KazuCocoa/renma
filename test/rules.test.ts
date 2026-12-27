@@ -1371,25 +1371,24 @@ status: stable
   assert.doesNotMatch(JSON.stringify(findings[0]), /runtime[- ]resolver/i);
 });
 
-test("scan advises when skill references a superseded local support asset", async () => {
-  const root = await mkdtemp(path.join(os.tmpdir(), "renma-rules-"));
-  await mkdir(path.join(root, "skills", "demo", "references"), {
-    recursive: true,
-  });
-  await mkdir(path.join(root, "contexts", "tools", "demo"), {
-    recursive: true,
-  });
-  await writeFile(
-    path.join(root, "skills", "demo", "SKILL.md"),
-    `---
+function setupSkill({
+  description,
+  instruction,
+  requiresContext,
+}: {
+  description: string;
+  instruction: string;
+  requiresContext?: boolean;
+}) {
+  return `---
 id: demo
-description: Use this skill for demo setup workflows that need local support and canonical shared context references.
----
+description: ${description}
+${requiresContext ? "requires_context: contexts/tools/demo/setup.md\n" : ""}---
 
 # Demo Skill
 
 Use this skill when preparing a demo workflow.
-Load references/setup.md before running setup.
+${instruction}
 
 ## Do Not Use For
 Unrelated tasks.
@@ -1403,11 +1402,10 @@ Output: setup notes.
 
 ## Verification
 Run the demo check.
-`,
-  );
-  await writeFile(
-    path.join(root, "skills", "demo", "references", "setup.md"),
-    `---
+`;
+}
+
+const supersededSetup = `---
 id: demo.setup.local
 owner: skills/demo
 status: deprecated
@@ -1417,20 +1415,41 @@ superseded_by: contexts/tools/demo/setup.md
 # Setup
 
 Compatibility shim for old readers.
-`,
-  );
-  await writeFile(
-    path.join(root, "contexts", "tools", "demo", "setup.md"),
-    `---
+`;
+
+const sharedSetup = `---
 id: demo.setup
 owner: qa-platform
 status: stable
 ---
 # Setup
-`,
-  );
+`;
 
-  const result = await scan(root);
+const activeSetup = `---
+id: demo.setup.local
+owner: skills/demo
+status: stable
+---
+
+# Setup
+
+Local setup notes.
+`;
+
+test("scan advises when skill references a superseded local support asset", async (t) => {
+  const repo = await RepositoryFixture.create({ testContext: t });
+  await repo.write(
+    "skills/demo/SKILL.md",
+    setupSkill({
+      description:
+        "Use this skill for demo setup workflows that need local support and canonical shared context references.",
+      instruction: "Load references/setup.md before running setup.",
+    }),
+  );
+  await repo.write("skills/demo/references/setup.md", supersededSetup);
+  await repo.write("contexts/tools/demo/setup.md", sharedSetup);
+
+  const result = await scan(repo.root);
   const finding = result.findings.find(
     (candidate) => candidate.id === "MAINT-SKILL-REFERENCES-SUPERSEDED-ASSET",
   );
@@ -1462,52 +1481,19 @@ status: stable
   );
 });
 
-test("scan does not advise when skill references an active local support asset", async () => {
-  const root = await mkdtemp(path.join(os.tmpdir(), "renma-rules-"));
-  await mkdir(path.join(root, "skills", "demo", "references"), {
-    recursive: true,
-  });
-  await writeFile(
-    path.join(root, "skills", "demo", "SKILL.md"),
-    `---
-id: demo
-description: Use this skill for demo setup workflows that intentionally keep local support guidance.
----
-
-# Demo Skill
-
-Use this skill when preparing a demo workflow.
-Load references/setup.md before running setup.
-
-## Do Not Use For
-Unrelated tasks.
-
-## Preflight
-Collect the target workflow.
-
-## Examples
-Input: demo setup.
-Output: setup notes.
-
-## Verification
-Run the demo check.
-`,
+test("scan does not advise when skill references an active local support asset", async (t) => {
+  const repo = await RepositoryFixture.create({ testContext: t });
+  await repo.write(
+    "skills/demo/SKILL.md",
+    setupSkill({
+      description:
+        "Use this skill for demo setup workflows that intentionally keep local support guidance.",
+      instruction: "Load references/setup.md before running setup.",
+    }),
   );
-  await writeFile(
-    path.join(root, "skills", "demo", "references", "setup.md"),
-    `---
-id: demo.setup.local
-owner: skills/demo
-status: stable
----
+  await repo.write("skills/demo/references/setup.md", activeSetup);
 
-# Setup
-
-Local setup notes.
-`,
-  );
-
-  const result = await scan(root);
+  const result = await scan(repo.root);
 
   assert.equal(
     result.findings.some(
@@ -1517,67 +1503,21 @@ Local setup notes.
   );
 });
 
-test("scan does not advise when superseded local support asset is not referenced by skill", async () => {
-  const root = await mkdtemp(path.join(os.tmpdir(), "renma-rules-"));
-  await mkdir(path.join(root, "skills", "demo", "references"), {
-    recursive: true,
-  });
-  await mkdir(path.join(root, "contexts", "tools", "demo"), {
-    recursive: true,
-  });
-  await writeFile(
-    path.join(root, "skills", "demo", "SKILL.md"),
-    `---
-id: demo
-description: Use this skill for demo setup workflows that point directly at shared context assets.
-requires_context: contexts/tools/demo/setup.md
----
-
-# Demo Skill
-
-Use this skill when preparing a demo workflow.
-Load contexts/tools/demo/setup.md before running setup.
-
-## Do Not Use For
-Unrelated tasks.
-
-## Preflight
-Collect the target workflow.
-
-## Examples
-Input: demo setup.
-Output: setup notes.
-
-## Verification
-Run the demo check.
-`,
+test("scan does not advise when superseded local support asset is not referenced by skill", async (t) => {
+  const repo = await RepositoryFixture.create({ testContext: t });
+  await repo.write(
+    "skills/demo/SKILL.md",
+    setupSkill({
+      description:
+        "Use this skill for demo setup workflows that point directly at shared context assets.",
+      instruction: "Load contexts/tools/demo/setup.md before running setup.",
+      requiresContext: true,
+    }),
   );
-  await writeFile(
-    path.join(root, "skills", "demo", "references", "setup.md"),
-    `---
-id: demo.setup.local
-owner: skills/demo
-status: deprecated
-superseded_by: contexts/tools/demo/setup.md
----
+  await repo.write("skills/demo/references/setup.md", supersededSetup);
+  await repo.write("contexts/tools/demo/setup.md", sharedSetup);
 
-# Setup
-
-Compatibility shim for old readers.
-`,
-  );
-  await writeFile(
-    path.join(root, "contexts", "tools", "demo", "setup.md"),
-    `---
-id: demo.setup
-owner: qa-platform
-status: stable
----
-# Setup
-`,
-  );
-
-  const result = await scan(root);
+  const result = await scan(repo.root);
 
   assert.equal(
     result.findings.some(
@@ -1587,45 +1527,18 @@ status: stable
   );
 });
 
-test("scan advises when non-skill asset references a superseded local support asset", async () => {
-  const root = await mkdtemp(path.join(os.tmpdir(), "renma-rules-"));
-  await mkdir(path.join(root, "skills", "demo", "references"), {
-    recursive: true,
-  });
-  await mkdir(path.join(root, "skills", "demo", "examples"), {
-    recursive: true,
-  });
-  await mkdir(path.join(root, "contexts", "tools", "demo"), {
-    recursive: true,
-  });
-  await writeFile(
-    path.join(root, "skills", "demo", "SKILL.md"),
-    `---
-id: demo
-description: Use this skill for demo setup workflows that keep examples separate from local support notes.
----
-
-# Demo Skill
-
-Use this skill when preparing a demo workflow.
-Load examples/setup.md for a worked example.
-
-## Do Not Use For
-Unrelated tasks.
-
-## Preflight
-Collect the target workflow.
-
-## Examples
-Input: demo setup.
-Output: setup notes.
-
-## Verification
-Run the demo check.
-`,
+test("scan advises when non-skill asset references a superseded local support asset", async (t) => {
+  const repo = await RepositoryFixture.create({ testContext: t });
+  await repo.write(
+    "skills/demo/SKILL.md",
+    setupSkill({
+      description:
+        "Use this skill for demo setup workflows that keep examples separate from local support notes.",
+      instruction: "Load examples/setup.md for a worked example.",
+    }),
   );
-  await writeFile(
-    path.join(root, "skills", "demo", "examples", "setup.md"),
+  await repo.write(
+    "skills/demo/examples/setup.md",
     `---
 id: demo.example.setup
 owner: skills/demo
@@ -1637,32 +1550,10 @@ status: stable
 Follow references/setup.md for the old compatibility path.
 `,
   );
-  await writeFile(
-    path.join(root, "skills", "demo", "references", "setup.md"),
-    `---
-id: demo.setup.local
-owner: skills/demo
-status: deprecated
-superseded_by: contexts/tools/demo/setup.md
----
+  await repo.write("skills/demo/references/setup.md", supersededSetup);
+  await repo.write("contexts/tools/demo/setup.md", sharedSetup);
 
-# Setup
-
-Compatibility shim for old readers.
-`,
-  );
-  await writeFile(
-    path.join(root, "contexts", "tools", "demo", "setup.md"),
-    `---
-id: demo.setup
-owner: qa-platform
-status: stable
----
-# Setup
-`,
-  );
-
-  const result = await scan(root);
+  const result = await scan(repo.root);
   const finding = result.findings.find(
     (candidate) => candidate.id === "MAINT-ASSET-REFERENCES-SUPERSEDED-ASSET",
   );
@@ -1688,42 +1579,18 @@ status: stable
   assert.doesNotMatch(JSON.stringify(finding), /runtime[- ]resolver/i);
 });
 
-test("scan does not advise when non-skill asset references an active support asset", async () => {
-  const root = await mkdtemp(path.join(os.tmpdir(), "renma-rules-"));
-  await mkdir(path.join(root, "skills", "demo", "references"), {
-    recursive: true,
-  });
-  await mkdir(path.join(root, "skills", "demo", "examples"), {
-    recursive: true,
-  });
-  await writeFile(
-    path.join(root, "skills", "demo", "SKILL.md"),
-    `---
-id: demo
-description: Use this skill for demo setup workflows that keep examples separate from local support notes.
----
-
-# Demo Skill
-
-Use this skill when preparing a demo workflow.
-Load examples/setup.md for a worked example.
-
-## Do Not Use For
-Unrelated tasks.
-
-## Preflight
-Collect the target workflow.
-
-## Examples
-Input: demo setup.
-Output: setup notes.
-
-## Verification
-Run the demo check.
-`,
+test("scan does not advise when non-skill asset references an active support asset", async (t) => {
+  const repo = await RepositoryFixture.create({ testContext: t });
+  await repo.write(
+    "skills/demo/SKILL.md",
+    setupSkill({
+      description:
+        "Use this skill for demo setup workflows that keep examples separate from local support notes.",
+      instruction: "Load examples/setup.md for a worked example.",
+    }),
   );
-  await writeFile(
-    path.join(root, "skills", "demo", "examples", "setup.md"),
+  await repo.write(
+    "skills/demo/examples/setup.md",
     `---
 id: demo.example.setup
 owner: skills/demo
@@ -1735,21 +1602,9 @@ status: stable
 Follow references/setup.md for local guidance.
 `,
   );
-  await writeFile(
-    path.join(root, "skills", "demo", "references", "setup.md"),
-    `---
-id: demo.setup.local
-owner: skills/demo
-status: stable
----
+  await repo.write("skills/demo/references/setup.md", activeSetup);
 
-# Setup
-
-Local setup notes.
-`,
-  );
-
-  const result = await scan(root);
+  const result = await scan(repo.root);
 
   assert.equal(
     result.findings.some(
@@ -1759,46 +1614,19 @@ Local setup notes.
   );
 });
 
-test("scan does not advise when superseded support asset has no asset references", async () => {
-  const root = await mkdtemp(path.join(os.tmpdir(), "renma-rules-"));
-  await mkdir(path.join(root, "skills", "demo", "references"), {
-    recursive: true,
-  });
-  await mkdir(path.join(root, "skills", "demo", "examples"), {
-    recursive: true,
-  });
-  await mkdir(path.join(root, "contexts", "tools", "demo"), {
-    recursive: true,
-  });
-  await writeFile(
-    path.join(root, "skills", "demo", "SKILL.md"),
-    `---
-id: demo
-description: Use this skill for demo setup workflows that point examples at shared context assets.
-requires_context: contexts/tools/demo/setup.md
----
-
-# Demo Skill
-
-Use this skill when preparing a demo workflow.
-Load examples/setup.md for a worked example.
-
-## Do Not Use For
-Unrelated tasks.
-
-## Preflight
-Collect the target workflow.
-
-## Examples
-Input: demo setup.
-Output: setup notes.
-
-## Verification
-Run the demo check.
-`,
+test("scan does not advise when superseded support asset has no asset references", async (t) => {
+  const repo = await RepositoryFixture.create({ testContext: t });
+  await repo.write(
+    "skills/demo/SKILL.md",
+    setupSkill({
+      description:
+        "Use this skill for demo setup workflows that point examples at shared context assets.",
+      instruction: "Load examples/setup.md for a worked example.",
+      requiresContext: true,
+    }),
   );
-  await writeFile(
-    path.join(root, "skills", "demo", "examples", "setup.md"),
+  await repo.write(
+    "skills/demo/examples/setup.md",
     `---
 id: demo.example.setup
 owner: skills/demo
@@ -1810,32 +1638,10 @@ status: stable
 Follow contexts/tools/demo/setup.md for canonical guidance.
 `,
   );
-  await writeFile(
-    path.join(root, "skills", "demo", "references", "setup.md"),
-    `---
-id: demo.setup.local
-owner: skills/demo
-status: deprecated
-superseded_by: contexts/tools/demo/setup.md
----
+  await repo.write("skills/demo/references/setup.md", supersededSetup);
+  await repo.write("contexts/tools/demo/setup.md", sharedSetup);
 
-# Setup
-
-Compatibility shim for old readers.
-`,
-  );
-  await writeFile(
-    path.join(root, "contexts", "tools", "demo", "setup.md"),
-    `---
-id: demo.setup
-owner: qa-platform
-status: stable
----
-# Setup
-`,
-  );
-
-  const result = await scan(root);
+  const result = await scan(repo.root);
 
   assert.equal(
     result.findings.some(

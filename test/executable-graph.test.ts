@@ -1,3 +1,4 @@
+import { captureProcessOutput } from "./process-output.js";
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 
@@ -450,29 +451,8 @@ async function sharedScriptFixture(t: TestContext): Promise<RepositoryFixture> {
   return fixture;
 }
 
-async function captureGraph(argv: string[]): Promise<{
-  code: number;
-  stdout: string;
-  stderr: string;
-}> {
-  let stdout = "";
-  let stderr = "";
-  const stdoutWrite = process.stdout.write;
-  const stderrWrite = process.stderr.write;
-  process.stdout.write = ((chunk: string | Uint8Array) => {
-    stdout += chunk.toString();
-    return true;
-  }) as typeof process.stdout.write;
-  process.stderr.write = ((chunk: string | Uint8Array) => {
-    stderr += chunk.toString();
-    return true;
-  }) as typeof process.stderr.write;
-  try {
-    return { code: await main(argv), stdout, stderr };
-  } finally {
-    process.stdout.write = stdoutWrite;
-    process.stderr.write = stderrWrite;
-  }
+function captureGraph(argv: string[]) {
+  return captureProcessOutput(() => main(argv));
 }
 
 test("executable focus distinguishes paths even when Skill IDs collide", async (t) => {
