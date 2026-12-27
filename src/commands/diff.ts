@@ -1631,6 +1631,7 @@ function findingMap(
         detailsRecord &&
         (deltaFinding.id ===
           DIAGNOSTIC_IDS.META_POLICY_REQUIRED_FIELD_MISSING ||
+          isDependencyFinding(deltaFinding.id) ||
           isBodyReference(deltaFinding.id) ||
           detailsRecord.severitySource === "repository_configuration")
           ? detailsRecord
@@ -1648,6 +1649,7 @@ function findingMap(
       const targetIdentified =
         identity.length > 0 &&
         (isConflictFinding(deltaFinding.id) ||
+          isDependencyFinding(deltaFinding.id) ||
           isInactiveReference(deltaFinding.id) ||
           isBodyReference(deltaFinding.id));
       return [
@@ -1663,6 +1665,20 @@ function findingMap(
         projectedFinding,
       ] as const;
     }),
+  );
+}
+
+function isDependencyFinding(id: string) {
+  return (
+    id === DIAGNOSTIC_IDS.META_DEPENDENCY_SOURCE_KIND_MISMATCH ||
+    id === DIAGNOSTIC_IDS.META_DEPENDENCY_TARGET_KIND_MISMATCH ||
+    id === DIAGNOSTIC_IDS.META_INACTIVE_DEPENDENCY ||
+    id === DIAGNOSTIC_IDS.META_UNKNOWN_DEPENDENCY ||
+    id === DIAGNOSTIC_IDS.META_UNKNOWN_REFERENCE ||
+    id === DIAGNOSTIC_IDS.META_REQUIRED_REVOKED_DEPENDENCY ||
+    id === DIAGNOSTIC_IDS.META_OPTIONAL_REVOKED_DEPENDENCY ||
+    id === DIAGNOSTIC_IDS.META_REQUIRED_SUSPENDED_DEPENDENCY ||
+    id === DIAGNOSTIC_IDS.META_OPTIONAL_SUSPENDED_DEPENDENCY
   );
 }
 
