@@ -121,6 +121,7 @@ const TOP_LEVEL_MODULE_LAYERS: ReadonlyMap<string, LayerClassification> =
         "diagnostic-default-severity.ts",
         "diagnostic-severity-policy.ts",
         "diagnostic-ids.ts",
+        "finding-guidance.ts",
         "freshness.ts",
         "graph-components.ts",
         "lifecycle.ts",

@@ -1,4 +1,9 @@
 import {
+  catalogVerificationSteps,
+  copyFindingGuidance,
+  scanVerificationStep,
+} from "./finding-guidance.js";
+import {
   DIAGNOSTIC_IDS,
   isOmittedFromCatalogFindings,
   type DiagnosticId,
@@ -47,12 +52,7 @@ const STATUS_FINDING = {
     },
   ],
   verificationSteps: [
-    { text: "Run renma scan.", command: "renma scan" },
-    {
-      text: "Run renma catalog.",
-      command: "renma catalog",
-      expected: "Catalog output resolves relevant assets and dependencies.",
-    },
+    ...catalogVerificationSteps(),
     {
       text: "Run any project-specific validation checks that apply to this repository.",
     },
@@ -85,12 +85,7 @@ const FRESHNESS_FINDING = {
     },
   ],
   verificationSteps: [
-    { text: "Run renma scan.", command: "renma scan" },
-    {
-      text: "Run renma catalog.",
-      command: "renma catalog",
-      expected: "Catalog output resolves relevant assets and dependencies.",
-    },
+    ...catalogVerificationSteps(),
     { text: "Confirm freshness metadata reflects human review." },
   ],
   llmHint:
@@ -124,12 +119,7 @@ const METADATA_BUDGET_FINDING = {
     },
   ],
   verificationSteps: [
-    { text: "Run renma scan.", command: "renma scan" },
-    {
-      text: "Run renma catalog.",
-      command: "renma catalog",
-      expected: "Catalog output resolves relevant assets and dependencies.",
-    },
+    ...catalogVerificationSteps(),
     {
       text: "Confirm the frontmatter is shorter and detailed guidance remains preserved outside metadata.",
     },
@@ -166,12 +156,7 @@ const USAGE_BOUNDARY_FINDING = {
     },
   ],
   verificationSteps: [
-    { text: "Run renma scan.", command: "renma scan" },
-    {
-      text: "Run renma catalog.",
-      command: "renma catalog",
-      expected: "Catalog output resolves relevant assets and dependencies.",
-    },
+    ...catalogVerificationSteps(),
     {
       text: "Confirm shared context assets declare compact positive and negative usage boundaries.",
     },
@@ -202,12 +187,7 @@ const GENERIC_CATALOG_FINDING = {
     },
   ],
   verificationSteps: [
-    { text: "Run renma scan.", command: "renma scan" },
-    {
-      text: "Run renma catalog.",
-      command: "renma catalog",
-      expected: "Catalog output resolves relevant assets and dependencies.",
-    },
+    ...catalogVerificationSteps(),
     {
       text: "Run any project-specific validation checks that apply to this repository.",
     },
@@ -261,7 +241,7 @@ const CATALOG_FINDING_DEFINITION_LIST = [
       },
     ],
     verificationSteps: [
-      { text: "Run renma scan.", command: "renma scan" },
+      scanVerificationStep(),
       {
         text: "Confirm the frontmatter parses as one YAML mapping without duplicate operational keys.",
       },
@@ -485,8 +465,6 @@ function findingFromCatalogDiagnostic(
   diagnostic: Diagnostic,
   definition: CatalogFindingDefinition,
 ): Finding {
-  const definitionRepairConstraints = [...definition.repairConstraints];
-  const definitionVerificationSteps = [...definition.verificationSteps];
   return {
     id: definition.code,
     title: definition.title,
@@ -501,11 +479,12 @@ function findingFromCatalogDiagnostic(
     },
     whyItMatters: definition.whyItMatters,
     remediation: definition.remediation,
-    repairConstraints: diagnostic.repairConstraints
-      ? [...diagnostic.repairConstraints, ...definitionRepairConstraints]
-      : definitionRepairConstraints,
-    verificationSteps:
-      diagnostic.verificationSteps ?? definitionVerificationSteps,
+    ...copyFindingGuidance(
+      diagnostic.repairConstraints
+        ? [...diagnostic.repairConstraints, ...definition.repairConstraints]
+        : definition.repairConstraints,
+      diagnostic.verificationSteps ?? definition.verificationSteps,
+    ),
     llmHint: diagnostic.llmHint ?? definition.llmHint,
     ...(diagnostic.details ? { details: diagnostic.details } : {}),
   };

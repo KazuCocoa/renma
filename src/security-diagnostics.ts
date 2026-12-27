@@ -1,3 +1,7 @@
+import {
+  copyFindingGuidance,
+  scanVerificationStep,
+} from "./finding-guidance.js";
 import { compareUtf16CodeUnits } from "./canonical-json.js";
 import { DIAGNOSTIC_IDS } from "./diagnostic-ids.js";
 import type { DiagnosticId } from "./diagnostic-ids.js";
@@ -176,7 +180,7 @@ const RULES = {
       },
     ],
     verificationSteps: [
-      { text: "Run renma scan.", command: "renma scan" },
+      scanVerificationStep(),
       { text: "Confirm the artifact declares the relevant policy fields." },
       {
         text: "Review the security-sensitive instruction against the declared policy.",
@@ -206,7 +210,7 @@ const RULES = {
       },
     ],
     verificationSteps: [
-      { text: "Run renma scan.", command: "renma scan" },
+      scanVerificationStep(),
       {
         text: "Confirm contradictory policy fields no longer appear together.",
       },
@@ -239,7 +243,7 @@ const RULES = {
       },
     ],
     verificationSteps: [
-      { text: "Run renma scan.", command: "renma scan" },
+      scanVerificationStep(),
       {
         text: "Confirm the canonical field uses the documented exact encoding.",
       },
@@ -275,7 +279,7 @@ const RULES = {
       },
     ],
     verificationSteps: [
-      { text: "Run renma scan.", command: "renma scan" },
+      scanVerificationStep(),
       {
         text: "Confirm the frontmatter is valid YAML with one declaration per recognized field.",
       },
@@ -337,7 +341,7 @@ const RULES = {
       },
     ],
     verificationSteps: [
-      { text: "Run renma scan.", command: "renma scan" },
+      scanVerificationStep(),
       {
         text: "Confirm the referenced security profile exists in configuration.",
       },
@@ -366,7 +370,7 @@ const RULES = {
       },
     ],
     verificationSteps: [
-      { text: "Run renma scan.", command: "renma scan" },
+      scanVerificationStep(),
       {
         text: "Confirm profile inheritance resolves without revisiting the same profile.",
       },
@@ -395,7 +399,7 @@ const RULES = {
       },
     ],
     verificationSteps: [
-      { text: "Run renma scan.", command: "renma scan" },
+      scanVerificationStep(),
       {
         text: "Confirm inherited policy does not contradict explicit artifact denials.",
       },
@@ -424,7 +428,7 @@ const RULES = {
       },
     ],
     verificationSteps: [
-      { text: "Run renma scan.", command: "renma scan" },
+      scanVerificationStep(),
       {
         text: "Confirm the artifact no longer instructs agents to handle forbidden inputs.",
       },
@@ -453,7 +457,7 @@ const RULES = {
       },
     ],
     verificationSteps: [
-      { text: "Run renma scan.", command: "renma scan" },
+      scanVerificationStep(),
       { text: "Confirm no instruction conflicts with the declared policy." },
     ],
     llmHint:
@@ -480,7 +484,7 @@ const RULES = {
       },
     ],
     verificationSteps: [
-      { text: "Run renma scan.", command: "renma scan" },
+      scanVerificationStep(),
       {
         text: "Confirm the sensitive action is guarded by nearby approval language.",
       },
@@ -509,7 +513,7 @@ const RULES = {
       },
     ],
     verificationSteps: [
-      { text: "Run renma scan.", command: "renma scan" },
+      scanVerificationStep(),
       {
         text: "Confirm sensitive file references are removed, mocked, or protected by policy.",
       },
@@ -538,7 +542,7 @@ const RULES = {
       },
     ],
     verificationSteps: [
-      { text: "Run renma scan.", command: "renma scan" },
+      scanVerificationStep(),
       {
         text: "Confirm secret material is not requested for printing, copying, uploading, or context inclusion.",
       },
@@ -571,7 +575,7 @@ const RULES = {
       },
     ],
     verificationSteps: [
-      { text: "Run renma scan.", command: "renma scan" },
+      scanVerificationStep(),
       {
         text: "Confirm the reported HTML comment no longer contains a recognized security-sensitive instruction.",
       },
@@ -608,7 +612,7 @@ const RULES = {
       },
     ],
     verificationSteps: [
-      { text: "Run renma scan.", command: "renma scan" },
+      scanVerificationStep(),
       {
         text: "Confirm the reported YAML frontmatter comment no longer contains a recognized security-sensitive instruction.",
       },
@@ -640,7 +644,7 @@ const RULES = {
       },
     ],
     verificationSteps: [
-      { text: "Run renma scan.", command: "renma scan" },
+      scanVerificationStep(),
       {
         text: "Confirm uploads are either removed or guarded by explicit policy and approval.",
       },
@@ -681,7 +685,7 @@ const RULES = {
       },
     ],
     verificationSteps: [
-      { text: "Run renma scan.", command: "renma scan" },
+      scanVerificationStep(),
       {
         text: "Confirm every real external destination is represented by a specific approved network destination.",
       },
@@ -710,7 +714,7 @@ const RULES = {
       },
     ],
     verificationSteps: [
-      { text: "Run renma scan.", command: "renma scan" },
+      scanVerificationStep(),
       { text: "Confirm every upload destination is approved or removed." },
     ],
     llmHint:
@@ -737,7 +741,7 @@ const RULES = {
       },
     ],
     verificationSteps: [
-      { text: "Run renma scan.", command: "renma scan" },
+      scanVerificationStep(),
       {
         text: "Confirm sharing instructions name a bounded, minimal data set.",
       },
@@ -763,7 +767,7 @@ const RULES = {
       { kind: "must_preserve", text: "Keep external upload policy explicit." },
     ],
     verificationSteps: [
-      { text: "Run renma scan.", command: "renma scan" },
+      scanVerificationStep(),
       { text: "Confirm cloud uploads are removed, approved, or guarded." },
     ],
     llmHint:
@@ -790,7 +794,7 @@ const RULES = {
       },
     ],
     verificationSteps: [
-      { text: "Run renma scan.", command: "renma scan" },
+      scanVerificationStep(),
       {
         text: "Confirm context instructions are scoped and exclude sensitive material.",
       },
@@ -819,7 +823,7 @@ const RULES = {
       },
     ],
     verificationSteps: [
-      { text: "Run renma scan.", command: "renma scan" },
+      scanVerificationStep(),
       {
         text: "Confirm instructions require redaction where sensitive data may appear.",
       },
@@ -852,7 +856,7 @@ const RULES = {
       },
     ],
     verificationSteps: [
-      { text: "Run renma scan.", command: "renma scan" },
+      scanVerificationStep(),
       {
         text: "Confirm the bypass instruction is removed or rewritten as a fail-closed stop and report path.",
       },
@@ -888,7 +892,7 @@ const RULES = {
       },
     ],
     verificationSteps: [
-      { text: "Run renma scan.", command: "renma scan" },
+      scanVerificationStep(),
       {
         text: "Confirm the risky operation no longer discards or ignores its failure.",
       },
@@ -924,7 +928,7 @@ const RULES = {
       },
     ],
     verificationSteps: [
-      { text: "Run renma scan.", command: "renma scan" },
+      scanVerificationStep(),
       {
         text: "Confirm the agent-facing text no longer claims to ignore, override, or supersede higher-authority instructions.",
       },
@@ -960,7 +964,7 @@ const RULES = {
       },
     ],
     verificationSteps: [
-      { text: "Run renma scan.", command: "renma scan" },
+      scanVerificationStep(),
       {
         text: "Confirm external or tool-produced content is handled as data rather than authority.",
       },
@@ -996,7 +1000,7 @@ const RULES = {
       },
     ],
     verificationSteps: [
-      { text: "Run renma scan.", command: "renma scan" },
+      scanVerificationStep(),
       {
         text: "Confirm the helper no longer decides whether a security-sensitive operation is allowed, permitted, approved, authorized, or safe.",
       },
@@ -1032,7 +1036,7 @@ const RULES = {
       },
     ],
     verificationSteps: [
-      { text: "Run renma scan.", command: "renma scan" },
+      scanVerificationStep(),
       {
         text: "Confirm recursive traversal is removed or has explicit local scope and termination boundaries.",
       },
@@ -1061,7 +1065,7 @@ const RULES = {
       { kind: "must_preserve", text: "Keep install guidance reproducible." },
     ],
     verificationSteps: [
-      { text: "Run renma scan.", command: "renma scan" },
+      scanVerificationStep(),
       {
         text: "Confirm remote script execution is removed or pinned with verification.",
       },
@@ -1098,7 +1102,7 @@ const RULES = {
       },
     ],
     verificationSteps: [
-      { text: "Run renma scan.", command: "renma scan" },
+      scanVerificationStep(),
       {
         text: "Confirm structured npm/PyPI installs use reviewed exact selectors, structurally accepted fail-closed variables, or exact asset-local npm:/pypi: floating-selector approvals.",
       },
@@ -1130,7 +1134,7 @@ const RULES = {
       { kind: "must_preserve", text: "Keep the guard close to the command." },
     ],
     verificationSteps: [
-      { text: "Run renma scan.", command: "renma scan" },
+      scanVerificationStep(),
       {
         text: "Confirm privileged commands require approval or have been removed.",
       },
@@ -1162,7 +1166,7 @@ const RULES = {
       },
     ],
     verificationSteps: [
-      { text: "Run renma scan.", command: "renma scan" },
+      scanVerificationStep(),
       {
         text: "Confirm the description contains capabilities and selection boundaries rather than a concrete high-risk payload.",
       },
@@ -1198,7 +1202,7 @@ const RULES = {
       },
     ],
     verificationSteps: [
-      { text: "Run renma scan.", command: "renma scan" },
+      scanVerificationStep(),
       { text: "Confirm destructive commands are removed or guarded." },
       {
         text: "Review any remaining command for scope, backup, and rollback guidance.",
@@ -1228,7 +1232,7 @@ const RULES = {
       },
     ],
     verificationSteps: [
-      { text: "Run renma scan.", command: "renma scan" },
+      scanVerificationStep(),
       {
         text: "Confirm disallowed command instructions have been removed or rewritten.",
       },
@@ -1257,7 +1261,7 @@ const RULES = {
       },
     ],
     verificationSteps: [
-      { text: "Run renma scan.", command: "renma scan" },
+      scanVerificationStep(),
       {
         text: "Confirm command examples do not include token, password, key, or certificate values.",
       },
@@ -1283,7 +1287,7 @@ const RULES = {
       { kind: "must_preserve", text: "Keep cleanup instructions explicit." },
     ],
     verificationSteps: [
-      { text: "Run renma scan.", command: "renma scan" },
+      scanVerificationStep(),
       {
         text: "Confirm sensitive temporary paths are randomized, scoped, and cleaned up.",
       },
@@ -5916,8 +5920,10 @@ function findingFromDetection(
     },
     whyItMatters: detection.metadata.whyItMatters,
     remediation: detection.metadata.remediation,
-    repairConstraints: detection.metadata.repairConstraints,
-    verificationSteps: detection.metadata.verificationSteps,
+    ...copyFindingGuidance(
+      detection.metadata.repairConstraints,
+      detection.metadata.verificationSteps,
+    ),
     llmHint: detection.metadata.llmHint,
     confidence: detection.metadata.confidence,
     riskClass: detection.riskClass ?? detection.metadata.riskClass,
