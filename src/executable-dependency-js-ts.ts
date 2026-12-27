@@ -48,86 +48,53 @@ function collectJsTsDependencies(
   const candidates: ExecutableDependencyCandidate[] = [];
   for (let index = 0; index < tokens.length; index += 1) {
     const token = tokens[index]!;
-    if (token.kind !== "identifier") continue;
-    if (token.value === "import") {
-      const collected = collectImport(tokens, index, sourcePath, content);
-      if (collected) candidates.push(collected);
-    } else if (token.value === "export") {
-      const collected = collectExport(tokens, index, sourcePath, content);
-      if (collected) candidates.push(collected);
-    }
+    if (
+      token.kind !== "identifier" ||
+      (token.value !== "import" && token.value !== "export")
+    )
+      continue;
+    const specifier = staticModuleSpecifier(tokens, index);
+    if (!specifier) continue;
+    const candidate = dependencyCandidate(
+      sourcePath,
+      content,
+      token,
+      specifier,
+      token.value === "import" ? "static-import" : "static-reexport",
+    );
+    if (candidate) candidates.push(candidate);
   }
   return candidates;
 }
 
-function collectImport(
+function staticModuleSpecifier(
   tokens: readonly Token[],
   index: number,
-  sourcePath: string,
-  content: string,
-): ExecutableDependencyCandidate | undefined {
+): Token | undefined {
   const keyword = tokens[index]!;
+  const isImport = keyword.value === "import";
   const next = tokens[index + 1];
   if (!next) return undefined;
-  if (
-    (next.kind === "punctuator" &&
-      (next.value === "." || next.value === "(")) ||
-    (next.kind === "identifier" && next.value === "type")
-  ) {
-    return undefined;
-  }
-  if (next.kind === "string") {
-    return dependencyCandidate(
-      sourcePath,
-      content,
-      keyword,
-      next,
-      "static-import",
-    );
-  }
-  for (
-    let cursor = index + 1;
-    cursor < tokens.length && cursor <= index + MAX_DECLARATION_TOKENS;
-    cursor += 1
-  ) {
-    const token = tokens[cursor]!;
-    if (token.start - keyword.start > MAX_DECLARATION_CHARACTERS) break;
-    if (token.kind === "punctuator" && token.value === ";") break;
-    if (token.kind === "punctuator" && token.value === "=") return undefined;
+  if (isImport) {
+    if (next.kind === "string") return next;
     if (
-      cursor > index + 1 &&
-      token.kind === "identifier" &&
-      (token.value === "import" || token.value === "export")
-    ) {
-      break;
-    }
-    if (token.kind === "identifier" && token.value === "from") {
-      const specifier = tokens[cursor + 1];
-      if (specifier?.kind !== "string") continue;
-      if (isPureInlineTypeOnlyNamedClause(tokens, index, cursor)) {
-        return undefined;
-      }
-      return dependencyCandidate(
-        sourcePath,
-        content,
-        keyword,
-        specifier,
-        "static-import",
-      );
-    }
+      next.kind === "punctuator" &&
+      (next.value === "." || next.value === "(")
+    )
+      return undefined;
   }
-  return undefined;
-}
+  if (next.kind === "identifier" && next.value === "type") {
+    // A default binding named "type" can precede a comma or a literal from-clause.
+    const after = tokens[index + 2];
+    const defaultBinding =
+      isImport &&
+      ((after?.kind === "punctuator" && after.value === ",") ||
+        (after?.kind === "identifier" &&
+          after.value === "from" &&
+          tokens[index + 3]?.kind === "string"));
+    if (!defaultBinding) return undefined;
+  }
 
-function collectExport(
-  tokens: readonly Token[],
-  index: number,
-  sourcePath: string,
-  content: string,
-): ExecutableDependencyCandidate | undefined {
-  const keyword = tokens[index]!;
-  const next = tokens[index + 1];
-  if (next?.kind === "identifier" && next.value === "type") return undefined;
   for (
     let cursor = index + 1;
     cursor < tokens.length && cursor <= index + MAX_DECLARATION_TOKENS;
@@ -136,6 +103,7 @@ function collectExport(
     const token = tokens[cursor]!;
     if (token.start - keyword.start > MAX_DECLARATION_CHARACTERS) break;
     if (token.kind === "punctuator" && token.value === ";") break;
+    if (isImport && token.kind === "punctuator" && token.value === "=") break;
     if (
       cursor > index + 1 &&
       token.kind === "identifier" &&
@@ -149,13 +117,7 @@ function collectExport(
       if (isPureInlineTypeOnlyNamedClause(tokens, index, cursor)) {
         return undefined;
       }
-      return dependencyCandidate(
-        sourcePath,
-        content,
-        keyword,
-        specifier,
-        "static-reexport",
-      );
+      return specifier;
     }
   }
   return undefined;
