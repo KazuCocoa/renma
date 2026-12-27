@@ -283,13 +283,18 @@ function relationshipChains(
       relationship.kind === "requires_lens" ||
       relationship.kind === "optional_lens",
   );
-  const appliedContexts = outboundDependencies.filter(
-    (relationship) => relationship.kind === "applies_to",
+  const appliedContexts = outboundDependencies.flatMap(
+    ({ kind, targetKind, targetId }) =>
+      kind === "applies_to" &&
+      targetKind === "context" &&
+      targetId !== undefined
+        ? [targetId]
+        : [],
   );
 
   return skillDependents.flatMap((dependent) =>
-    appliedContexts.map((dependency) => ({
-      context: dependency.targetId ?? dependency.to,
+    appliedContexts.map((context) => ({
+      context,
       lens: entry.id,
       skill: dependent.from,
     })),
