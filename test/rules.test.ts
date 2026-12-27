@@ -640,6 +640,45 @@ test("routing clarity ignores negative statements, generic nouns, and unrelated 
   }
 });
 
+test("description exclusions and handoffs distinguish tasks from operational steps", async () => {
+  const root = await fixture();
+  await writeQualityDocument(root, {
+    kind: "skill",
+    name: "review-failures",
+    description: "Diagnose failed checks.",
+    body: "Review logs.",
+  });
+  const cases: [string, boolean][] = [
+    ["Exclude setup, test generation and live actions.", true],
+    ["Exclude intermittent failures requiring comparison across runs.", true],
+    ["Route existing failures to review-failures.", true],
+    ["Route installation to setup and failures to `review-failures`.", true],
+    ["Exclude temporary files from the report.", false],
+    ["Do not exclude setup.", false],
+    ["Route traffic to the staging-proxy.", false],
+    ["Route failures to routing-7.", false],
+    ["Use live inspection for running apps.", false],
+  ];
+  const paths = await Promise.all(
+    cases.map(([description], i) =>
+      writeQualityDocument(root, {
+        kind: "skill",
+        name: `routing-${i}`,
+        description: `Inspect changes. ${description}`,
+        body: "Exclude setup. Route failures to review-failures.",
+      }),
+    ),
+  );
+  const result = await scan(root);
+  for (const [i, [description, accepted]] of cases.entries()) {
+    assert.equal(
+      hasFinding(result, "QUAL-MISSING-NEGATIVE-ROUTING", paths[i]!),
+      !accepted,
+      description,
+    );
+  }
+});
+
 test("positive and negative routing remain independent evidence dimensions", async () => {
   const root = await fixture();
   const artifactPath = await writeQualityDocument(root, {
@@ -3548,6 +3587,51 @@ test("missing completion criteria finding includes rich static guidance", async 
     guidanceTexts(finding?.verificationSteps).includes("Run renma readiness."),
   );
   assert.match(finding?.llmHint ?? "", /Completion criteria/);
+});
+
+test("completion guidance needs a concrete deliverable in the relevant prose", async () => {
+  const root = await fixture();
+  const cases: [string, boolean][] = [
+    [
+      "## Finish\nRestore settings. Report the observed state and cleanup.",
+      true,
+    ],
+    ["## Result\nReturn the recommended strategy and one fallback.", true],
+    ["## Completion\n- Report each stage as passed, failed or skipped.", true],
+    [
+      "## Verify\nRun checks. Report\nthe command, assertion result and cleanup.",
+      true,
+    ],
+    ["Report the version, operation, outcome and remaining blockers.", true],
+    [
+      "## Result\n\n## Other\nReport any missing step with a proposed correction.",
+      false,
+    ],
+    ["## Completion\nDo not report the observed state.", false],
+    ["## Finish\nReport.", false],
+    ["## Result\nReturn to the calling workflow.", false],
+    ["## Finish\n```text\nReport the observed state.\n```", false],
+    ["## Result\n> Return the observed state.", false],
+    ["## Setup\nReport any missing step with a proposed correction.", false],
+  ];
+  const paths = await Promise.all(
+    cases.map(([body], i) =>
+      writeQualityDocument(root, {
+        kind: "skill",
+        name: `completion-${i}`,
+        description: "Review changes.",
+        body,
+      }),
+    ),
+  );
+  const result = await scan(root);
+  for (const [i, [body, accepted]] of cases.entries()) {
+    assert.equal(
+      hasFinding(result, "QUAL-MISSING-COMPLETION-CRITERIA", paths[i]!),
+      !accepted,
+      body,
+    );
+  }
 });
 
 test("completion criteria finding accepts deterministic completion signals", async () => {

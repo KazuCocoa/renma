@@ -37,6 +37,7 @@ import {
 import { collectHelperCommandEvidence } from "./helper-command-evidence.js";
 import {
   ensureMarkdownSyntaxForDocument,
+  markdownNodeText,
   maskMarkdownStructuralEvidence,
 } from "./markdown-syntax.js";
 import { parseAssetMetadata } from "./metadata.js";
@@ -247,6 +248,9 @@ export function runRules(
   const superseded = assets.filter(
     ({ canonicalTargets }) => canonicalTargets.length > 0,
   );
+  const skillNames = new Set(
+    documents.map(skillName).filter((name) => name !== undefined),
+  );
 
   // Keep rule groups in order for findings that share a path and line.
   const findings = [
@@ -261,7 +265,7 @@ export function runRules(
         ...commandFindings(document),
       ]),
     ...assets.flatMap(({ document, scaffoldResidue, tokenBudgetDecision }) => [
-      ...shapeFindings(document, config, scaffoldResidue),
+      ...shapeFindings(document, config, scaffoldResidue, skillNames),
       ...contextBudgetFindings(document, config, tokenBudgetDecision),
       ...profileFindings(document),
     ]),
@@ -875,6 +879,7 @@ function shapeFindings(
   document: ParsedDocument,
   config: ScanConfig,
   scaffoldResidue: readonly RenmaScaffoldPlaceholderResidue[],
+  skillNames: ReadonlySet<string>,
 ): Finding[] {
   if (document.artifact.kind !== "skill" && document.artifact.kind !== "agent")
     return [];
@@ -957,7 +962,10 @@ function shapeFindings(
     );
   }
 
-  if (!/do not use for|non-goals|out of scope/.test(text)) {
+  if (
+    !/do not use for|non-goals|out of scope/.test(text) &&
+    !descriptionRoutesElsewhere(document, skillNames)
+  ) {
     findings.push(
       documentFinding(
         document,
@@ -1215,6 +1223,44 @@ function requiredInputsFinding(
   );
 }
 
+function hasCompletionReport(document: ParsedDocument): boolean {
+  let completionSection = false;
+  for (const { node, ancestors } of ensureMarkdownSyntaxForDocument(document)
+    ?.records ?? []) {
+    if (ancestors.some(({ type }) => type === "blockquote")) continue;
+    if (node.type === "heading") {
+      completionSection = /^(?:finish|results?|completion)$/iu.test(
+        markdownNodeText(node).trim(),
+      );
+    }
+    if (node.type !== "paragraph") continue;
+    const prose = node.children
+      .map((child) =>
+        child.type === "inlineCode" ? " " : markdownNodeText(child),
+      )
+      .join("")
+      .replace(/\s+/gu, " ");
+    for (const statement of guidanceStatements(prose)) {
+      if (
+        completionSection &&
+        /^(?:report|return|summarize|provide)\s+(?!to\b)\w+\s+\S/iu.test(
+          statement,
+        )
+      )
+        return true;
+      // Outside an explicit closing section require a list of outputs
+      // that includes the result, rather than a generic request to report.
+      if (
+        /^report\s+/iu.test(statement) &&
+        statement.includes(",") &&
+        /\b(?:results?|outcomes?)\b/iu.test(statement)
+      )
+        return true;
+    }
+  }
+  return false;
+}
+
 function completionCriteriaFinding(
   document: ParsedDocument,
   text: string,
@@ -1224,7 +1270,10 @@ function completionCriteriaFinding(
   const completionResidue = firstScaffoldResidue(scaffoldResidue, [
     "expectedOutput",
   ]);
-  if (COMPLETION_CRITERIA_PATTERN.test(text) && !completionResidue)
+  if (
+    !completionResidue &&
+    (COMPLETION_CRITERIA_PATTERN.test(text) || hasCompletionReport(document))
+  )
     return undefined;
 
   return documentFinding(
@@ -1397,6 +1446,37 @@ function hasRoutingClarity(
 
   return bodyGuidance.some((statement) =>
     hasPositiveRoutingStatement(statement, ROUTING_BODY_PATTERNS),
+  );
+}
+
+function skillName(document: ParsedDocument): string | undefined {
+  if (document.artifact.kind !== "skill") return undefined;
+  const { name } = ensureYamlFrontmatterForDocument(document).values;
+  return typeof name === "string" ? name : undefined;
+}
+
+function descriptionRoutesElsewhere(
+  document: ParsedDocument,
+  skillNames: ReadonlySet<string>,
+): boolean {
+  const description = resolvedAgentSkillDescription(document);
+  if (!description) return false;
+  return guidanceStatements(normalizeInlineCodeForGuidance(description)).some(
+    (statement) => {
+      if (/^exclude\s+/iu.test(statement) && !/\bfrom\b/iu.test(statement)) {
+        return /\b(?:setup|installation|generation|authoring|tasks?|requests?|workflows?|failures?|tests?)\b/iu.test(
+          statement,
+        );
+      }
+      if (!/^route\s+/iu.test(statement)) return false;
+      for (const [, target] of statement.matchAll(
+        /\bto\s+([a-z0-9-]+)(?=\s|,|$)/giu,
+      )) {
+        if (target && target !== skillName(document) && skillNames.has(target))
+          return true;
+      }
+      return false;
+    },
   );
 }
 
