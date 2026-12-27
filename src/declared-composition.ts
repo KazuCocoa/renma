@@ -1,3 +1,4 @@
+import { mustNotChange, mustPreserve } from "./finding-guidance.js";
 import { metadataValueEvidence } from "./metadata-evidence.js";
 import { stronglyConnectedComponents } from "./graph-components.js";
 import type { AssetBindingDiagnostic } from "./types/asset-bindings.js";
@@ -656,22 +657,16 @@ function sourceKindMismatchFinding(
     whyItMatters: `Relationship source kinds are part of the declared composition contract. ${declaration === "requires_skill" ? "A" : "An"} ${declaration} declaration outside a ${sourceLabel} is invalid independently of whether its target resolves.`,
     remediation: `Move ${declaration} to the intended ${sourceLabel}, or change or remove the declaration only when reviewed repository intent supports that correction.`,
     repairConstraints: [
-      {
-        kind: "must_not_change",
-        text: "Do not change or create a target merely to hide a source-kind violation.",
-      },
-      {
-        kind: "must_not_change",
-        text: `Do not infer a ${sourceLabel} from prose, paths, names, or similarity.`,
-      },
-      {
-        kind: "must_preserve",
-        text: "Keep unresolved and target-kind problems independently visible.",
-      },
-      {
-        kind: "must_not_change",
-        text: "Do not introduce runtime Context selection or loading.",
-      },
+      mustNotChange(
+        "Do not change or create a target merely to hide a source-kind violation.",
+      ),
+      mustNotChange(
+        `Do not infer a ${sourceLabel} from prose, paths, names, or similarity.`,
+      ),
+      mustPreserve(
+        "Keep unresolved and target-kind problems independently visible.",
+      ),
+      mustNotChange("Do not introduce runtime Context selection or loading."),
     ],
     verificationSteps: [
       { text: `Inspect the kind of the asset that declares ${declaration}.` },
@@ -714,22 +709,16 @@ function targetKindMismatchFinding(
     remediation:
       "Point the declaration at an existing asset of the expected target kind, or change the declaration only when reviewed repository intent supports a different relationship.",
     repairConstraints: [
-      {
-        kind: "must_not_change",
-        text: "Do not create a placeholder asset only to satisfy validation.",
-      },
-      {
-        kind: "must_not_change",
-        text: "Do not infer composition from prose, paths, names, or similarity.",
-      },
-      {
-        kind: "must_preserve",
-        text: "Preserve supported Context-to-Context dependency semantics.",
-      },
-      {
-        kind: "must_not_change",
-        text: "Do not introduce runtime Context selection or loading.",
-      },
+      mustNotChange(
+        "Do not create a placeholder asset only to satisfy validation.",
+      ),
+      mustNotChange(
+        "Do not infer composition from prose, paths, names, or similarity.",
+      ),
+      mustPreserve(
+        "Preserve supported Context-to-Context dependency semantics.",
+      ),
+      mustNotChange("Do not introduce runtime Context selection or loading."),
     ],
     verificationSteps: [
       { text: "Inspect the resolved target and its cataloged asset kind." },
@@ -784,18 +773,13 @@ function duplicateDeclarationFindings(dependencies: Dependency[]): Finding[] {
         remediation:
           "Keep one copy of the exact value in the metadata field after confirming that the duplicate carries no distinct meaning.",
         repairConstraints: [
-          {
-            kind: "must_not_change",
-            text: "Do not remove declarations from different parents.",
-          },
-          {
-            kind: "must_not_change",
-            text: "Do not collapse different stable asset IDs based on similar titles or content.",
-          },
-          {
-            kind: "must_not_change",
-            text: "Do not change declaration order into semantic precedence.",
-          },
+          mustNotChange("Do not remove declarations from different parents."),
+          mustNotChange(
+            "Do not collapse different stable asset IDs based on similar titles or content.",
+          ),
+          mustNotChange(
+            "Do not change declaration order into semantic precedence.",
+          ),
         ],
         verificationSteps: [
           {
@@ -874,22 +858,14 @@ function cycleFindings(grouped: Map<string, CompositionCycleGroup>): Finding[] {
         remediation:
           "Review whether the assets should be split, consolidated, or related without a composition cycle.",
         repairConstraints: [
-          {
-            kind: "must_not_change",
-            text: "Do not treat declaration order as precedence or override behavior.",
-          },
-          {
-            kind: "must_not_change",
-            text: "Do not repeatedly expand the same stable asset ID.",
-          },
-          {
-            kind: "must_not_change",
-            text: "Do not classify references, conflicts, or superseded_by cycles as composition cycles.",
-          },
-          {
-            kind: "must_not_change",
-            text: "Do not introduce runtime Context loading.",
-          },
+          mustNotChange(
+            "Do not treat declaration order as precedence or override behavior.",
+          ),
+          mustNotChange("Do not repeatedly expand the same stable asset ID."),
+          mustNotChange(
+            "Do not classify references, conflicts, or superseded_by cycles as composition cycles.",
+          ),
+          mustNotChange("Do not introduce runtime Context loading."),
         ],
         verificationSteps: [
           {
@@ -1004,18 +980,13 @@ function conflictFinding(
     remediation:
       "Review the declarations and asset responsibilities. Remove or change a relationship only when repository intent supports it; otherwise keep the conflict visible to consumers.",
     repairConstraints: [
-      {
-        kind: "must_not_change",
-        text: "Do not select a winner from declaration order, status, date, popularity, or model inference.",
-      },
-      {
-        kind: "must_not_change",
-        text: "Do not merge prose or infer semantic conflict resolution.",
-      },
-      {
-        kind: "must_not_change",
-        text: "Do not select optional Context at runtime.",
-      },
+      mustNotChange(
+        "Do not select a winner from declaration order, status, date, popularity, or model inference.",
+      ),
+      mustNotChange(
+        "Do not merge prose or infer semantic conflict resolution.",
+      ),
+      mustNotChange("Do not select optional Context at runtime."),
     ],
     verificationSteps: [
       {

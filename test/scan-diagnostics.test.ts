@@ -7,6 +7,12 @@ import {
   createScanDiagnostics,
   createReviewBundles,
 } from "../src/scan-diagnostics.js";
+import {
+  mustNotChange,
+  mustPreserve,
+  allowedChange,
+  requiresHumanDecision,
+} from "../src/finding-guidance.js";
 import { DIAGNOSTIC_IDS } from "../src/diagnostic-ids.js";
 import { formatJson } from "../src/report.js";
 import { scan } from "../src/scanner.js";
@@ -16,6 +22,21 @@ import type {
   Finding,
   ReviewBundle,
 } from "../src/types/diagnostics.js";
+
+test("repair constraints preserve exact text and can be edited independently", () => {
+  for (const [create, kind] of [
+    [mustNotChange, "must_not_change"],
+    [mustPreserve, "must_preserve"],
+    [allowedChange, "allowed_change"],
+    [requiresHumanDecision, "requires_human_decision"],
+  ] as const) {
+    const text = "  Keep é and e\u0301.  ";
+    const first = create(text);
+    const second = create(text);
+    first.text = "edited";
+    assert.deepEqual(second, { kind, text });
+  }
+});
 
 test("typed Finding guidance flows directly into scan diagnostics", () => {
   const finding: Finding = {

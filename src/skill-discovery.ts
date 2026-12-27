@@ -1,3 +1,9 @@
+import {
+  allowedChange,
+  mustNotChange,
+  mustPreserve,
+  requiresHumanDecision,
+} from "./finding-guidance.js";
 import { firstLineEvidence, toMetadataEvidence } from "./metadata-evidence.js";
 import {
   minimumGraphDepths,
@@ -1175,22 +1181,18 @@ function routeCycleRepairConstraints(): NonNullable<
   Diagnostic["repairConstraints"]
 > {
   return [
-    {
-      kind: "must_preserve",
-      text: "Preserve the real workflow responsibilities, intended review or retry behavior, and source-owned continuation decisions.",
-    },
-    {
-      kind: "must_not_change",
-      text: "Do not remove an arbitrary route, publish or unpublish Skills, flatten the workflow, merge unrelated Skills, or break a valid review loop only to silence the warning.",
-    },
-    {
-      kind: "allowed_change",
-      text: "After reviewing every internal edge, remove or redirect a stale continuation when repository evidence supports it, or clarify bounded stop, ask, retry, handoff, and completion behavior in the owning Skill bodies when the cycle is intentional.",
-    },
-    {
-      kind: "requires_human_decision",
-      text: "Decide whether the component represents an intentional bounded workflow loop or an accidental circular continuation contract.",
-    },
+    mustPreserve(
+      "Preserve the real workflow responsibilities, intended review or retry behavior, and source-owned continuation decisions.",
+    ),
+    mustNotChange(
+      "Do not remove an arbitrary route, publish or unpublish Skills, flatten the workflow, merge unrelated Skills, or break a valid review loop only to silence the warning.",
+    ),
+    allowedChange(
+      "After reviewing every internal edge, remove or redirect a stale continuation when repository evidence supports it, or clarify bounded stop, ask, retry, handoff, and completion behavior in the owning Skill bodies when the cycle is intentional.",
+    ),
+    requiresHumanDecision(
+      "Decide whether the component represents an intentional bounded workflow loop or an accidental circular continuation contract.",
+    ),
   ];
 }
 
@@ -1223,22 +1225,18 @@ function unreachableSkillRepairConstraints(): NonNullable<
   Diagnostic["repairConstraints"]
 > {
   return [
-    {
-      kind: "must_preserve",
-      text: "Preserve the Skill's actual responsibility and the repository's intended Discovery coverage policy.",
-    },
-    {
-      kind: "must_not_change",
-      text: "Do not add a fake continuation, publish every Skill, or merge unrelated workflows merely to silence the warning.",
-    },
-    {
-      kind: "allowed_change",
-      text: "After review, connect the Skill through a real source-owned continuation, publish it as an independent first hop when it genuinely is one, or revise repository-wide adoption when complete coverage was not actually intended.",
-    },
-    {
-      kind: "requires_human_decision",
-      text: "Decide whether the Skill is an independent entrypoint, belongs under an existing workflow, or is outside the intended repository-wide policy.",
-    },
+    mustPreserve(
+      "Preserve the Skill's actual responsibility and the repository's intended Discovery coverage policy.",
+    ),
+    mustNotChange(
+      "Do not add a fake continuation, publish every Skill, or merge unrelated workflows merely to silence the warning.",
+    ),
+    allowedChange(
+      "After review, connect the Skill through a real source-owned continuation, publish it as an independent first hop when it genuinely is one, or revise repository-wide adoption when complete coverage was not actually intended.",
+    ),
+    requiresHumanDecision(
+      "Decide whether the Skill is an independent entrypoint, belongs under an existing workflow, or is outside the intended repository-wide policy.",
+    ),
   ];
 }
 
@@ -1265,24 +1263,20 @@ function publicationRepairConstraints(
   ambiguous: boolean,
 ): NonNullable<Diagnostic["repairConstraints"]> {
   return [
-    {
-      kind: "must_preserve",
-      text: "Preserve the intended bounded first-hop responsibility while repairing publication evidence.",
-    },
-    {
-      kind: "must_not_change",
-      text: "Do not publish every structural root automatically, fabricate or clone a Skill, or reactivate an inactive Skill merely to satisfy publication.",
-    },
-    {
-      kind: "allowed_change",
-      text: 'Retain one exact metadata.renma.published-entrypoint string "true" declaration when publication is intended, or omit the marker when it is not.',
-    },
+    mustPreserve(
+      "Preserve the intended bounded first-hop responsibility while repairing publication evidence.",
+    ),
+    mustNotChange(
+      "Do not publish every structural root automatically, fabricate or clone a Skill, or reactivate an inactive Skill merely to satisfy publication.",
+    ),
+    allowedChange(
+      'Retain one exact metadata.renma.published-entrypoint string "true" declaration when publication is intended, or omit the marker when it is not.',
+    ),
     ...(ambiguous
       ? [
-          {
-            kind: "requires_human_decision" as const,
-            text: "Require human review when intended publication is ambiguous.",
-          },
+          requiresHumanDecision(
+            "Require human review when intended publication is ambiguous.",
+          ),
         ]
       : []),
   ];
@@ -1292,18 +1286,15 @@ function publicationBoundaryRepairConstraints(): NonNullable<
   Diagnostic["repairConstraints"]
 > {
   return [
-    {
-      kind: "must_preserve",
-      text: "Preserve the intended published first-hop responsibility and its routing semantics.",
-    },
-    {
-      kind: "must_not_change",
-      text: "Do not remove publication solely to suppress a boundary-quality warning or publish every structural root automatically.",
-    },
-    {
-      kind: "allowed_change",
-      text: "Improve the canonical Agent Skills description with the deterministically missing capability or selection boundary.",
-    },
+    mustPreserve(
+      "Preserve the intended published first-hop responsibility and its routing semantics.",
+    ),
+    mustNotChange(
+      "Do not remove publication solely to suppress a boundary-quality warning or publish every structural root automatically.",
+    ),
+    allowedChange(
+      "Improve the canonical Agent Skills description with the deterministically missing capability or selection boundary.",
+    ),
   ];
 }
 
@@ -1659,24 +1650,20 @@ function discoveryRepairConstraints(
   ambiguous = false,
 ): NonNullable<Diagnostic["repairConstraints"]> {
   return [
-    {
-      kind: "must_preserve",
-      text: "Preserve the intended Skill continuation relationship while correcting its exact declaration.",
-    },
-    {
-      kind: "must_not_change",
-      text: "Do not create a placeholder Skill merely to satisfy Discovery validation.",
-    },
-    {
-      kind: "allowed_change",
-      text: "Correct the exact ID/path, remove a stale declaration, or add a real missing Skill only when source evidence supports it.",
-    },
+    mustPreserve(
+      "Preserve the intended Skill continuation relationship while correcting its exact declaration.",
+    ),
+    mustNotChange(
+      "Do not create a placeholder Skill merely to satisfy Discovery validation.",
+    ),
+    allowedChange(
+      "Correct the exact ID/path, remove a stale declaration, or add a real missing Skill only when source evidence supports it.",
+    ),
     ...(ambiguous
       ? [
-          {
-            kind: "requires_human_decision" as const,
-            text: "Request human review when repository evidence does not identify one intended target.",
-          },
+          requiresHumanDecision(
+            "Request human review when repository evidence does not identify one intended target.",
+          ),
         ]
       : []),
   ];

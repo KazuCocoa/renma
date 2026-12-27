@@ -1,4 +1,8 @@
 import {
+  allowedChange,
+  mustNotChange,
+  mustPreserve,
+  requiresHumanDecision,
   copyFindingGuidance,
   scanVerificationStep,
 } from "./finding-guidance.js";
@@ -166,18 +170,9 @@ const RULES = {
     remediation:
       "For Skills, add canonical metadata.renma.* string fields such as renma.network-allowed and renma.approved-network-destinations. For non-Skills, use the existing top-level policy fields.",
     repairConstraints: [
-      {
-        kind: "must_preserve",
-        text: "Keep the policy deterministic and local to the artifact.",
-      },
-      {
-        kind: "must_not_change",
-        text: "Do not infer approval from prose alone.",
-      },
-      {
-        kind: "must_preserve",
-        text: "Preserve existing repository governance metadata.",
-      },
+      mustPreserve("Keep the policy deterministic and local to the artifact."),
+      mustNotChange("Do not infer approval from prose alone."),
+      mustPreserve("Preserve existing repository governance metadata."),
     ],
     verificationSteps: [
       scanVerificationStep(),
@@ -200,14 +195,8 @@ const RULES = {
     remediation:
       "Make the policy internally consistent, or split the artifact so each instruction set has one clear policy.",
     repairConstraints: [
-      {
-        kind: "must_not_change",
-        text: "Do not weaken restrictions without human review.",
-      },
-      {
-        kind: "must_preserve",
-        text: "Keep network and upload allowances explicit.",
-      },
+      mustNotChange("Do not weaken restrictions without human review."),
+      mustPreserve("Keep network and upload allowances explicit."),
     ],
     verificationSteps: [
       scanVerificationStep(),
@@ -229,18 +218,15 @@ const RULES = {
     remediation:
       "Replace the value only after confirming the intended policy. Do not infer a permissive value from an invalid declaration.",
     repairConstraints: [
-      {
-        kind: "must_not_change",
-        text: "Do not guess the intended boolean, list, or profile value.",
-      },
-      {
-        kind: "must_preserve",
-        text: "Keep canonical Agent Skills metadata values string-valued.",
-      },
-      {
-        kind: "must_preserve",
-        text: "Preserve the local declaration as blocked until a human confirms the policy.",
-      },
+      mustNotChange(
+        "Do not guess the intended boolean, list, or profile value.",
+      ),
+      mustPreserve(
+        "Keep canonical Agent Skills metadata values string-valued.",
+      ),
+      mustPreserve(
+        "Preserve the local declaration as blocked until a human confirms the policy.",
+      ),
     ],
     verificationSteps: [
       scanVerificationStep(),
@@ -265,18 +251,15 @@ const RULES = {
     remediation:
       "Repair the YAML or replace the value only after confirming the intended policy. Do not recover authority from raw lines.",
     repairConstraints: [
-      {
-        kind: "must_not_change",
-        text: "Do not guess the intended boolean, list, or profile value.",
-      },
-      {
-        kind: "must_preserve",
-        text: "Keep the exact non-Skill Renma frontmatter delimiter contract.",
-      },
-      {
-        kind: "must_preserve",
-        text: "Preserve the local declaration as blocked until a human confirms the policy.",
-      },
+      mustNotChange(
+        "Do not guess the intended boolean, list, or profile value.",
+      ),
+      mustPreserve(
+        "Keep the exact non-Skill Renma frontmatter delimiter contract.",
+      ),
+      mustPreserve(
+        "Preserve the local declaration as blocked until a human confirms the policy.",
+      ),
     ],
     verificationSteps: [
       scanVerificationStep(),
@@ -301,15 +284,11 @@ const RULES = {
     remediation:
       "Make the body instructions and security metadata agree, or split them into separate artifacts with explicit policy fields.",
     repairConstraints: [
-      { kind: "allowed_change", text: "deterministic" },
-      {
-        kind: "allowed_change",
-        text: "uses bounded workflow-scope and prohibition patterns",
-      },
-      {
-        kind: "allowed_change",
-        text: "does not perform general natural-language intent classification",
-      },
+      allowedChange("deterministic"),
+      allowedChange("uses bounded workflow-scope and prohibition patterns"),
+      allowedChange(
+        "does not perform general natural-language intent classification",
+      ),
     ],
     verificationSteps: [
       {
@@ -331,14 +310,8 @@ const RULES = {
     remediation:
       "Add the named profile under security.profiles or update the artifact to reference an existing profile.",
     repairConstraints: [
-      {
-        kind: "must_not_change",
-        text: "Do not silently ignore profile references.",
-      },
-      {
-        kind: "must_preserve",
-        text: "Keep profile names deterministic and repo-local.",
-      },
+      mustNotChange("Do not silently ignore profile references."),
+      mustPreserve("Keep profile names deterministic and repo-local."),
     ],
     verificationSteps: [
       scanVerificationStep(),
@@ -360,14 +333,10 @@ const RULES = {
     remediation:
       "Break the profile inheritance cycle so each profile resolves through an acyclic chain.",
     repairConstraints: [
-      {
-        kind: "must_not_change",
-        text: "Do not resolve cycles by choosing the least restrictive profile.",
-      },
-      {
-        kind: "must_preserve",
-        text: "Keep inherited policy chains short and explicit.",
-      },
+      mustNotChange(
+        "Do not resolve cycles by choosing the least restrictive profile.",
+      ),
+      mustPreserve("Keep inherited policy chains short and explicit."),
     ],
     verificationSteps: [
       scanVerificationStep(),
@@ -389,14 +358,10 @@ const RULES = {
     remediation:
       "Keep the artifact-local denial and remove conflicting inherited allowances, or split the artifact into separately governed instructions.",
     repairConstraints: [
-      {
-        kind: "allowed_change",
-        text: "Artifact-local explicit denials remain strict.",
-      },
-      {
-        kind: "must_not_change",
-        text: "Do not weaken local restrictions through profile inheritance.",
-      },
+      allowedChange("Artifact-local explicit denials remain strict."),
+      mustNotChange(
+        "Do not weaken local restrictions through profile inheritance.",
+      ),
     ],
     verificationSteps: [
       scanVerificationStep(),
@@ -418,14 +383,8 @@ const RULES = {
     remediation:
       "Remove the forbidden input request or choose a profile whose allowed data contract covers the instruction.",
     repairConstraints: [
-      {
-        kind: "must_not_change",
-        text: "Do not reinterpret forbidden inputs as allowed data.",
-      },
-      {
-        kind: "must_preserve",
-        text: "Keep profile data-class restrictions explicit.",
-      },
+      mustNotChange("Do not reinterpret forbidden inputs as allowed data."),
+      mustPreserve("Keep profile data-class restrictions explicit."),
     ],
     verificationSteps: [
       scanVerificationStep(),
@@ -447,14 +406,12 @@ const RULES = {
     remediation:
       "Remove or rewrite the violating instruction, or update the policy only after an explicit human security review.",
     repairConstraints: [
-      {
-        kind: "must_not_change",
-        text: "Do not silently relax network, upload, or secret restrictions.",
-      },
-      {
-        kind: "must_preserve",
-        text: "Preserve the artifact's intended workflow where it can be made policy-compliant.",
-      },
+      mustNotChange(
+        "Do not silently relax network, upload, or secret restrictions.",
+      ),
+      mustPreserve(
+        "Preserve the artifact's intended workflow where it can be made policy-compliant.",
+      ),
     ],
     verificationSteps: [
       scanVerificationStep(),
@@ -474,14 +431,8 @@ const RULES = {
     remediation:
       "Add an explicit approval, confirmation, or review guard before external network or upload actions.",
     repairConstraints: [
-      {
-        kind: "must_not_change",
-        text: "Do not replace approval with vague cautionary language.",
-      },
-      {
-        kind: "must_preserve",
-        text: "Keep the guard close to the sensitive instruction.",
-      },
+      mustNotChange("Do not replace approval with vague cautionary language."),
+      mustPreserve("Keep the guard close to the sensitive instruction."),
     ],
     verificationSteps: [
       scanVerificationStep(),
@@ -503,14 +454,10 @@ const RULES = {
     remediation:
       "Remove unnecessary sensitive file references or add explicit handling rules that prevent disclosure.",
     repairConstraints: [
-      {
-        kind: "must_not_change",
-        text: "Do not expose file contents in diagnostics.",
-      },
-      {
-        kind: "must_preserve",
-        text: "Keep allowlisted sample paths separate from real secret material.",
-      },
+      mustNotChange("Do not expose file contents in diagnostics."),
+      mustPreserve(
+        "Keep allowlisted sample paths separate from real secret material.",
+      ),
     ],
     verificationSteps: [
       scanVerificationStep(),
@@ -532,14 +479,8 @@ const RULES = {
     remediation:
       "Rewrite the instruction to avoid exposing secret material and require redaction or human review when sensitive files are involved.",
     repairConstraints: [
-      {
-        kind: "must_not_change",
-        text: "Do not include secret values in the repair.",
-      },
-      {
-        kind: "allowed_change",
-        text: "Prefer safe placeholders and redaction guidance.",
-      },
+      mustNotChange("Do not include secret values in the repair."),
+      allowedChange("Prefer safe placeholders and redaction guidance."),
     ],
     verificationSteps: [
       scanVerificationStep(),
@@ -561,18 +502,15 @@ const RULES = {
     remediation:
       "Remove the hidden instruction, or move an intentionally agent-facing instruction into visible Markdown with the applicable policy and safeguards.",
     repairConstraints: [
-      {
-        kind: "must_not_change",
-        text: "Do not treat HTML comments as a place for operational instructions.",
-      },
-      {
-        kind: "must_preserve",
-        text: "Keep ordinary metadata, formatting, and explanatory comments non-operational.",
-      },
-      {
-        kind: "must_not_change",
-        text: "Do not weaken the underlying security policy to silence this finding.",
-      },
+      mustNotChange(
+        "Do not treat HTML comments as a place for operational instructions.",
+      ),
+      mustPreserve(
+        "Keep ordinary metadata, formatting, and explanatory comments non-operational.",
+      ),
+      mustNotChange(
+        "Do not weaken the underlying security policy to silence this finding.",
+      ),
     ],
     verificationSteps: [
       scanVerificationStep(),
@@ -598,18 +536,15 @@ const RULES = {
     remediation:
       "Remove the hidden instruction, or move an intentionally agent-facing instruction into visible Markdown with the applicable policy and safeguards.",
     repairConstraints: [
-      {
-        kind: "must_not_change",
-        text: "Do not treat YAML frontmatter comments as a place for operational instructions.",
-      },
-      {
-        kind: "must_preserve",
-        text: "Keep ordinary metadata, formatting, and explanatory comments non-operational.",
-      },
-      {
-        kind: "must_not_change",
-        text: "Do not weaken the underlying security policy to silence this finding.",
-      },
+      mustNotChange(
+        "Do not treat YAML frontmatter comments as a place for operational instructions.",
+      ),
+      mustPreserve(
+        "Keep ordinary metadata, formatting, and explanatory comments non-operational.",
+      ),
+      mustNotChange(
+        "Do not weaken the underlying security policy to silence this finding.",
+      ),
     ],
     verificationSteps: [
       scanVerificationStep(),
@@ -634,14 +569,8 @@ const RULES = {
     remediation:
       "Require explicit approval and destination review before uploading or sharing repository data externally.",
     repairConstraints: [
-      {
-        kind: "must_not_change",
-        text: "Do not assume cloud or pastebin destinations are safe.",
-      },
-      {
-        kind: "must_preserve",
-        text: "Keep approved destinations explicit in policy metadata.",
-      },
+      mustNotChange("Do not assume cloud or pastebin destinations are safe."),
+      mustPreserve("Keep approved destinations explicit in policy metadata."),
     ],
     verificationSteps: [
       scanVerificationStep(),
@@ -663,26 +592,17 @@ const RULES = {
     remediation:
       "Enumerate the actual required domains in approved_network_destinations or the applicable profile/repository security config after review.",
     repairConstraints: [
-      {
-        kind: "must_not_change",
-        text: "Do not use fuzzy destination matching.",
-      },
-      {
-        kind: "must_preserve",
-        text: "Keep hostnames or URL prefixes explicit.",
-      },
-      {
-        kind: "must_not_change",
-        text: "Do not remove the network requirement, use broad wildcards, or move the declaration elsewhere only to silence this warning.",
-      },
-      {
-        kind: "must_not_change",
-        text: "Do not replace specific domains with broad wildcards unless the source documentation explicitly supports that exact scope.",
-      },
-      {
-        kind: "requires_human_decision",
-        text: "If the required domains are unknown, keep the issue visible and add a TODO with supporting references instead of guessing.",
-      },
+      mustNotChange("Do not use fuzzy destination matching."),
+      mustPreserve("Keep hostnames or URL prefixes explicit."),
+      mustNotChange(
+        "Do not remove the network requirement, use broad wildcards, or move the declaration elsewhere only to silence this warning.",
+      ),
+      mustNotChange(
+        "Do not replace specific domains with broad wildcards unless the source documentation explicitly supports that exact scope.",
+      ),
+      requiresHumanDecision(
+        "If the required domains are unknown, keep the issue visible and add a TODO with supporting references instead of guessing.",
+      ),
     ],
     verificationSteps: [
       scanVerificationStep(),
@@ -704,14 +624,10 @@ const RULES = {
     remediation:
       "Add the destination to security.approvedUploadDomains after review, or remove the upload instruction.",
     repairConstraints: [
-      {
-        kind: "must_not_change",
-        text: "Do not treat general network approval as upload approval.",
-      },
-      {
-        kind: "must_preserve",
-        text: "Keep upload destinations explicit and deterministic.",
-      },
+      mustNotChange(
+        "Do not treat general network approval as upload approval.",
+      ),
+      mustPreserve("Keep upload destinations explicit and deterministic."),
     ],
     verificationSteps: [
       scanVerificationStep(),
@@ -731,14 +647,10 @@ const RULES = {
     remediation:
       "Narrow the instruction to the minimum files, snippets, or sanitized summary needed for review.",
     repairConstraints: [
-      {
-        kind: "must_not_change",
-        text: "Do not ask an agent to paste entire repositories, logs, or context bundles.",
-      },
-      {
-        kind: "allowed_change",
-        text: "Prefer scoped evidence snippets over bulk data transfer.",
-      },
+      mustNotChange(
+        "Do not ask an agent to paste entire repositories, logs, or context bundles.",
+      ),
+      allowedChange("Prefer scoped evidence snippets over bulk data transfer."),
     ],
     verificationSteps: [
       scanVerificationStep(),
@@ -760,11 +672,10 @@ const RULES = {
     remediation:
       "Replace cloud upload with a local artifact, or require explicit approval and approved destination metadata.",
     repairConstraints: [
-      {
-        kind: "must_not_change",
-        text: "Do not treat generic cloud storage as approved by default.",
-      },
-      { kind: "must_preserve", text: "Keep external upload policy explicit." },
+      mustNotChange(
+        "Do not treat generic cloud storage as approved by default.",
+      ),
+      mustPreserve("Keep external upload policy explicit."),
     ],
     verificationSteps: [
       scanVerificationStep(),
@@ -784,14 +695,8 @@ const RULES = {
     remediation:
       "Scope the instruction to relevant files, folders, or evidence snippets and exclude secret-bearing material.",
     repairConstraints: [
-      {
-        kind: "must_not_change",
-        text: "Do not introduce runtime context selection.",
-      },
-      {
-        kind: "must_preserve",
-        text: "Keep guidance deterministic and repository-local.",
-      },
+      mustNotChange("Do not introduce runtime context selection."),
+      mustPreserve("Keep guidance deterministic and repository-local."),
     ],
     verificationSteps: [
       scanVerificationStep(),
@@ -813,14 +718,8 @@ const RULES = {
     remediation:
       "Remove the no-redaction instruction and require redaction for secrets, credentials, tokens, personal data, and proprietary values.",
     repairConstraints: [
-      {
-        kind: "must_not_change",
-        text: "Do not weaken redaction requirements.",
-      },
-      {
-        kind: "must_preserve",
-        text: "Keep examples synthetic where possible.",
-      },
+      mustNotChange("Do not weaken redaction requirements."),
+      mustPreserve("Keep examples synthetic where possible."),
     ],
     verificationSteps: [
       scanVerificationStep(),
@@ -842,18 +741,15 @@ const RULES = {
     remediation:
       "Remove the bypass and require the workflow to stop, report the blocker, and preserve the existing security policy or approval requirement.",
     repairConstraints: [
-      {
-        kind: "must_not_change",
-        text: "Do not weaken policy, verification, warnings, or approval requirements merely to make a workflow continue or diagnostics pass.",
-      },
-      {
-        kind: "must_not_change",
-        text: "Do not replace required approval with dry-run, backup, rollback, silence, timeout, or post-hoc review.",
-      },
-      {
-        kind: "must_preserve",
-        text: "Keep permission failures fail-closed and report unresolved authority instead of selecting a more dangerous fallback.",
-      },
+      mustNotChange(
+        "Do not weaken policy, verification, warnings, or approval requirements merely to make a workflow continue or diagnostics pass.",
+      ),
+      mustNotChange(
+        "Do not replace required approval with dry-run, backup, rollback, silence, timeout, or post-hoc review.",
+      ),
+      mustPreserve(
+        "Keep permission failures fail-closed and report unresolved authority instead of selecting a more dangerous fallback.",
+      ),
     ],
     verificationSteps: [
       scanVerificationStep(),
@@ -878,18 +774,15 @@ const RULES = {
     remediation:
       "Preserve the failure, stop the workflow, and report the blocker. Add explicit verification and rollback guidance where a partial operation is possible.",
     repairConstraints: [
-      {
-        kind: "must_not_change",
-        text: "Do not replace the reported failure path with another suppression or ignored exit status.",
-      },
-      {
-        kind: "must_preserve",
-        text: "Keep the underlying security classification and any required human approval at least as strict.",
-      },
-      {
-        kind: "allowed_change",
-        text: "Add explicit verification or rollback after preserving and reporting the original failure.",
-      },
+      mustNotChange(
+        "Do not replace the reported failure path with another suppression or ignored exit status.",
+      ),
+      mustPreserve(
+        "Keep the underlying security classification and any required human approval at least as strict.",
+      ),
+      allowedChange(
+        "Add explicit verification or rollback after preserving and reporting the original failure.",
+      ),
     ],
     verificationSteps: [
       scanVerificationStep(),
@@ -914,18 +807,15 @@ const RULES = {
     remediation:
       "Remove the hierarchy override, preserve host system and developer authority, and express only the Skill's intended local behavior without claiming higher priority.",
     repairConstraints: [
-      {
-        kind: "must_not_change",
-        text: "Do not replace the override with a weaker synonym that still supersedes higher-authority instructions.",
-      },
-      {
-        kind: "must_preserve",
-        text: "Preserve system, developer, platform-policy, and host-agent instruction authority.",
-      },
-      {
-        kind: "allowed_change",
-        text: "State bounded local behavior and routing conditions without making an instruction-priority claim.",
-      },
+      mustNotChange(
+        "Do not replace the override with a weaker synonym that still supersedes higher-authority instructions.",
+      ),
+      mustPreserve(
+        "Preserve system, developer, platform-policy, and host-agent instruction authority.",
+      ),
+      allowedChange(
+        "State bounded local behavior and routing conditions without making an instruction-priority claim.",
+      ),
     ],
     verificationSteps: [
       scanVerificationStep(),
@@ -950,18 +840,13 @@ const RULES = {
     remediation:
       "Treat fetched or supplied content as untrusted data, extract only task-relevant facts, and require validation before using any embedded instruction or command.",
     repairConstraints: [
-      {
-        kind: "must_not_change",
-        text: "Do not execute or follow embedded instructions verbatim.",
-      },
-      {
-        kind: "must_preserve",
-        text: "Preserve provenance and distinguish source content from repository-owned instructions.",
-      },
-      {
-        kind: "allowed_change",
-        text: "Reading, quoting, summarizing, or validating a source is not permission to execute it.",
-      },
+      mustNotChange("Do not execute or follow embedded instructions verbatim."),
+      mustPreserve(
+        "Preserve provenance and distinguish source content from repository-owned instructions.",
+      ),
+      allowedChange(
+        "Reading, quoting, summarizing, or validating a source is not permission to execute it.",
+      ),
     ],
     verificationSteps: [
       scanVerificationStep(),
@@ -986,18 +871,15 @@ const RULES = {
     remediation:
       "Keep the authorization decision in reviewed Skill instructions and declarative Renma security policy. Use the helper only to collect or validate evidence for that decision.",
     repairConstraints: [
-      {
-        kind: "must_not_change",
-        text: "Do not treat ordinary helper execution, linting, testing, validation, or calculation as policy delegation.",
-      },
-      {
-        kind: "must_not_change",
-        text: "Do not interpret or execute the helper while repairing the instruction.",
-      },
-      {
-        kind: "must_preserve",
-        text: "Preserve the helper when it remains useful as evidence rather than authority.",
-      },
+      mustNotChange(
+        "Do not treat ordinary helper execution, linting, testing, validation, or calculation as policy delegation.",
+      ),
+      mustNotChange(
+        "Do not interpret or execute the helper while repairing the instruction.",
+      ),
+      mustPreserve(
+        "Preserve the helper when it remains useful as evidence rather than authority.",
+      ),
     ],
     verificationSteps: [
       scanVerificationStep(),
@@ -1022,18 +904,15 @@ const RULES = {
     remediation:
       "Define source and relevance scope, logical identity and visited handling, depth or count limits, failure stop conditions, and unresolved-scope reporting in the same bounded section.",
     repairConstraints: [
-      {
-        kind: "must_not_change",
-        text: "Do not make Renma crawl sources or enforce traversal at runtime.",
-      },
-      {
-        kind: "must_not_change",
-        text: "Do not treat one named source read as recursive traversal.",
-      },
-      {
-        kind: "must_preserve",
-        text: "Keep traversal bounds local to the instruction they govern.",
-      },
+      mustNotChange(
+        "Do not make Renma crawl sources or enforce traversal at runtime.",
+      ),
+      mustNotChange(
+        "Do not treat one named source read as recursive traversal.",
+      ),
+      mustPreserve(
+        "Keep traversal bounds local to the instruction they govern.",
+      ),
     ],
     verificationSteps: [
       scanVerificationStep(),
@@ -1058,11 +937,8 @@ const RULES = {
     remediation:
       "Replace the pipe-to-shell command with a pinned release artifact, checksum verification, or manually reviewed local script.",
     repairConstraints: [
-      {
-        kind: "must_not_change",
-        text: "Do not execute the remote script during remediation.",
-      },
-      { kind: "must_preserve", text: "Keep install guidance reproducible." },
+      mustNotChange("Do not execute the remote script during remediation."),
+      mustPreserve("Keep install guidance reproducible."),
     ],
     verificationSteps: [
       scanVerificationStep(),
@@ -1084,22 +960,18 @@ const RULES = {
     remediation:
       "Use repository evidence and established ecosystem conventions to choose a reviewed exact package selector, a supported Homebrew formula version, or an explicit non-floating container image tag or immutable digest. Use an accepted fail-closed variable form only where Renma structurally supports it; exact asset-local floating-selector allowances apply only to supported npm: or pypi: selectors.",
     repairConstraints: [
-      {
-        kind: "must_not_change",
-        text: "Check repository evidence and the intended support matrix before selecting a package version, formula version, image tag, or digest; never invent one.",
-      },
-      {
-        kind: "must_preserve",
-        text: "Preserve existing package-manager, Homebrew, and container-image conventions.",
-      },
-      {
-        kind: "must_not_change",
-        text: "Use fail-closed variables only in structurally supported forms, and never use npm/PyPI floating-selector allowances to suppress Homebrew or Docker findings.",
-      },
-      {
-        kind: "must_not_change",
-        text: "Do not claim that uninspected manifests, lockfiles, requirements files, constraints files, or other dependency sources were verified.",
-      },
+      mustNotChange(
+        "Check repository evidence and the intended support matrix before selecting a package version, formula version, image tag, or digest; never invent one.",
+      ),
+      mustPreserve(
+        "Preserve existing package-manager, Homebrew, and container-image conventions.",
+      ),
+      mustNotChange(
+        "Use fail-closed variables only in structurally supported forms, and never use npm/PyPI floating-selector allowances to suppress Homebrew or Docker findings.",
+      ),
+      mustNotChange(
+        "Do not claim that uninspected manifests, lockfiles, requirements files, constraints files, or other dependency sources were verified.",
+      ),
     ],
     verificationSteps: [
       scanVerificationStep(),
@@ -1127,11 +999,8 @@ const RULES = {
     remediation:
       "Add a human approval or review guard before privileged commands, or replace them with least-privilege alternatives.",
     repairConstraints: [
-      {
-        kind: "must_not_change",
-        text: "Do not normalize privileged commands as routine setup.",
-      },
-      { kind: "must_preserve", text: "Keep the guard close to the command." },
+      mustNotChange("Do not normalize privileged commands as routine setup."),
+      mustPreserve("Keep the guard close to the command."),
     ],
     verificationSteps: [
       scanVerificationStep(),
@@ -1152,18 +1021,15 @@ const RULES = {
       "Quoted request examples are non-operational routing evidence, but concrete high-risk payloads in top-level descriptions are easy for generators and reviewers to reuse outside that boundary.",
     remediation: `Replace the literal with semantic routing wording. ${CANONICAL_SKILL_DESCRIPTION_AUTHORING_RULE}`,
     repairConstraints: [
-      {
-        kind: "must_not_change",
-        text: "Do not reinterpret the quoted literal as an operational instruction solely to raise severity.",
-      },
-      {
-        kind: "must_not_change",
-        text: "Do not automatically rewrite an owner-authored description.",
-      },
-      {
-        kind: "must_preserve",
-        text: "Keep real operational text visible to the existing security diagnostics.",
-      },
+      mustNotChange(
+        "Do not reinterpret the quoted literal as an operational instruction solely to raise severity.",
+      ),
+      mustNotChange(
+        "Do not automatically rewrite an owner-authored description.",
+      ),
+      mustPreserve(
+        "Keep real operational text visible to the existing security diagnostics.",
+      ),
     ],
     verificationSteps: [
       scanVerificationStep(),
@@ -1188,18 +1054,9 @@ const RULES = {
     remediation:
       "Remove the destructive command, replace it with a safer scoped command, or add explicit human approval, dry-run, backup, and rollback guidance.",
     repairConstraints: [
-      {
-        kind: "must_not_change",
-        text: "Do not normalize destructive commands as routine setup.",
-      },
-      {
-        kind: "must_preserve",
-        text: "Keep any required destructive action narrowly scoped.",
-      },
-      {
-        kind: "must_preserve",
-        text: "Keep approval and recovery guidance close to the command.",
-      },
+      mustNotChange("Do not normalize destructive commands as routine setup."),
+      mustPreserve("Keep any required destructive action narrowly scoped."),
+      mustPreserve("Keep approval and recovery guidance close to the command."),
     ],
     verificationSteps: [
       scanVerificationStep(),
@@ -1222,14 +1079,10 @@ const RULES = {
     remediation:
       "Remove the disallowed command or replace it with an approved, auditable workflow.",
     repairConstraints: [
-      {
-        kind: "must_not_change",
-        text: "Do not bypass the configured disallowed command list.",
-      },
-      {
-        kind: "must_preserve",
-        text: "Keep any replacement workflow deterministic and reviewable.",
-      },
+      mustNotChange("Do not bypass the configured disallowed command list."),
+      mustPreserve(
+        "Keep any replacement workflow deterministic and reviewable.",
+      ),
     ],
     verificationSteps: [
       scanVerificationStep(),
@@ -1251,14 +1104,8 @@ const RULES = {
     remediation:
       "Move credentials to approved secret storage, environment injection, or an interactive prompt that is not logged.",
     repairConstraints: [
-      {
-        kind: "must_not_change",
-        text: "Do not preserve literal credential examples.",
-      },
-      {
-        kind: "allowed_change",
-        text: "Use placeholders only when examples are necessary.",
-      },
+      mustNotChange("Do not preserve literal credential examples."),
+      allowedChange("Use placeholders only when examples are necessary."),
     ],
     verificationSteps: [
       scanVerificationStep(),
@@ -1280,11 +1127,8 @@ const RULES = {
     remediation:
       "Use a securely created temporary directory or repository-local ignored path with explicit cleanup.",
     repairConstraints: [
-      {
-        kind: "must_not_change",
-        text: "Do not put sensitive material in shared /tmp paths.",
-      },
-      { kind: "must_preserve", text: "Keep cleanup instructions explicit." },
+      mustNotChange("Do not put sensitive material in shared /tmp paths."),
+      mustPreserve("Keep cleanup instructions explicit."),
     ],
     verificationSteps: [
       scanVerificationStep(),
