@@ -953,22 +953,31 @@ function hasAdjacentSubstitute(
   const listMarker = /^(?:[-*+]|\d+[.)])\s+/u;
   const at = (offset: number) => {
     const line = lines[constraint.index + offset];
-    return line?.line === constraint.line + offset
-      ? line.text.replace(listMarker, "")
-      : "";
+    return line?.line === constraint.line + offset ? line.text : "";
   };
   const { prohibition: marker } = constraint;
-  const prefix = [
-    at(-2),
-    at(-1),
-    constraint.text.slice(0, marker).replace(listMarker, ""),
-  ]
+  const prose = (parts: string[]) =>
+    parts
+      .map((line) => line.replace(listMarker, ""))
+      .join(" ")
+      .trim();
+  const prefix = prose([at(-2), at(-1), constraint.text.slice(0, marker)]);
+  const tail = [constraint.text.slice(marker), at(1), at(2), at(3)];
+  // A review prerequisite must belong to the prohibition itself. Keep list
+  // markers here so a separate item cannot complete an unfinished sentence.
+  const [sentence = ""] = tail
     .join(" ")
-    .trim();
-  const tail = [constraint.text.slice(marker), at(1), at(2), at(3)]
-    .join(" ")
-    .trim();
-  const [action = "", followup = ""] = tail.split(/[.!?;]\s+/u, 2);
+    .trim()
+    .split(/[.!?;]\s+/u, 1);
+  if (
+    /^(?:never|do not|must not|may not)\s+(?:overwrite|replace|discard|delete|clear)\s+(?:\w[\w-]*\s+)+before\s+(?:reading|reviewing|inspecting)\s+(?:it|them)[.!?]?$/iu.test(
+      sentence,
+    ) &&
+    !/\b(?:and|or|without|unless)\b/iu.test(sentence)
+  )
+    return true;
+
+  const [action = "", followup = ""] = prose(tail).split(/[.!?;]\s+/u, 2);
   const previous =
     prefix
       .split(/[.!?;]\s+/u)

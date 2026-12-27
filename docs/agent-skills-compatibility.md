@@ -421,6 +421,9 @@ When checking for an alternative, Renma also looks for paired instructions
 immediately before or after a prohibition. For example, `Keep the logs
 private. Never upload them.` states the allowed behavior first. A conditional
 lookup or an explicit handoff to another Skill can follow a prohibition.
+An explicit prerequisite such as `Never overwrite a record before reading
+it` also gives a stopping point. This tells the agent to read the record
+first. It does not grant permission to overwrite it afterward.
 These paired checks consider up to two preceding and three following
 consecutive lines. A blank line, heading or fenced block breaks the pair.
 Prominence and scattering are evaluated independently.
