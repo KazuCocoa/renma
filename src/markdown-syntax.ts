@@ -1,3 +1,4 @@
+import { errorMessage } from "./error-details.js";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import type {
   Code,
@@ -137,7 +138,7 @@ export function parseMarkdownSyntax(
   try {
     root = fromMarkdown(body);
   } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error);
+    const detail = errorMessage(error);
     throw new Error(`Unable to parse Markdown: ${detail}`, { cause: error });
   }
 

@@ -1,3 +1,4 @@
+import { errorMessage } from "../error-details.js";
 import { formatDiscoveryChanges } from "../renderers/discovery-diff.js";
 import type { AssetOwnership } from "../types/governance.js";
 import { formatExecutableSurfaceChanges } from "../renderers/executable-diff.js";
@@ -1770,10 +1771,6 @@ async function gitInputOutput(
     }
     throw error;
   }
-}
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 function stringErrorField(error: Error, field: "stdout" | "stderr"): string {

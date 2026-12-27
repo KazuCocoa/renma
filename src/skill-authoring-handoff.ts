@@ -1,3 +1,8 @@
+import {
+  errorMessage,
+  isTargetReadErrorCode,
+  nodeErrorCode,
+} from "./error-details.js";
 import { isUtf8 } from "node:buffer";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
@@ -134,7 +139,7 @@ export function classifySkillAuthoringHandoffReadError(
   error: unknown,
   handoffPath: string,
 ): unknown {
-  if (!isCallerCorrectableHandoffReadError(error)) return error;
+  if (!isTargetReadErrorCode(nodeErrorCode(error))) return error;
   return new CliUserError(
     `Cannot read Skill authoring handoff "${handoffPath}": ${errorMessage(error)}.`,
     { cause: error },
@@ -644,17 +649,6 @@ function matchesAsset(asset: { id: string; path: string }) {
     normalizedHandoffReference(reference) === assetPath;
 }
 
-function isCallerCorrectableHandoffReadError(error: unknown): boolean {
-  const code = nodeErrorCode(error);
-  return (
-    code === "EACCES" ||
-    code === "EISDIR" ||
-    code === "ENOENT" ||
-    code === "ENOTDIR" ||
-    code === "EPERM"
-  );
-}
-
 function requestedRepositorySkillPath(targetPath: string): string | undefined {
   const boundary = repositoryClassificationPath(targetPath);
   if (boundary.state === "resolved") {
@@ -795,16 +789,4 @@ function firstDuplicate(values: readonly string[]): string | undefined {
     seen.add(value);
   }
   return undefined;
-}
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
-function nodeErrorCode(error: unknown): string | undefined {
-  return error instanceof Error &&
-    "code" in error &&
-    typeof error.code === "string"
-    ? error.code
-    : undefined;
 }

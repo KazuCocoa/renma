@@ -1,3 +1,4 @@
+import { errorMessage } from "./error-details.js";
 import { compareUtf16CodeUnits } from "./canonical-json.js";
 import type { Stats } from "node:fs";
 import { lstat, opendir } from "node:fs/promises";
@@ -51,7 +52,7 @@ export async function walkRepositoryFiles(
     } catch (error) {
       result.unreadable.push({
         path: relativeDirectory || ".",
-        error: error instanceof Error ? error.message : String(error),
+        error: errorMessage(error),
       });
       return;
     }

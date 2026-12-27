@@ -1,3 +1,4 @@
+import { errorMessage } from "./error-details.js";
 import { ConfigError } from "./config.js";
 
 /** Stable process exit codes exposed by the Renma CLI. */
@@ -23,7 +24,7 @@ interface ClassifiedCliError {
 
 /** Classify command exceptions without treating arbitrary failures as usage errors. */
 export function classifyCliError(error: unknown): ClassifiedCliError {
-  const message = error instanceof Error ? error.message : String(error);
+  const message = errorMessage(error);
   if (error instanceof ConfigError || error instanceof CliUserError) {
     return { exitCode: CLI_EXIT.userError, message };
   }
