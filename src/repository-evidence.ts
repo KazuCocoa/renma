@@ -56,6 +56,7 @@ import type { ScanConfig } from "./types/configuration.js";
 import type { Diagnostic } from "./types/diagnostics.js";
 import type { ParsedDocument } from "./types/metadata.js";
 import {
+  combinedScanLimits,
   scanBoundarySource,
   type ScanBoundarySource,
 } from "./scan-boundary.js";
@@ -358,10 +359,10 @@ async function collectRepositorySnapshotCore(
     ...(configPath ? { configPath } : {}),
     evidenceBoundarySources,
     evidenceBoundaryInspectedPaths,
-    repositoryPathConfig: evidenceBoundaryConfig(
-      config,
-      evidenceBoundarySources,
-    ),
+    repositoryPathConfig: {
+      ...config,
+      ...combinedScanLimits(evidenceBoundarySources),
+    },
     artifacts,
     documents,
     discoveredPaths: discovery.discoveredPaths,
@@ -565,29 +566,6 @@ async function inspectExplicitWithBoundarySources(
   };
 }
 
-function evidenceBoundaryConfig(
-  semanticConfig: ScanConfig,
-  sources: readonly ScanBoundarySource[],
-): ScanConfig {
-  const excludes =
-    sources.length === 0 ? [] : sortedExactPatterns(sources[0]!.exclude);
-  return {
-    ...semanticConfig,
-    globs: sortedExactPatterns(sources.flatMap((source) => source.globs)),
-    exclude: excludes.filter((candidate) =>
-      sources
-        .slice(1)
-        .every((source) =>
-          sortedExactPatterns(source.exclude).includes(candidate),
-        ),
-    ),
-    maxFileSizeBytes: Math.max(
-      ...sources.map((source) => source.maxFileSizeBytes),
-    ),
-    maxDepth: Math.max(...sources.map((source) => source.maxDepth)),
-  };
-}
-
 function boundaryConfig(
   semanticConfig: ScanConfig,
   source: ScanBoundarySource,
@@ -599,12 +577,6 @@ function boundaryConfig(
     maxFileSizeBytes: source.maxFileSizeBytes,
     maxDepth: source.maxDepth,
   };
-}
-
-function sortedExactPatterns(values: readonly string[]): string[] {
-  return [...new Set(values)].sort((left, right) =>
-    compareUtf16CodeUnits(left, right),
-  );
 }
 
 /** Explicitly prepare the named pure projections from one collected core. */

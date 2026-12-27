@@ -6,6 +6,7 @@ import { DEFAULT_CONFIG } from "../src/config.js";
 import { isExcluded } from "../src/discovery.js";
 import {
   canonicalScanBoundary,
+  effectiveCiScanBoundary,
   scanBoundarySource,
   trustedCiSuppressions,
 } from "../src/scan-boundary.js";
@@ -59,6 +60,36 @@ test("canonical scan boundary sorts exact runtime patterns and exposes active su
       ],
     },
   );
+});
+
+test("CI combines exact globs and retains only exclusions shared by every source", () => {
+  const sources = [
+    {
+      globs: ["z", "z"],
+      exclude: ["b", "a", "b", "dist/", "c"],
+      maxDepth: 2,
+      maxFileSizeBytes: 5,
+    },
+    {
+      globs: ["./z"],
+      exclude: ["dist/", "b", "a"],
+      maxDepth: 4,
+      maxFileSizeBytes: 3,
+    },
+    {
+      globs: ["a"],
+      exclude: ["dist", "c", "b", "a"],
+      maxDepth: 1,
+      maxFileSizeBytes: 2,
+    },
+  ].map((values) => scanBoundarySource(boundaryConfig(values)));
+  for (const order of [sources, [...sources].reverse()]) {
+    const result = effectiveCiScanBoundary(order, [], [], TODAY);
+    assert.deepEqual(result.globs, ["./z", "a", "z"]);
+    assert.deepEqual(result.exclude, ["a", "b"]);
+    assert.equal(result.maxDepth, 4);
+    assert.equal(result.maxFileSizeBytes, 5);
+  }
 });
 
 test("canonical boundary identity preserves runtime-significant pattern syntax", () => {

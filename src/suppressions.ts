@@ -1,4 +1,8 @@
 import { compareUtf16CodeUnits } from "./canonical-json.js";
+import {
+  normalizeSuppressionPath,
+  suppressionIsActive,
+} from "./scan-boundary.js";
 import type {
   Diagnostic,
   Finding,
@@ -23,7 +27,7 @@ export function applySuppressions(
   const todayKey = today.toISOString().slice(0, 10);
   const diagnostics = expiredSuppressionDiagnostics(suppressions, todayKey);
   const activeSuppressions = suppressions
-    .filter((suppression) => !isExpired(suppression, todayKey))
+    .filter((suppression) => suppressionIsActive(suppression, todayKey))
     .sort(compareSuppressions);
   const retained: Finding[] = [];
   const suppressedFindings: SuppressedFindingEvidence[] = [];
@@ -58,7 +62,7 @@ function firstSuppressionMatch(
   for (const suppression of suppressions) {
     if (finding.id !== suppression.id) continue;
     const matchedPath = [...suppression.paths]
-      .map(normalizePath)
+      .map(normalizeSuppressionPath)
       .sort((left, right) => compareUtf16CodeUnits(left, right))
       .find((pattern) => pathPatternMatches(pattern, finding.evidence.path));
     if (matchedPath !== undefined) return { suppression, matchedPath };
@@ -71,19 +75,11 @@ function expiredSuppressionDiagnostics(
   todayKey: string,
 ): Diagnostic[] {
   return suppressions
-    .filter((suppression) => isExpired(suppression, todayKey))
+    .filter((suppression) => !suppressionIsActive(suppression, todayKey))
     .map((suppression) => ({
       severity: "warning",
       message: `Suppression for ${suppression.id} expired on ${suppression.expires}. Matching findings are active.`,
     }));
-}
-
-function isExpired(suppression: SuppressionConfig, todayKey: string): boolean {
-  return (
-    suppression.expires !== undefined &&
-    suppression.expires !== "never" &&
-    suppression.expires < todayKey
-  );
 }
 
 /** Match suppression path patterns against normalized repository paths. */
@@ -91,8 +87,8 @@ export function pathPatternMatches(
   pattern: string,
   relativePath: string,
 ): boolean {
-  const normalizedPattern = normalizePath(pattern);
-  const normalizedPath = normalizePath(relativePath);
+  const normalizedPattern = normalizeSuppressionPath(pattern);
+  const normalizedPath = normalizeSuppressionPath(relativePath);
   if (normalizedPattern === normalizedPath) return true;
   if (!hasGlob(normalizedPattern)) {
     return normalizedPath.startsWith(`${normalizedPattern}/`);
@@ -126,13 +122,6 @@ function globToRegExp(pattern: string): RegExp {
 
 function hasGlob(pattern: string): boolean {
   return pattern.includes("*");
-}
-
-function normalizePath(value: string): string {
-  return value
-    .replaceAll("\\", "/")
-    .replace(/^\.\/+/, "")
-    .replace(/\/+$/, "");
 }
 
 function compareSuppressions(
