@@ -251,6 +251,27 @@ test("CLI explains PASS, Discovery WARN, and FAIL exits independently of the thr
   }
 });
 
+test("the CI detail limit counts assets, including every line of the last visible asset", () => {
+  const report = sampleReport();
+  const addedAssets = Array.from({ length: 12 }, (_, i) => ({
+    id: "context.multi-" + i,
+    effectiveOwner: "owner-" + i,
+    declaredOwner: "owner-" + i,
+  }));
+  report.diff.catalog = { addedAssets, removedAssets: [], changedAssets: [] };
+  const markdown = formatCiReport(report, "markdown");
+  assert.match(
+    markdown,
+    /Effective owner: owner-9\n- 2 more not shown; see JSON for the full list\./,
+  );
+  assert.doesNotMatch(markdown, /context\.multi-10/);
+  assert.match(markdown, /### Removed assets\n\n- None/);
+  assert.deepEqual(
+    JSON.parse(formatCiReport(report, "json")).diff.catalog.addedAssets,
+    addedAssets,
+  );
+});
+
 test("writableBy Markdown escapes opaque principals and bounds each endpoint without truncating JSON", () => {
   const report = sampleReport();
   const principals = [

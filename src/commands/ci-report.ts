@@ -9,7 +9,11 @@ import {
   skillDiscoveryChangeCount,
 } from "../renderers/ci-discovery.js";
 import { formatCiPolicySections } from "../renderers/ci-policy.js";
-import { MAX_LIST_ITEMS, formatOverflow } from "../renderers/ci-report-list.js";
+import {
+  MAX_LIST_ITEMS,
+  formatCiList,
+  formatCiListSection,
+} from "../renderers/ci-report-list.js";
 import { formatWritableByEvidence } from "../renderers/writable-by.js";
 import {
   executeDiff,
@@ -45,7 +49,10 @@ import {
   type SecurityPolicyCiConfiguration,
   type SecurityPolicyCiEvaluation,
 } from "../security-policy-ci-policy.js";
-import { formatAssetValue } from "../renderers/diff-format.js";
+import {
+  formatAssetValue,
+  formatSignedNumber as formatDelta,
+} from "../renderers/diff-format.js";
 import { formatMarkdownInlineCode } from "../renderers/markdown-inline-code.js";
 import {
   evaluateScanBoundaryCiPolicy,
@@ -897,8 +904,12 @@ function formatCiReportMarkdown(report: CiReportFormatInput): string {
     "",
     "## Scan Findings",
     "",
-    ...formatFindingSection("Added", report.diff.findings.added),
-    ...formatFindingSection("Resolved", report.diff.findings.removed),
+    ...formatCiListSection("Added", report.diff.findings.added, formatFinding),
+    ...formatCiListSection(
+      "Resolved",
+      report.diff.findings.removed,
+      formatFinding,
+    ),
     ...("suppressed" in report.diff.findings
       ? [
           "### Suppression Evidence",
@@ -910,13 +921,11 @@ function formatCiReportMarkdown(report: CiReportFormatInput): string {
                 "",
                 "#### Target Suppressed Finding Evidence",
                 "",
-                ...report.diff.findings.suppressed.to
-                  .slice(0, MAX_LIST_ITEMS)
-                  .map(
-                    (item) =>
-                      `- ${item.finding.severity.toUpperCase()} ${formatMarkdownInlineCode(item.finding.id)} at ${formatMarkdownInlineCode(item.finding.evidence.path)}; matched ${formatMarkdownInlineCode(item.suppression.matchedPath)}; expires ${item.suppression.expires}; reason: ${formatMarkdownInlineCode(item.suppression.reason)}`,
-                  ),
-                ...formatOverflow(report.diff.findings.suppressed.to.length),
+                ...formatCiList(
+                  report.diff.findings.suppressed.to,
+                  (item) =>
+                    `- ${item.finding.severity.toUpperCase()} ${formatMarkdownInlineCode(item.finding.id)} at ${formatMarkdownInlineCode(item.finding.evidence.path)}; matched ${formatMarkdownInlineCode(item.suppression.matchedPath)}; expires ${item.suppression.expires}; reason: ${formatMarkdownInlineCode(item.suppression.reason)}`,
+                ),
               ]
             : []),
         ]
@@ -1016,10 +1025,11 @@ function formatCiStatusReasons(report: CiReportFormatInput): string[] {
       ? ["- No status-affecting conditions matched."]
       : reasons.flatMap((reason) => [
           `- **${reason.status.toUpperCase()}**: ${reason.summary}`,
-          ...reason.evidence
-            .slice(0, MAX_LIST_ITEMS)
-            .map((evidence) => `  - ${formatMarkdownInlineCode(evidence)}`),
-          ...formatOverflow(reason.evidence.length).map((line) => `  ${line}`),
+          ...formatCiList(
+            reason.evidence,
+            (evidence) => `  - ${formatMarkdownInlineCode(evidence)}`,
+            2,
+          ),
         ])),
   ];
 }
@@ -1248,23 +1258,23 @@ function formatAssetChanges(
   catalog: CiCompatibleDiffReport["catalog"],
 ): string[] {
   return [
-    ...formatAssetList("Added assets", catalog.addedAssets),
+    ...formatCiListSection(
+      "Added assets",
+      catalog.addedAssets,
+      formatAssetDetails,
+    ),
     "",
-    ...formatAssetList("Removed assets", catalog.removedAssets),
+    ...formatCiListSection(
+      "Removed assets",
+      catalog.removedAssets,
+      formatAssetDetails,
+    ),
     "",
-    ...formatChangedAssetList(catalog.changedAssets),
-  ];
-}
-
-function formatAssetList(heading: string, assets: AssetDelta[]): string[] {
-  if (assets.length === 0) return [`### ${heading}`, "", "- None"];
-  return [
-    `### ${heading}`,
-    "",
-    ...assets
-      .slice(0, MAX_LIST_ITEMS)
-      .flatMap((asset) => formatAssetDetails(asset)),
-    ...formatOverflow(assets.length),
+    ...formatCiListSection(
+      "Changed assets",
+      catalog.changedAssets,
+      formatChangedAsset,
+    ),
   ];
 }
 
@@ -1294,18 +1304,6 @@ function formatAssetDetails(asset: AssetDelta): string[] {
           ),
         ]
       : []),
-  ];
-}
-
-function formatChangedAssetList(changes: AssetChange[]): string[] {
-  if (changes.length === 0) return ["### Changed assets", "", "- None"];
-  return [
-    "### Changed assets",
-    "",
-    ...changes
-      .slice(0, MAX_LIST_ITEMS)
-      .flatMap((change) => formatChangedAsset(change)),
-    ...formatOverflow(changes.length),
   ];
 }
 
@@ -1350,38 +1348,25 @@ function formatComparableAssetField(field: string): string {
 
 function formatGraphChanges(graph: CiCompatibleDiffReport["graph"]): string[] {
   return [
-    ...formatEdgeList("Added edges", graph.addedEdges),
+    ...formatCiListSection("Added edges", graph.addedEdges, formatEdge),
     "",
-    ...formatEdgeList("Removed edges", graph.removedEdges),
-  ];
-}
-
-function formatEdgeList(heading: string, edges: EdgeDelta[]): string[] {
-  if (edges.length === 0) return [`### ${heading}`, "", "- None"];
-  return [
-    `### ${heading}`,
-    "",
-    ...edges.slice(0, MAX_LIST_ITEMS).map((edge) => `- ${formatEdge(edge)}`),
-    ...formatOverflow(edges.length),
+    ...formatCiListSection("Removed edges", graph.removedEdges, formatEdge),
   ];
 }
 
 function formatEdge(edge: EdgeDelta): string {
-  return `\`${edge.source}\` --${edge.kind}--> \`${edge.target}\` (${edge.resolved ? "resolved" : "unresolved"})`;
+  return `- \`${edge.source}\` --${edge.kind}--> \`${edge.target}\` (${edge.resolved ? "resolved" : "unresolved"})`;
 }
 
 function formatReadinessCheckChanges(
   changes: CiCompatibleDiffReport["readiness"]["checkChanges"],
 ): string[] {
   if (changes.length === 0) return ["- None"];
-  return [
-    ...changes.slice(0, MAX_LIST_ITEMS).map((change) => {
-      const from = formatCheckState(change.fromStatus, change.fromSeverity);
-      const to = formatCheckState(change.toStatus, change.toSeverity);
-      return `- \`${change.id}\`: ${from} -> ${to}; summary changed: ${change.summaryChanged ? "yes" : "no"}`;
-    }),
-    ...formatOverflow(changes.length),
-  ];
+  return formatCiList(changes, (change) => {
+    const from = formatCheckState(change.fromStatus, change.fromSeverity);
+    const to = formatCheckState(change.toStatus, change.toSeverity);
+    return `- \`${change.id}\`: ${from} -> ${to}; summary changed: ${change.summaryChanged ? "yes" : "no"}`;
+  });
 }
 
 function formatCheckState(status: string, severity?: string): string {
@@ -1444,26 +1429,6 @@ function formatSecurityPolicyInventorySection(
   ];
 }
 
-function formatDelta(value: number): string {
-  if (value > 0) return `+${value}`;
-  if (value < 0) return String(value);
-  return "+0";
-}
-
-function formatFindingSection(
-  label: string,
-  findings: ReportFinding[],
-): string[] {
-  if (findings.length === 0) return [`### ${label}`, "", "- None"];
-
-  return [
-    `### ${label}`,
-    "",
-    ...findings.slice(0, MAX_LIST_ITEMS).map(formatFinding),
-    ...formatOverflow(findings.length),
-  ];
-}
-
 function formatFinding(finding: ReportFinding): string {
   const location = formatFindingLocation(finding);
   const risk = finding.riskClass ? ` [${finding.riskClass}]` : "";
@@ -1500,15 +1465,11 @@ function formatCountChanges(
   changes: Array<{ id: string; from: number; to: number; delta: number }>,
 ): string[] {
   if (changes.length === 0) return ["- None"];
-  return [
-    ...changes
-      .slice(0, MAX_LIST_ITEMS)
-      .map(
-        (change) =>
-          `- ${change.id}: ${change.from} -> ${change.to} (${formatDelta(change.delta)})`,
-      ),
-    ...formatOverflow(changes.length),
-  ];
+  return formatCiList(
+    changes,
+    (change) =>
+      `- ${change.id}: ${change.from} -> ${change.to} (${formatDelta(change.delta)})`,
+  );
 }
 
 function formatStatus(status: CiReportStatus): string {
