@@ -88,6 +88,19 @@ export interface Asset {
   metadataListItems: Record<string, MetadataFieldEvidence[]>;
 }
 
+export function declaredAssetOwnership(
+  owner: string | undefined,
+): AssetOwnership | undefined {
+  const declaredOwner = owner?.trim();
+  return declaredOwner
+    ? { declaredOwner, effectiveOwner: declaredOwner, source: "declared" }
+    : undefined;
+}
+
+export function unownedOwnership(): AssetOwnership {
+  return { declaredOwner: null, effectiveOwner: null, source: "unowned" };
+}
+
 /** Return the deterministic owner used by catalog consumers and Readiness. */
 export function effectiveAssetOwner(asset: Asset): string | undefined {
   return asset.ownership.effectiveOwner ?? undefined;

@@ -13,6 +13,7 @@ import type { Diagnostic } from "../types/diagnostics.js";
 import type { AssetOwnership } from "../types/governance.js";
 import {
   appendDiagnostics,
+  formatOwnership,
   joinMarkdownLines,
   tableText,
 } from "../renderers/graph-format.js";
@@ -367,11 +368,7 @@ function formatAssetOwnership(ownership: AssetOwnership): string {
   if (ownership.source === "ambiguous")
     return "(owner conflict; no effective owner)";
   if (ownership.source === "unowned") return "(unowned; no declared owner)";
-  const provenance =
-    ownership.source === "inherited" && ownership.inheritedFrom
-      ? ` from ${ownership.inheritedFrom.sourcePath}`
-      : "";
-  return `${ownership.effectiveOwner ?? "(unowned)"} (${ownership.source}${provenance})`;
+  return formatOwnership(ownership);
 }
 
 function hasOwner(asset: Asset): boolean {

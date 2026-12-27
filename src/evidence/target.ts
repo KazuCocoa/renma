@@ -6,6 +6,7 @@ import {
 } from "../repository-script-parent.js";
 import {
   resolveSkillSupportParent,
+  skillParentOwnership,
   withResolvedSkillParent,
   type SkillParentIndex,
   type SkillParentResolution,
@@ -23,7 +24,11 @@ import {
 } from "../skill-path-contract.js";
 import { parseDocument } from "../markdown.js";
 import { parseAssetMetadata } from "../metadata.js";
-import type { AssetMetadata, CatalogEntry } from "../model.js";
+import {
+  declaredAssetOwnership,
+  type AssetMetadata,
+  type CatalogEntry,
+} from "../model.js";
 import {
   collectRepositorySnapshot,
   type RepositorySnapshot,
@@ -231,30 +236,10 @@ function buildTargetGovernance(
   }
   if (classification.scope !== "skill-local") return null;
 
-  const declaredOwner = target.metadata.owner?.trim();
-  const ownership = declaredOwner
-    ? {
-        declaredOwner,
-        effectiveOwner: declaredOwner,
-        source: "declared" as const,
-      }
-    : parent.state === "resolved" && parent.parent.owner
-      ? {
-          declaredOwner: null,
-          effectiveOwner: parent.parent.owner,
-          source: "inherited" as const,
-          inheritedFrom: {
-            id: parent.parent.id,
-            sourcePath: parent.parent.sourcePath,
-          },
-        }
-      : {
-          declaredOwner: null,
-          effectiveOwner: null,
-          source: "unowned" as const,
-        };
   return {
-    ownership,
+    ownership:
+      declaredAssetOwnership(target.metadata.owner) ??
+      skillParentOwnership(parent),
     policySource: "missing",
     metadataState: targetMetadataState(target, classification),
   };

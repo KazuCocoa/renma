@@ -31,6 +31,7 @@ import {
 } from "../repository-evidence.js";
 import {
   diagnosticText,
+  formatOwnership,
   joinMarkdownLines,
   tableText as escapeTableCell,
 } from "../renderers/graph-format.js";
@@ -360,7 +361,7 @@ export function formatBomMarkdown(report: BomReport): string {
       const prefix = `| ${escapeTableCell(asset.id)} | ${escapeTableCell(asset.kind)} | ${escapeTableCell(
         asset.sourcePath,
       )} | ${shortHash(asset.contentHash)} | ${escapeTableCell(
-        bomAssetOwner(asset),
+        formatOwnership(asset.ownership),
       )} | ${escapeTableCell(asset.status ?? "")} |`;
       lines.push(
         hasStatusTransitionEvidence
@@ -463,19 +464,6 @@ function toBomAsset(asset: Asset, associations: BomAssociationIndex): BomAsset {
       ...(associations.diagnosticsByPath.get(asset.sourcePath) ?? []),
     ],
   };
-}
-
-function formatOwnership(ownership: AssetOwnership): string {
-  if (ownership.source === "unowned") return "(unowned)";
-  const provenance =
-    ownership.source === "inherited" && ownership.inheritedFrom
-      ? ` from ${ownership.inheritedFrom.sourcePath}`
-      : "";
-  return `${ownership.effectiveOwner ?? "(unowned)"} (${ownership.source}${provenance})`;
-}
-
-function bomAssetOwner(asset: BomAsset): string {
-  return formatOwnership(asset.ownership);
 }
 
 function assetLifecycle(asset: Asset): BomAssetLifecycle | undefined {

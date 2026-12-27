@@ -57,7 +57,13 @@ import {
   prepareDependencyTargetResolver,
 } from "../dependency-resolution.js";
 
-import type { Asset, AssetKind, Dependency, Catalog } from "../model.js";
+import {
+  unownedOwnership,
+  type Asset,
+  type AssetKind,
+  type Dependency,
+  type Catalog,
+} from "../model.js";
 
 import { formatVersionedJsonDocument } from "../report.js";
 import { classifyRepositorySkillEntrypointPath } from "../discovery.js";
@@ -68,7 +74,7 @@ import {
   type RepositoryEvidence,
   type RepositorySnapshot,
 } from "../repository-evidence.js";
-import type { AssetOwnership } from "../types/governance.js";
+
 import {
   focusSkillDiscoveryIndex,
   type SkillDiscoveryIndex,
@@ -933,14 +939,6 @@ function toNode(asset: Asset): GraphNode {
       ? { statusChangedAt: asset.metadata.statusChangedAt }
       : {}),
     tags: asset.metadata.tags,
-  };
-}
-
-function unownedOwnership(): AssetOwnership {
-  return {
-    declaredOwner: null,
-    effectiveOwner: null,
-    source: "unowned",
   };
 }
 
