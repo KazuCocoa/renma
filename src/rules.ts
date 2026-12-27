@@ -1,3 +1,7 @@
+import {
+  firstLineEvidence,
+  metadataValueEvidence,
+} from "./metadata-evidence.js";
 import { compareUtf16CodeUnits } from "./canonical-json.js";
 import { isGovernedRepositoryScriptPath } from "./executable-path-contract.js";
 import path from "node:path";
@@ -570,7 +574,7 @@ function unknownReferenceFindings(
                 source,
                 `Unresolved ${dependency.kind} reference: ${dependency.to}`,
               )
-            : metadataFindingEvidence(
+            : firstLineEvidence(
                 dependency.sourcePath,
                 `Unresolved ${dependency.kind} reference: ${dependency.to}`,
               )),
@@ -642,7 +646,7 @@ function referenceDeprecatedAssetFindings(
                 source,
                 `Reference to ${target.metadata.status} asset: ${dependency.to}`,
               )
-            : metadataFindingEvidence(
+            : firstLineEvidence(
                 dependency.sourcePath,
                 `Reference to ${target.metadata.status} asset: ${dependency.to}`,
               )),
@@ -937,31 +941,15 @@ function isFirstClassSharedContext(entry: CatalogEntry): boolean {
   return entry.kind === "context" && entry.sourcePath.startsWith("contexts/");
 }
 
-function metadataFindingEvidence(path: string, snippet: string): Evidence {
-  return {
-    path,
-    startLine: 1,
-    endLine: 1,
-    snippet,
-  };
-}
-
 function metadataFieldFindingEvidence(
   entry: CatalogEntry,
   fieldKey: string,
   fallbackSnippet: string,
 ): Evidence {
-  const field = entry.metadataFields[fieldKey];
-  if (field) {
-    return {
-      path: field.path,
-      startLine: field.startLine,
-      endLine: field.endLine,
-      snippet: field.raw,
-    };
-  }
-
-  return catalogEntryScopeEvidence(entry, fallbackSnippet);
+  return (
+    metadataValueEvidence(entry, fieldKey) ??
+    catalogEntryScopeEvidence(entry, fallbackSnippet)
+  );
 }
 
 function catalogEntryScopeEvidence(
@@ -970,7 +958,7 @@ function catalogEntryScopeEvidence(
 ): Evidence {
   return (
     earliestMetadataScopeEvidence(entry.metadataFields) ??
-    metadataFindingEvidence(entry.sourcePath, fallbackSnippet)
+    firstLineEvidence(entry.sourcePath, fallbackSnippet)
   );
 }
 
@@ -1084,7 +1072,7 @@ function shapeFindings(
         `Expand frontmatter description to at least ${QUALITY.descriptionMinChars} characters with usage routing guidance.`,
         {
           evidence:
-            exactMetadataFieldEvidence(document.metadataFields.description) ??
+            metadataValueEvidence(document, "description") ??
             documentScopeEvidence(document),
         },
       ),
@@ -1487,7 +1475,7 @@ function renmaScaffoldPlaceholderResidue(
       residues.push({
         marker,
         evidence:
-          exactMetadataFieldEvidence(document.metadataFields.description) ??
+          metadataValueEvidence(document, "description") ??
           metadataScopeEvidence(document),
       });
       continue;
@@ -3445,18 +3433,6 @@ function earliestMetadataScopeEvidence(
     startLine: field.startLine,
     endLine: field.endLine,
     snippet: field.raw.trim().slice(0, 240),
-  };
-}
-
-function exactMetadataFieldEvidence(
-  field: MetadataFieldEvidence | undefined,
-): Evidence | undefined {
-  if (!field) return undefined;
-  return {
-    path: field.path,
-    startLine: field.startLine,
-    endLine: field.endLine,
-    snippet: field.raw,
   };
 }
 

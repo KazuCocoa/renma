@@ -1,8 +1,9 @@
+import { metadataListEvidence } from "./metadata-evidence.js";
 import { createCatalogReferenceResolver } from "./dependency-resolution.js";
 import { compareUtf16CodeUnits } from "./canonical-json.js";
 import type { CatalogEntry } from "./model.js";
 import { DIAGNOSTIC_IDS } from "./diagnostic-ids.js";
-import type { Diagnostic, Evidence } from "./types/diagnostics.js";
+import type { Diagnostic } from "./types/diagnostics.js";
 
 export function conflictDiagnostics(entries: CatalogEntry[]): Diagnostic[] {
   const diagnostics: Diagnostic[] = [];
@@ -87,37 +88,4 @@ function requiredConflictDiagnostics(
 
 function pairKey(left: string, right: string): string {
   return [left, right].sort(compareUtf16CodeUnits).join("\u0000");
-}
-
-function metadataListEvidence(
-  entry: CatalogEntry,
-  fieldKey: string,
-  index: number,
-): Evidence {
-  const item = entry.metadataListItems[fieldKey]?.[index];
-  if (item) {
-    return {
-      path: item.path,
-      startLine: item.startLine,
-      endLine: item.endLine,
-      snippet: item.raw,
-    };
-  }
-
-  const field = entry.metadataFields[fieldKey];
-  if (field) {
-    return {
-      path: field.path,
-      startLine: field.startLine,
-      endLine: field.endLine,
-      snippet: field.raw,
-    };
-  }
-
-  return {
-    path: entry.sourcePath,
-    startLine: 1,
-    endLine: 1,
-    snippet: `${fieldKey} metadata`,
-  };
 }

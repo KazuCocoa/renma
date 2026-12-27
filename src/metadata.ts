@@ -1,3 +1,4 @@
+import { toMetadataEvidence } from "./metadata-evidence.js";
 import type { AssetMetadata, AssetStatus } from "./model.js";
 import { inspectAgentSkill } from "./agent-skills.js";
 import {
@@ -1267,13 +1268,7 @@ function metadataText(value: unknown): string | undefined {
 
 function metadataFieldEvidence(source: OperationalMetadataSource, key: string) {
   const field = source.fields[key];
-  if (!field) return undefined;
-  return {
-    path: field.path,
-    startLine: field.startLine,
-    endLine: field.endLine,
-    snippet: field.raw,
-  };
+  return field && toMetadataEvidence(field);
 }
 
 function assignOptional<K extends keyof AssetMetadata>(

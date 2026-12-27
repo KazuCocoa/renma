@@ -125,6 +125,7 @@ const TOP_LEVEL_MODULE_LAYERS: ReadonlyMap<string, LayerClassification> =
         "graph-components.ts",
         "lifecycle.ts",
         "metadata-definitions.ts",
+        "metadata-evidence.ts",
         "model.ts",
         "quality-profile.ts",
         "repository-boundary.ts",
