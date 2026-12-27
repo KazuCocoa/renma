@@ -17,6 +17,7 @@ import path from "node:path";
 import { resolvedAgentSkillDescription } from "./agent-skills.js";
 import {
   guidanceStatements,
+  hasLiveWorkflowHandoff,
   hasScopedTask,
   isTaskExclusion,
   normalizeInlineCodeForGuidance,
@@ -24,6 +25,7 @@ import {
 import {
   createCatalogReferenceResolver,
   normalizeDependencyReference,
+  prepareDependencyTargetResolver,
 } from "./dependency-resolution.js";
 import { declaredCompositionFindings } from "./declared-composition.js";
 import type { Catalog, CatalogEntry, Dependency } from "./model.js";
@@ -259,6 +261,7 @@ export function runRules(
   const skillNames = new Set(
     documents.map(skillName).filter((name) => name !== undefined),
   );
+  const contextExamples = skillsWithRequiredContextExamples(documents, catalog);
 
   // Keep rule groups in order for findings that share a path and line.
   const findings = [
@@ -273,7 +276,13 @@ export function runRules(
         ...commandFindings(document),
       ]),
     ...assets.flatMap(({ document, scaffoldResidue, tokenBudgetDecision }) => [
-      ...shapeFindings(document, config, scaffoldResidue, skillNames),
+      ...shapeFindings(
+        document,
+        config,
+        scaffoldResidue,
+        skillNames,
+        contextExamples,
+      ),
       ...contextBudgetFindings(document, config, tokenBudgetDecision),
       ...profileFindings(document),
     ]),
@@ -883,11 +892,52 @@ function commandFindings(document: ParsedDocument): Finding[] {
   });
 }
 
+function skillsWithRequiredContextExamples(
+  documents: readonly ParsedDocument[],
+  catalog: Catalog | undefined,
+): Set<string> {
+  const skills = new Set<string>();
+  if (!catalog) return skills;
+  const required = catalog.dependencies.filter(
+    (edge) =>
+      edge.declaration === "requires_context" &&
+      !edge.bindingDiagnostics?.length &&
+      !edge.bindings?.some((binding) => !binding.satisfied),
+  );
+  if (!required.length) return skills;
+
+  const resolve = prepareDependencyTargetResolver(catalog.entries, {
+    unique: true,
+  });
+  const contexts = new Map(
+    documents
+      .filter(({ artifact }) => artifact.kind === "context")
+      .map((document) => [document.artifact.path, document]),
+  );
+  for (const [target, consumers] of Map.groupBy(required, resolve)) {
+    if (target?.kind !== "context" || !isActiveAsset(target)) continue;
+    const document = contexts.get(target.sourcePath);
+    if (!document) continue;
+    // Shared material can mention inputs and outputs incidentally. Only
+    // accept an explicit illustration in the required document's prose.
+    const example = ensureMarkdownSyntaxForDocument(document)?.records.some(
+      ({ node, ancestors }) =>
+        node.type === "paragraph" &&
+        !ancestors.some(({ type }) => type === "blockquote") &&
+        /^example:\s+\S+\s+\S/iu.test(workflowProse(node).trim()),
+    );
+    if (!example) continue;
+    for (const edge of consumers) skills.add(edge.sourcePath);
+  }
+  return skills;
+}
+
 function shapeFindings(
   document: ParsedDocument,
   config: ScanConfig,
   scaffoldResidue: readonly RenmaScaffoldPlaceholderResidue[],
   skillNames: ReadonlySet<string>,
+  contextExamples: ReadonlySet<string>,
 ): Finding[] {
   if (document.artifact.kind !== "skill" && document.artifact.kind !== "agent")
     return [];
@@ -1015,7 +1065,13 @@ function shapeFindings(
     );
   }
 
-  if (!workflow.examples) {
+  if (
+    !workflow.examples &&
+    !(
+      document.artifact.kind === "skill" &&
+      contextExamples.has(document.artifact.path)
+    )
+  ) {
     findings.push(
       documentFinding(
         document,
@@ -1249,8 +1305,16 @@ function hasInvocationExample({ children }: Paragraph): boolean {
   });
 }
 
-// Read wrapped prose as paragraphs. Inline snippets can illustrate a command,
-// but cannot supply instructions for collecting inputs or checking outcomes.
+// Read wrapped prose as paragraphs. Inspect inline command examples separately.
+function workflowProse(node: Paragraph): string {
+  return node.children
+    .map((child) =>
+      child.type === "inlineCode" ? " " : markdownNodeText(child),
+    )
+    .join("")
+    .replace(/\s+/gu, " ");
+}
+
 function workflowEvidence(
   document: ParsedDocument,
   text: string,
@@ -1275,13 +1339,7 @@ function workflowEvidence(
       continue;
     }
     examples ||= hasInvocationExample(node);
-    const prose = node.children
-      .map((child) =>
-        child.type === "inlineCode" ? " " : markdownNodeText(child),
-      )
-      .join("")
-      .replace(/\s+/gu, " ");
-    for (const statement of guidanceStatements(prose)) {
+    for (const statement of guidanceStatements(workflowProse(node))) {
       inputs ||=
         !completionSection &&
         /^(?:identify|confirm|collect|obtain)\s+(?:the\s+)?(?:starting state|initial state|test data|supplied (?:artifact|file|package)|exact (?:case|scenario)|host|target|source files?)\b/iu.test(
@@ -1508,8 +1566,12 @@ function descriptionRoutesElsewhere(
   skillNames: ReadonlySet<string>,
 ): boolean {
   if (!description) return false;
-  return guidanceStatements(normalizeInlineCodeForGuidance(description)).some(
-    (statement) => {
+  const statements = guidanceStatements(
+    normalizeInlineCodeForGuidance(description),
+  );
+  return (
+    hasLiveWorkflowHandoff(statements) ||
+    statements.some((statement) => {
       if (isTaskExclusion(statement)) return true;
       if (!/^route\s+/iu.test(statement)) return false;
       for (const [, target] of statement.matchAll(
@@ -1519,7 +1581,7 @@ function descriptionRoutesElsewhere(
           return true;
       }
       return false;
-    },
+    })
   );
 }
 

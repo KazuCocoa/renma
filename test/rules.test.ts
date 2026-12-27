@@ -716,6 +716,47 @@ test("description exclusions and handoffs distinguish tasks from operational ste
   }
 });
 
+test("a pre-installation task can redirect live inspection to a different workflow", async (t) => {
+  const repo = await RepositoryFixture.create({ testContext: t });
+  const before = "Inspect a local package before installation.";
+  const live = "Use live UI inspection for elements on a running screen.";
+  const cases: [string, boolean][] = [
+    [`${before} Identify the target platform. ${live}`, true],
+    [
+      "Review a service before deployment. Use live diagnostics for failures in a running service.",
+      true,
+    ],
+    [before, false],
+    [live, false],
+    [`Inspect a package after installation. ${live}`, false],
+    [`${before} Use live diagnostics for package verification.`, false],
+    [`${before} Use a device for tests on a running system.`, false],
+    [
+      `${before} Never use live UI inspection for elements on a running screen.`,
+      false,
+    ],
+    [
+      `${before} Use live UI inspection for elements not on a running screen.`,
+      false,
+    ],
+  ];
+  for (const [i, [description]] of cases.entries()) {
+    await repo.skill(`stage-${i}`, { description, body: "Check the package." });
+  }
+  const result = await scan(repo.root);
+  for (const [i, [description, accepted]] of cases.entries()) {
+    assert.equal(
+      hasFinding(
+        result,
+        "QUAL-MISSING-NEGATIVE-ROUTING",
+        `skills/stage-${i}/SKILL.md`,
+      ),
+      !accepted,
+      description,
+    );
+  }
+});
+
 test("positive and negative routing remain independent evidence dimensions", async () => {
   const root = await fixture();
   const artifactPath = await writeQualityDocument(root, {
@@ -3363,6 +3404,63 @@ test("missing required inputs finding includes rich static guidance", async () =
     guidanceTexts(finding?.verificationSteps).includes("Run renma readiness."),
   );
   assert.match(finding?.llmHint ?? "", /Required inputs or Prerequisites/);
+});
+
+test("only a direct, usable, unambiguous required Context supplies a worked example", async (t) => {
+  const repo = await RepositoryFixture.create({ testContext: t });
+  const body = "Example: two of ten attempts timed out. Both retries passed.";
+  await repo.context("contexts/counts.md", { id: "counts", body });
+  await repo.context("contexts/old.md", {
+    id: "old",
+    body,
+    status: "archived",
+  });
+  await repo.context("contexts/more.md", {
+    id: "more",
+    requiresContext: ["counts"],
+  });
+  await repo.context("contexts/a.md", { id: "duplicate", body });
+  await repo.context("contexts/b.md", { id: "duplicate", body });
+  await repo.context("contexts/noise.md", {
+    id: "noise",
+    body: [
+      "> " + body,
+      "```text\n" + body + "\n```",
+      "`" + body + "`",
+      "Use the input and report the output.",
+      "Example:",
+    ].join("\n\n"),
+  });
+  await repo.skill("other", { body });
+  const cases: [string, string, boolean][] = [
+    ["requires-context", "counts", true],
+    ["requires-context", "./contexts/counts.md", true],
+    ["optional-context", "counts", false],
+    ["requires-context", "more", false],
+    ["requires-context", "old", false],
+    ["requires-context", "missing", false],
+    ["requires-context", "duplicate", false],
+    ["requires-context", "noise", false],
+    ["requires-context", "skill.other", false],
+  ];
+  for (const [i, [field, target]] of cases.entries()) {
+    await repo.skill(`consumer-${i}`, {
+      metadata: { [field]: JSON.stringify([target]) },
+      body: "Compare the attempts and report the totals.",
+    });
+  }
+  const result = await scan(repo.root);
+  for (const [i, [field, target, accepted]] of cases.entries()) {
+    assert.equal(
+      hasFinding(
+        result,
+        "QUAL-MISSING-EXAMPLES",
+        `skills/consumer-${i}/SKILL.md`,
+      ),
+      !accepted,
+      `${field} ${target}`,
+    );
+  }
 });
 
 test("workflow evidence recognizes concrete setup lists, controlled repeats and illustrations", async () => {
