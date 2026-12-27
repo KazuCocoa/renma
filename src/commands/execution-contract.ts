@@ -1,3 +1,4 @@
+import { minimumGraphDepths } from "../graph-components.js";
 import { errorMessage } from "../error-details.js";
 import packageJson from "../../package.json" with { type: "json" };
 
@@ -522,22 +523,7 @@ function invocationDepths(
     targets.push(edge.targetId ?? edge.to);
     adjacency.set(edge.from, targets);
   }
-  for (const targets of adjacency.values()) {
-    targets.sort((left, right) => compareUtf16CodeUnits(left, right));
-  }
-  const depths = new Map<string, number>([[subjectId, 0]]);
-  const queue = [subjectId];
-  for (let index = 0; index < queue.length; index += 1) {
-    const source = queue[index]!;
-    const nextDepth = depths.get(source)! + 1;
-    for (const target of adjacency.get(source) ?? []) {
-      const currentDepth = depths.get(target);
-      if (currentDepth !== undefined && currentDepth <= nextDepth) continue;
-      depths.set(target, nextDepth);
-      queue.push(target);
-    }
-  }
-  return depths;
+  return minimumGraphDepths([subjectId], adjacency);
 }
 
 function projectRelationships(

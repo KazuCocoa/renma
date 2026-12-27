@@ -1,3 +1,4 @@
+import { minimumGraphDepths } from "./graph-components.js";
 import { boundedSnippet } from "./executable-dependency-evidence.js";
 import path from "node:path";
 import {
@@ -1145,8 +1146,7 @@ function projectDependencyEvidence(
 ): ReadonlyMap<string, ExecutableSurfaceDependencySummary> {
   const surfacePaths = new Set(surfaces.map((surface) => surface.path));
   const incoming = new Map<string, number>();
-  const outgoing = new Map<string, number>();
-  const adjacency = new Map<string, Set<string>>();
+  const adjacency = new Map<string, string[]>();
   for (const edge of canonicalExecutableDependencyGraphEdges(dependencies)) {
     if (
       !surfacePaths.has(edge.sourcePath) ||
@@ -1154,36 +1154,19 @@ function projectDependencyEvidence(
     ) {
       continue;
     }
-    outgoing.set(edge.sourcePath, (outgoing.get(edge.sourcePath) ?? 0) + 1);
     incoming.set(
       edge.normalizedTarget,
       (incoming.get(edge.normalizedTarget) ?? 0) + 1,
     );
-    const targets = adjacency.get(edge.sourcePath) ?? new Set<string>();
-    targets.add(edge.normalizedTarget);
+    const targets = adjacency.get(edge.sourcePath) ?? [];
+    targets.push(edge.normalizedTarget);
     adjacency.set(edge.sourcePath, targets);
   }
 
-  const depth = new Map<string, number>();
-  const queue = surfaces
+  const roots = surfaces
     .filter((surface) => surface.staticallyInvoked)
-    .map((surface) => surface.path)
-    .sort((left, right) => compareUtf16CodeUnits(left, right));
-  for (const surfacePath of queue) depth.set(surfacePath, 0);
-  for (let index = 0; index < queue.length; index += 1) {
-    const sourcePath = queue[index]!;
-    const sourceDepth = depth.get(sourcePath)!;
-    const targets = [...(adjacency.get(sourcePath) ?? [])].sort((left, right) =>
-      compareUtf16CodeUnits(left, right),
-    );
-    for (const targetPath of targets) {
-      const nextDepth = sourceDepth + 1;
-      const currentDepth = depth.get(targetPath);
-      if (currentDepth !== undefined && currentDepth <= nextDepth) continue;
-      depth.set(targetPath, nextDepth);
-      queue.push(targetPath);
-    }
-  }
+    .map((surface) => surface.path);
+  const depth = minimumGraphDepths(roots, adjacency);
 
   return new Map(
     surfaces.map((surface) => {
@@ -1198,7 +1181,8 @@ function projectDependencyEvidence(
         surface.path,
         {
           incomingResolvedDependencyCount: incoming.get(surface.path) ?? 0,
-          outgoingResolvedDependencyCount: outgoing.get(surface.path) ?? 0,
+          outgoingResolvedDependencyCount:
+            adjacency.get(surface.path)?.length ?? 0,
           staticInvocationReachability,
           ...(minimumInvocationDependencyDepth !== undefined
             ? { minimumInvocationDependencyDepth }
