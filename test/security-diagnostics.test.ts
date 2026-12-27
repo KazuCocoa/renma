@@ -84,6 +84,34 @@ test("security findings keep guidance independent across evaluations", () => {
   );
 });
 
+test("inline npm installs keep Markdown prose out of package arguments", () => {
+  const pinned = 'npm install --prefix "<dedicated-directory>" example@3.2.0';
+  const cases: [string, boolean][] = [
+    [`\`${pinned}\` in an approved directory.`, false],
+    ['Run ``npm i --prefix "./two words" @org/pkg@1.2.3`` here.', false],
+    ["Use `npm add a@1.0.0` or `npm install b@2.0.0`.", false],
+    ["Run `npm install a@1.0.0 b`.", true],
+    [`Use \`${pinned}\` or \`npm install b@latest\`.`, true],
+    [`Use \`${pinned}\` then npm install b`, true],
+    ["Run `npm install a@^1.0.0` here.", true],
+    ["Run `npm install a@1.0.0 && npm install b`.", true],
+    ["Run `npm install a@1.0.0 && brew install b`.", true],
+    ["Run `npm install a@1.0.0` and `pip install b`.", true],
+    ["Run `npm install a@1.0.0 without a closing delimiter.", true],
+    ["```sh\necho `npm install a`\n```", true],
+  ];
+  for (const [line, expected] of cases) {
+    const findings = securityDiagnosticFindings([
+      v2SecurityArtifact(line, "context"),
+    ]);
+    assert.equal(
+      findings.some(({ id }) => id === "SEC-UNPINNED-DEPENDENCY-INSTALL"),
+      expected,
+      line,
+    );
+  }
+});
+
 test("unpinned installs are detected without flagging pinned npm installs", async () => {
   const findings = await securityFindings(`
 \`\`\`bash

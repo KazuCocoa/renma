@@ -180,6 +180,7 @@ export class MarkdownSecurityView {
   private readonly definitionLines = new Set<number>();
   private readonly visibleLineProjections: readonly VisibleLineProjection[];
   private readonly eligibility: MarkdownSecurityEligibility;
+  private readonly singleLineCode = new Map<number, SourceColumnRange[]>();
   private readonly inlineCodeByUnit = new WeakMap<
     MarkdownSemanticUnit,
     SemanticOffsetRange[]
@@ -261,11 +262,20 @@ export class MarkdownSecurityView {
             sourceRange(record.node, this.bodyStartLine),
           );
           break;
-        case "inlineCode":
-          inlineCodeRanges.push(
-            sourceColumnRange(record.node, this.bodyStartLine),
-          );
+        case "inlineCode": {
+          const range = sourceColumnRange(record.node, this.bodyStartLine);
+          inlineCodeRanges.push(range);
+          if (
+            range.startLine === range.endLine &&
+            eligibility === "markdown-structured"
+          ) {
+            const index = range.startLine - 1;
+            const spans = this.singleLineCode.get(index) ?? [];
+            spans.push(range);
+            this.singleLineCode.set(index, spans);
+          }
           break;
+        }
         case "html":
           htmlRecords.push({ ...record, node: record.node });
           break;
@@ -373,6 +383,15 @@ export class MarkdownSecurityView {
       Math.min(projection.sourceToVisibleOffsets.length - 1, column - 1),
     );
     return projection.sourceToVisibleOffsets[sourceOffset] ?? 0;
+  }
+
+  inlineCodeRangesAt(lineIndex: number): SemanticOffsetRange[] {
+    return (this.singleLineCode.get(lineIndex) ?? []).map(
+      ({ startColumn, endColumn }) => ({
+        start: this.visibleOffsetForSourceColumn(lineIndex, startColumn),
+        end: this.visibleOffsetForSourceColumn(lineIndex, endColumn),
+      }),
+    );
   }
 
   instructionLine(lineIndex: number): string {

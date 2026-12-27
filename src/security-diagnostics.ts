@@ -2756,6 +2756,7 @@ function securityLineDetections(
           : logicalCommandStart
             ? logicalSecurityAnalysis
             : undefined,
+        commandText === line ? prepared.markdownView : undefined,
       );
       detections.push(
         ...(logicalCommand !== undefined && logicalCommandStart
@@ -4141,6 +4142,7 @@ function commandDetections(
   lineNumber: number,
   hasCommandRiskGuard: boolean,
   analysis?: SecurityCommandAnalysis,
+  markdownView?: MarkdownSecurityView,
 ): Detection[] {
   const detections: Detection[] = [];
   const defensiveAction = isDefensiveOrGuardedActionInstruction(line);
@@ -4177,7 +4179,8 @@ function commandDetections(
     !analysis.dependencyInstallCommand;
   const unpinnedInstall =
     structuredUnpinnedInstall ||
-    (requiresDependencyFallback && unpinnedDependencyInstall(line));
+    (requiresDependencyFallback &&
+      unpinnedDependencyInstall(line, lineNumber, markdownView));
   if (unpinnedInstall && !defensiveAction) {
     detections.push({
       metadata: RULES.unpinnedDependencyInstall,
@@ -5532,8 +5535,52 @@ function hasPinnedRemoteScript(line: string): boolean {
   );
 }
 
-function unpinnedDependencyInstall(line: string): boolean {
-  const npm = line.match(/\bnpm\s+(?:install|i|add)\s+([^\n#]+)/i);
+// Only omit complete, demonstrably pinned npm spans from the fallback.
+// Other commands on the same line still need their own checks.
+function withoutPinnedInlineInstalls(
+  line: string,
+  lineNumber: number,
+  view: MarkdownSecurityView,
+): string {
+  let offset = 0;
+  let remaining = "";
+  for (const { start, end } of view.inlineCodeRangesAt(lineNumber - 1)) {
+    const command = line
+      .slice(start, end)
+      .match(/^(`+)\s*(npm\s+(?:install|i|add)\s+[^`;&|]+)\1$/iu)?.[2];
+    if (!command) continue;
+    const analysis = analyzeSecurityCommand({
+      source: {
+        text: command,
+        startLine: lineNumber,
+        endLine: lineNumber,
+        lines: [command],
+      },
+    });
+    if (
+      analysis.support === "supported" &&
+      analysis.dependencyInstalls.length > 0 &&
+      analysis.dependencyInstalls.every(
+        ({ pinning }) => pinning === "pinned-literal",
+      )
+    ) {
+      remaining += line.slice(offset, start) + " ";
+      offset = end;
+    }
+  }
+  return remaining + line.slice(offset);
+}
+
+function unpinnedDependencyInstall(
+  line: string,
+  lineNumber: number,
+  view?: MarkdownSecurityView,
+): boolean {
+  const npmLine =
+    view && /\bnpm\s/iu.test(line)
+      ? withoutPinnedInlineInstalls(line, lineNumber, view)
+      : line;
+  const npm = npmLine.match(/\bnpm\s+(?:install|i|add)\s+([^\n#]+)/i);
   if (npm && splitCommandArgs(npm[1] ?? "").some(isUnpinnedNpmPackage)) {
     return true;
   }
