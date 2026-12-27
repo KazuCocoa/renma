@@ -3023,6 +3023,30 @@ Load these ordered parts:
   assert.deepEqual(unusedReferencePaths, []);
 });
 
+test("quality and layout findings count mixed Markdown line endings", async () => {
+  const root = await fixture();
+  const skillDir = path.join(root, "skills", "demo");
+  await mkdir(skillDir, { recursive: true });
+  const instruction = "Use /Users/alice/project for temporary files.";
+  const layout = "Use copy-paste prompt templates.";
+  await writeFile(
+    path.join(skillDir, "SKILL.md"),
+    "# Demo\r\n\r## Steps\n" + instruction,
+  );
+  await writeFile(path.join(root, "README.md"), "# Docs\r" + layout);
+
+  const { findings } = await scan(root);
+  for (const [id, line, snippet] of [
+    ["QUAL-USER-LOCAL-PATHS", 4, instruction],
+    ["DOCS-LAYOUT-INCONSISTENT", 2, layout],
+  ] as const) {
+    const evidence = findings.find((finding) => finding.id === id)?.evidence;
+    assert.equal(evidence?.startLine, line, id);
+    assert.equal(evidence?.endLine, line, id);
+    assert.equal(evidence?.snippet, snippet, id);
+  }
+});
+
 test("scan warns on hardcoded user home paths in skill instructions", async () => {
   const root = await fixture();
   const skillDir = path.join(root, "skills", "demo");

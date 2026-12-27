@@ -3324,7 +3324,7 @@ function findingAt(
 }
 
 function lineForOffset(text: string, offset: number): number {
-  return text.slice(0, offset).split(/\r?\n/).length;
+  return text.slice(0, offset).split(/\r\n?|\n/).length;
 }
 
 function lineText(document: ParsedDocument, line: number): string {

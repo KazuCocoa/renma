@@ -1,5 +1,6 @@
 import { compareUtf16CodeUnits } from "../canonical-json.js";
 import type { ConfigOverrides } from "../config.js";
+import { singleLine } from "../renderers/graph-format.js";
 import { formatJsonDocument } from "../report.js";
 import { scan } from "../scanner.js";
 import type {
@@ -147,7 +148,9 @@ export function formatTrustGraphMarkdown(graph: TrustGraph): string {
       const risk = finding.riskClass ? ` [${finding.riskClass}]` : "";
       const path = finding.path ? ` ${finding.path}` : "";
       lines.push(
-        `- ${finding.severity}${risk} ${identifier}${path}: ${singleLine(finding.message)}`,
+        singleLine(
+          `- ${finding.severity}${risk} ${identifier}${path}: ${finding.message}`,
+        ),
       );
     }
   }
@@ -196,8 +199,4 @@ function compareFindingsForReview(
       right.id ?? right.code ?? "",
     ) || compareUtf16CodeUnits(left.message, right.message)
   );
-}
-
-function singleLine(value: string): string {
-  return value.replace(/\r?\n/g, " ");
 }
