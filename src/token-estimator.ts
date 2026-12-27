@@ -95,7 +95,7 @@ export function estimatedTokenUnits(value: string): EstimatedTokenUnit[] {
 
 /** Return Markdown after a complete leading YAML frontmatter block. */
 export function markdownBody(value: string): string {
-  const lines = value.split(/\r?\n/);
+  const lines = value.split(/\r\n?|\n/);
   const envelope = renmaFrontmatterEnvelope(lines);
   return envelope.closingIndex === undefined
     ? value

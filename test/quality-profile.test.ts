@@ -157,6 +157,11 @@ test("token estimator is deterministic and Unicode-aware across repository text"
   assert(estimateTokens(cases.japanese) < [...cases.japanese].length);
 });
 
+test("markdownBody strips complete frontmatter with mixed line endings", () => {
+  assert.equal(markdownBody("---\rname: demo\r\n---\nOne\rTwo"), "One\nTwo");
+  assert.equal(markdownBody("---\rname: demo"), "---\rname: demo");
+});
+
 test("Skill budgets measure body after frontmatter at exact boundaries", () => {
   const atWarning = findingsFor("skill", skillWithBodyTokens(6400));
   assert.equal(findBudget(atWarning, "QUAL-SKILL-TOKEN-BUDGET"), undefined);

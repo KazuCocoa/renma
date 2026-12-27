@@ -473,6 +473,21 @@ test("Trust Graph command exits 0 when generated graph includes diagnostic error
   assert.equal(parsed.summary.findingSeverityCounts.error, 1);
 });
 
+test("Trust Graph renders each finding on one Markdown line", async () => {
+  const graph = await trustGraph(await fixture());
+  graph.findings.push({
+    source: "finding",
+    id: "DEMO",
+    severity: "medium",
+    path: "demo\nfile.md",
+    message: "first\rsecond\r\nthird\nlast",
+  });
+  assert.match(
+    formatTrustGraphMarkdown(graph),
+    /^- medium DEMO demo file\.md: first second third last$/m,
+  );
+});
+
 test("Trust Graph markdown formatter separates severity and risk counts", async () => {
   const root = await fixture();
   await writeSkill(root, "demo", {
