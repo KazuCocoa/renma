@@ -531,6 +531,7 @@ test("manager-level option projection preserves pinning and fallback evidence", 
   assert.equal(variable.dependencyInstalls[0]?.pinning, "variable-unverified");
 
   const missingValue = shellAnalysis("pnpm --filter= add webdriverio");
+  const attachedFilter = shellAnalysis("pnpm -Fweb add webdriverio");
   const unknownAttached = shellAnalysis("pnpm --unknown=web add webdriverio");
   const unknownAttachedVariable = shellAnalysis(
     'pnpm --unknown=web add "webdriverio@${WEBDRIVERIO_VERSION}"',
@@ -540,6 +541,7 @@ test("manager-level option projection preserves pinning and fallback evidence", 
   );
   for (const analysis of [
     missingValue,
+    attachedFilter,
     unknownAttached,
     unknownAttachedVariable,
     unknownSeparated,
@@ -557,6 +559,7 @@ test("manager-level option projection preserves pinning and fallback evidence", 
     "variable-unverified",
   );
   assert.deepEqual(unknownSeparated.dependencyInstalls, []);
+  assert.deepEqual(attachedFilter.dependencyInstalls, []);
 });
 
 test("manager-level option analysis is deterministic across continuations", () => {

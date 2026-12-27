@@ -113,9 +113,10 @@ import {
   EXTERNAL_UPLOAD_DESTINATION_TERMS,
 } from "./security-prose-vocabulary.js";
 import { bodyPolicyStatementGroupFacts } from "./security-body-policy/clause-facts.js";
-import type {
-  BodyPolicyClauseFacts,
-  BodyPolicyDomain,
+import {
+  BODY_POLICY_DOMAIN_ORDER,
+  type BodyPolicyClauseFacts,
+  type BodyPolicyDomain,
 } from "./security-body-policy/model.js";
 import { CANONICAL_SKILL_DESCRIPTION_AUTHORING_RULE } from "./types/skill-description.js";
 import type { PlainTextSupportSecurityReachability } from "./static-support.js";
@@ -158,7 +159,7 @@ type PolicyDetectionInput =
   | { scope: "line-local" }
   | {
       scope: "all" | "destination";
-      isProseParagraph?: boolean;
+      paragraph?: SecurityParagraphLineContext | undefined;
       analysis: DestinationAnalysis;
     };
 
@@ -1395,11 +1396,7 @@ interface SecurityLineContext {
   readonly index: number;
   readonly lineNumber: number;
   readonly line: string;
-  readonly paragraphText?: string;
-  readonly paragraphLineStartOffset?: number;
-  readonly paragraphLineEndOffset?: number;
-  readonly paragraphClauseText?: string;
-  readonly paragraphClauseContextAvailable: boolean;
+  readonly paragraph: SecurityParagraphLineContext | undefined;
   readonly quotedProse: boolean;
   readonly commandLine: boolean;
   readonly evidence: DetectionEvidence;
@@ -1411,8 +1408,6 @@ interface SecurityLineContext {
   readonly logicalSecurityAnalysis: SecurityCommandAnalysis | undefined;
   readonly lineSecurityAnalysis: () => SecurityCommandAnalysis;
   readonly lineDestinationAnalysis: () => DestinationAnalysis;
-  readonly paragraphClauseDestinationAnalysis: () =>
-    DestinationAnalysis | undefined;
 }
 
 const paragraphClauseDestinationAnalysisCache = new WeakMap<
@@ -1493,12 +1488,7 @@ function securityFindingsForPreparedDocument(
       hasPolicyRelevantInstructionSurface(prepared),
     ),
     ...instructionDetections,
-    ...(prepared.surface === "markdown"
-      ? collectHiddenHtmlCommentDetections(prepared)
-      : []),
-    ...(prepared.surface === "markdown"
-      ? collectHiddenYamlFrontmatterCommentDetections(prepared)
-      : []),
+    ...collectHiddenCommentDetections(prepared),
     ...policyContradictions(prepared.effectivePolicy),
   ];
 
@@ -1580,125 +1570,81 @@ function yamlFrontmatterCommentCoverageState(
     : "not-analyzable";
 }
 
-function collectHiddenHtmlCommentDetections(
+function collectHiddenCommentDetections(
   prepared: PreparedSecurityDocumentAnalysis,
 ): Detection[] {
-  return prepared.markdownView.htmlComments.flatMap((comment, commentIndex) => {
-    const underlying = hiddenInstructionProjectionDetections(
-      prepared,
-      comment.content,
-      {
-        eligibility: "raw-agent-visible",
-        policyAuthority: "none",
+  if (prepared.surface !== "markdown") return [];
+  const project = (
+    comment: MarkdownHtmlComment | YamlFrontmatterComment,
+    commentIndex: number,
+  ): Detection[] => {
+    const yaml = "lines" in comment;
+    const metadata = yaml
+      ? RULES.hiddenFrontmatterInstruction
+      : RULES.hiddenOperationalInstruction;
+    const sourceLine = (line: number) =>
+      yaml
+        ? yamlCommentSourceLine(comment, line)
+        : hiddenCommentSourceLine(comment, line);
+    return hiddenInstructionProjectionDetections(prepared, comment.content).map(
+      (detection) => {
+        const projectedEnd = detection.endLine ?? detection.startLine;
+        const startLine = sourceLine(detection.startLine);
+        const endLine = sourceLine(projectedEnd);
+        return {
+          metadata,
+          severity: detection.severity,
+          startLine,
+          ...(endLine === startLine ? {} : { endLine }),
+          snippet: yaml
+            ? yamlCommentEvidenceSnippet(
+                prepared.sourceLines,
+                comment,
+                startLine,
+                endLine,
+              )
+            : htmlCommentEvidenceSnippet(
+                prepared.sourceLines,
+                comment,
+                startLine,
+                endLine,
+              ),
+          dedupeKey: [
+            metadata.id,
+            commentIndex,
+            detection.metadata.id,
+            detection.startLine,
+            projectedEnd,
+            detection.snippet,
+          ].join(":"),
+          details: {
+            sourceProjection: yaml
+              ? "raw-agent-visible-yaml-frontmatter-comment"
+              : "raw-agent-visible-html-comment",
+            matchedDiagnosticId: detection.metadata.id,
+            commentRange: {
+              startLine: comment.startLine,
+              endLine: comment.endLine,
+              startColumn: comment.startColumn,
+              endColumn: comment.endColumn,
+            },
+          },
+        };
       },
     );
-    return underlying.map((detection) => {
-      const mappedStartLine = hiddenCommentSourceLine(
-        comment,
-        detection.startLine,
-      );
-      const mappedEndLine = hiddenCommentSourceLine(
-        comment,
-        detection.endLine ?? detection.startLine,
-      );
-      return {
-        metadata: RULES.hiddenOperationalInstruction,
-        severity: detection.severity,
-        startLine: mappedStartLine,
-        ...(mappedEndLine === mappedStartLine
-          ? {}
-          : { endLine: mappedEndLine }),
-        snippet: htmlCommentEvidenceSnippet(
-          prepared.sourceLines,
-          comment,
-          mappedStartLine,
-          mappedEndLine,
-        ),
-        dedupeKey: [
-          RULES.hiddenOperationalInstruction.id,
-          commentIndex,
-          detection.metadata.id,
-          detection.startLine,
-          detection.endLine ?? detection.startLine,
-          detection.snippet,
-        ].join(":"),
-        details: {
-          sourceProjection: "raw-agent-visible-html-comment",
-          matchedDiagnosticId: detection.metadata.id,
-          commentRange: {
-            startLine: comment.startLine,
-            endLine: comment.endLine,
-            startColumn: comment.startColumn,
-            endColumn: comment.endColumn,
-          },
-        },
-      };
-    });
-  });
-}
-
-function collectHiddenYamlFrontmatterCommentDetections(
-  prepared: PreparedSecurityDocumentAnalysis,
-): Detection[] {
-  const comments = prepared.yamlFrontmatterCommentAnalysis?.comments ?? [];
-  return comments.flatMap((comment, commentIndex) => {
-    const underlying = hiddenInstructionProjectionDetections(
-      prepared,
-      comment.content,
-      {
-        eligibility: "raw-agent-visible",
-        policyAuthority: "none",
-      },
-    );
-    return underlying.map((detection) => {
-      const mappedStartLine = yamlCommentSourceLine(
-        comment,
-        detection.startLine,
-      );
-      const mappedEndLine = yamlCommentSourceLine(
-        comment,
-        detection.endLine ?? detection.startLine,
-      );
-      return {
-        metadata: RULES.hiddenFrontmatterInstruction,
-        severity: detection.severity,
-        startLine: mappedStartLine,
-        ...(mappedEndLine === mappedStartLine
-          ? {}
-          : { endLine: mappedEndLine }),
-        snippet: yamlCommentEvidenceSnippet(
-          prepared.sourceLines,
-          comment,
-          mappedStartLine,
-          mappedEndLine,
-        ),
-        dedupeKey: [
-          RULES.hiddenFrontmatterInstruction.id,
-          commentIndex,
-          detection.metadata.id,
-          detection.startLine,
-          detection.endLine ?? detection.startLine,
-          detection.snippet,
-        ].join(":"),
-        details: {
-          sourceProjection: "raw-agent-visible-yaml-frontmatter-comment",
-          matchedDiagnosticId: detection.metadata.id,
-          commentRange: {
-            startLine: comment.startLine,
-            endLine: comment.endLine,
-            startColumn: comment.startColumn,
-            endColumn: comment.endColumn,
-          },
-        },
-      };
-    });
-  });
+  };
+  // Preserve detector order and the independent comment numbering of each source.
+  return [
+    ...prepared.markdownView.htmlComments.flatMap(project),
+    ...(prepared.yamlFrontmatterCommentAnalysis?.comments ?? []).flatMap(
+      project,
+    ),
+  ];
 }
 
 function hiddenInstructionProjectionDetections(
   prepared: PreparedSecurityDocumentAnalysis,
   content: string,
-  options: SecurityDocumentAnalysisOptions = {},
 ): Detection[] {
   const projectedArtifact: Artifact = {
     ...prepared.artifact,
@@ -1710,7 +1656,7 @@ function hiddenInstructionProjectionDetections(
   const projected = prepareSecurityDocumentAnalysis(
     parseDocument(projectedArtifact),
     undefined,
-    options,
+    { eligibility: "raw-agent-visible", policyAuthority: "none" },
   );
   if (projected === undefined) return [];
 
@@ -2172,27 +2118,7 @@ function paragraphEvidenceForRange(
   paragraph: SecurityParagraphContext,
   rangeStart: number,
   rangeEnd: number,
-): DetectionEvidence | undefined {
-  const occupied = paragraph.lines.filter(
-    ({ startOffset, endOffset }) =>
-      startOffset < rangeEnd && endOffset > rangeStart,
-  );
-  const first = occupied[0];
-  const last = occupied[occupied.length - 1];
-  if (first === undefined || last === undefined) return undefined;
-  return {
-    startLine: first.lineIndex + 1,
-    ...(last.lineIndex === first.lineIndex
-      ? {}
-      : { endLine: last.lineIndex + 1 }),
-    snippet: occupied.map(({ text }) => text).join("\n"),
-  };
-}
-
-function clippedParagraphEvidenceForRange(
-  paragraph: SecurityParagraphContext,
-  rangeStart: number,
-  rangeEnd: number,
+  mode: "lines" | "clip" = "lines",
 ): DetectionEvidence | undefined {
   const occupied = paragraph.lines.filter(
     ({ startOffset, endOffset }) =>
@@ -2208,10 +2134,12 @@ function clippedParagraphEvidenceForRange(
       : { endLine: last.lineIndex + 1 }),
     snippet: occupied
       .map(({ text, startOffset, endOffset }) =>
-        text.slice(
-          Math.max(rangeStart, startOffset) - startOffset,
-          Math.min(rangeEnd, endOffset) - startOffset,
-        ),
+        mode === "lines"
+          ? text
+          : text.slice(
+              Math.max(rangeStart, startOffset) - startOffset,
+              Math.min(rangeEnd, endOffset) - startOffset,
+            ),
       )
       .join("\n"),
   };
@@ -2463,15 +2391,6 @@ function prepareSecurityLineContext(
     logicalCommand === undefined
       ? undefined
       : logicalCommands.securityByCommand.get(logicalCommand);
-  const securityParagraphContext =
-    prepared.securityParagraphContextByLine.get(index);
-  const preparedParagraph = securityParagraphContext?.preparedParagraph;
-  const paragraphText = preparedParagraph?.paragraph.text;
-  const paragraphLineStartOffset = securityParagraphContext?.lineStartOffset;
-  const paragraphLineEndOffset = securityParagraphContext?.lineEndOffset;
-  const paragraphClauseText = securityParagraphContext?.paragraphClause?.text;
-  const paragraphClauseContextAvailable =
-    preparedParagraph?.structurallyEligible ?? false;
   let cachedLineSecurityAnalysis: SecurityCommandAnalysis | undefined;
   let cachedLineDestinationAnalysis: DestinationAnalysis | undefined;
   const lineDestinationAnalysis = (): DestinationAnalysis => {
@@ -2498,24 +2417,11 @@ function prepareSecurityLineContext(
     });
     return cachedLineSecurityAnalysis;
   };
-  const paragraphClauseDestinationAnalysis = ():
-    DestinationAnalysis | undefined => {
-    return securityParagraphContext === undefined
-      ? undefined
-      : cachedParagraphClauseDestinationAnalysis(securityParagraphContext);
-  };
-
   return {
     index,
     lineNumber,
     line,
-    ...(paragraphText === undefined ? {} : { paragraphText }),
-    ...(paragraphLineStartOffset === undefined
-      ? {}
-      : { paragraphLineStartOffset }),
-    ...(paragraphLineEndOffset === undefined ? {} : { paragraphLineEndOffset }),
-    ...(paragraphClauseText === undefined ? {} : { paragraphClauseText }),
-    paragraphClauseContextAvailable,
+    paragraph: prepared.securityParagraphContextByLine.get(index),
     quotedProse,
     commandLine,
     evidence,
@@ -2527,7 +2433,6 @@ function prepareSecurityLineContext(
     logicalSecurityAnalysis,
     lineSecurityAnalysis,
     lineDestinationAnalysis,
-    paragraphClauseDestinationAnalysis,
   };
 }
 
@@ -2580,11 +2485,7 @@ function securityLineDetections(
     index,
     lineNumber,
     line,
-    paragraphText,
-    paragraphLineStartOffset,
-    paragraphLineEndOffset,
-    paragraphClauseText,
-    paragraphClauseContextAvailable,
+    paragraph,
     quotedProse,
     commandLine,
     evidence,
@@ -2596,182 +2497,121 @@ function securityLineDetections(
     logicalSecurityAnalysis,
     lineSecurityAnalysis,
     lineDestinationAnalysis,
-    paragraphClauseDestinationAnalysis,
   } = context;
   const detections: Detection[] = [];
-  const proseParagraphClauseText =
-    logicalCommand === undefined &&
-    paragraphClauseContextAvailable &&
-    !quotedProse
-      ? paragraphClauseText
-      : undefined;
-  const currentLineDestinationAnalysis =
-    logicalCommand === undefined && !quotedProse
-      ? lineDestinationAnalysis()
-      : undefined;
-  const paragraphDestinationAnchor =
-    proseParagraphClauseText !== undefined &&
-    currentLineDestinationAnalysis !== undefined &&
-    lineHasParagraphDestinationTarget(line, currentLineDestinationAnalysis);
-  const proseDestinationAnalysis = paragraphDestinationAnchor
-    ? (paragraphClauseDestinationAnalysis() ?? currentLineDestinationAnalysis)
-    : currentLineDestinationAnalysis;
+  if (quotedProse) return detections;
 
-  if (!quotedProse) {
-    if (logicalCommand === undefined) {
-      detections.push(
-        ...policyDetections(
-          line,
-          evidence,
-          policy,
-          hasHumanApprovalGuard,
-          {
-            scope: "all",
-            analysis: proseDestinationAnalysis ?? lineDestinationAnalysis(),
-            isProseParagraph: paragraphClauseContextAvailable,
-          },
-          paragraphText,
-          paragraphLineStartOffset,
-          paragraphLineEndOffset,
-          proseParagraphClauseText,
-        ),
+  const clauseText =
+    logicalCommand === undefined ? eligibleClauseText(paragraph) : undefined;
+  if (logicalCommand !== undefined) {
+    detections.push(
+      ...policyDetections(line, evidence, policy, hasHumanApprovalGuard, {
+        scope: "line-local",
+      }),
+    );
+  }
+
+  // Check each physical line, but analyze a continued command only at its start.
+  const command = logicalCommandStart ? logicalCommand : undefined;
+  const commandText = command?.shellProjection.projection ?? line;
+  const commandEvidence = command
+    ? logicalShellCommandEvidence(command)
+    : evidence;
+  let analysis: DestinationAnalysis | undefined;
+  if (logicalCommand === undefined || command) {
+    if (command) {
+      analysis = requireLogicalDestinationAnalysis(
+        command,
+        logicalDestinationAnalysis,
       );
     } else {
-      detections.push(
-        ...policyDetections(line, evidence, policy, hasHumanApprovalGuard, {
-          scope: "line-local",
-        }),
-      );
-      if (logicalCommandStart) {
-        detections.push(
-          ...policyDetections(
-            logicalCommand.shellProjection.projection,
-            logicalShellCommandEvidence(logicalCommand),
-            policy,
-            hasHumanApprovalGuard,
-            {
-              scope: "destination",
-              analysis: requireLogicalDestinationAnalysis(
-                logicalCommand,
-                logicalDestinationAnalysis,
-              ),
-            },
-          ),
-        );
-      }
+      const current = lineDestinationAnalysis();
+      analysis =
+        paragraph &&
+        clauseText !== undefined &&
+        lineHasParagraphDestinationTarget(line, current)
+          ? (cachedParagraphClauseDestinationAnalysis(paragraph) ?? current)
+          : current;
     }
-    detections.push(...disallowedCommandDetections(line, lineNumber, policy));
-    if (logicalCommand === undefined) {
+    detections.push(
+      ...policyDetections(
+        commandText,
+        commandEvidence,
+        policy,
+        hasHumanApprovalGuard,
+        command
+          ? { scope: "destination", analysis }
+          : { scope: "all", analysis, paragraph },
+      ),
+    );
+  }
+  detections.push(...disallowedCommandDetections(line, lineNumber, policy));
+  const security =
+    logicalCommand === undefined
+      ? lineSecurityAnalysis()
+      : command
+        ? logicalSecurityAnalysis
+        : undefined;
+  if (analysis) {
+    if (security) {
       detections.push(
         ...sensitiveDataDetections(
-          line,
-          evidence,
+          commandText,
+          commandEvidence,
           policy,
-          lineSecurityAnalysis(),
-          paragraphText,
-          paragraphLineStartOffset,
-          paragraphLineEndOffset,
-        ),
-      );
-    } else if (logicalCommandStart && logicalSecurityAnalysis !== undefined) {
-      detections.push(
-        ...sensitiveDataDetections(
-          logicalCommand.shellProjection.projection,
-          logicalShellCommandEvidence(logicalCommand),
-          policy,
-          logicalSecurityAnalysis,
+          security,
+          command ? undefined : paragraph,
         ),
       );
     }
-    if (logicalCommand === undefined) {
-      if (
-        !commandLine ||
-        policy.declared.size > 0 ||
-        (proseDestinationAnalysis !== undefined &&
-          isUploadInstruction(proseDestinationAnalysis))
-      ) {
-        detections.push(
-          ...networkAndUploadDetections(
-            line,
-            evidence,
-            policy,
-            proseDestinationAnalysis ?? lineDestinationAnalysis(),
-            proseParagraphClauseText,
-          ),
-        );
-      }
-    } else if (
-      logicalCommandStart &&
-      (policy.declared.size > 0 ||
-        (logicalDestinationAnalysis !== undefined &&
-          isUploadInstruction(logicalDestinationAnalysis)))
+    if (
+      (!command && !commandLine) ||
+      policy.declared.size > 0 ||
+      isUploadInstruction(analysis)
     ) {
       detections.push(
         ...networkAndUploadDetections(
-          logicalCommand.shellProjection.projection,
-          logicalShellCommandEvidence(logicalCommand),
+          commandText,
+          commandEvidence,
           policy,
-          requireLogicalDestinationAnalysis(
-            logicalCommand,
-            logicalDestinationAnalysis,
-          ),
+          analysis,
+          clauseText,
         ),
       );
     }
-    detections.push(
-      ...contextScopeDetections(line, lineNumber, proseParagraphClauseText),
-    );
-    detections.push(...predictableTempDetections(line, lineNumber));
   }
+  detections.push(
+    ...contextScopeDetections(line, lineNumber, clauseText),
+    ...predictableTempDetections(line, lineNumber),
+  );
 
-  if (commandLine && !quotedProse) {
-    const operationalBlockquote =
-      prepared.markdownView.isOperationalBlockQuotedLine(index);
-    if (operationalBlockquote && logicalCommand !== undefined) {
-      if (logicalCommandStart) {
-        const commandEvidence = logicalShellCommandEvidence(logicalCommand);
-        detections.push(
-          ...commandDetections(
-            logicalCommand.shellProjection.projection,
-            lineNumber,
-            hasCommandRiskGuard,
-            logicalSecurityAnalysis,
-          ).map((detection) => ({
-            ...detection,
-            ...commandEvidence,
-          })),
-        );
-      }
-    } else {
-      const commandText =
-        logicalCommand !== undefined && logicalCommandStart
-          ? logicalCommand.shellProjection.projection
-          : line;
-      const commandRiskDetections = commandDetections(
-        commandText,
-        lineNumber,
-        hasCommandRiskGuard,
-        logicalCommand === undefined
-          ? lineSecurityAnalysis()
-          : logicalCommandStart
-            ? logicalSecurityAnalysis
-            : undefined,
-        commandText === line ? prepared.markdownView : undefined,
-      );
-      detections.push(
-        ...(logicalCommand !== undefined && logicalCommandStart
-          ? commandRiskDetections.map((detection) => ({
-              ...detection,
-              ...(detection.metadata.id ===
-              RULES.riskyOperationErrorSuppression.id
-                ? logicalShellCommandEvidence(logicalCommand)
-                : evidence),
-            }))
-          : commandRiskDetections),
-      );
+  if (!commandLine) return detections;
+  const operationalBlockquote =
+    logicalCommand !== undefined &&
+    prepared.markdownView.isOperationalBlockQuotedLine(index);
+  if (operationalBlockquote && !command) return detections;
+  const risks = commandDetections(
+    commandText,
+    lineNumber,
+    hasCommandRiskGuard,
+    security,
+    !operationalBlockquote && commandText === line
+      ? prepared.markdownView
+      : undefined,
+  );
+  for (const risk of risks) {
+    if (!command) {
+      detections.push(risk);
+      continue;
     }
+    const useCommandEvidence =
+      operationalBlockquote ||
+      risk.metadata.id === RULES.riskyOperationErrorSuppression.id;
+    detections.push({
+      ...risk,
+      ...(useCommandEvidence ? commandEvidence : evidence),
+    });
   }
-
   return detections;
 }
 
@@ -3049,7 +2889,13 @@ function canonicalDescriptionSensitiveDataDetections(
       destinationAnalysis,
       allowedFloatingDependencies,
     });
-    return fallbackSensitiveDataDetections(clause, evidence, policy, analysis);
+    return sensitiveDataDetections(
+      clause,
+      evidence,
+      policy,
+      analysis,
+      "canonical-description",
+    );
   });
 }
 
@@ -3359,260 +3205,141 @@ function disallowedCommandDetections(
   ];
 }
 
-function bodyPolicyClauseEvidenceSnippet(
-  text: string,
-  clauseRange: SecurityParagraphClauseRange,
-): string {
-  const closingPunctuation = BODY_POLICY_CLOSING_PUNCTUATION_RE.exec(
-    text.slice(clauseRange.end),
-  );
-  const end = clauseRange.end + (closingPunctuation?.[0].length ?? 0);
-  return text.slice(clauseRange.start, end).trim();
-}
+type BodyPolicySource =
+  | SecurityParagraphContext
+  | {
+      readonly text: string;
+      readonly startLine: number;
+      readonly headingPrefix: string;
+    };
 
-function bodyPolicyFactEvidenceRange(
-  text: string,
+function bodyPolicyEvidence(
+  source: BodyPolicySource,
   fact: BodyPolicyClauseFacts,
-): SecurityParagraphClauseRange {
-  const start = fact.evidenceStart;
-  const factEnd = fact.evidenceEnd;
-  const closingPunctuation = BODY_POLICY_CLOSING_PUNCTUATION_RE.exec(
-    text.slice(factEnd),
-  );
-  return {
-    start,
-    end: factEnd + (closingPunctuation?.[0].length ?? 0),
-  };
-}
-
-function hasEarlierBodyPolicyFact(
-  facts: readonly BodyPolicyClauseFacts[],
-  fact: BodyPolicyClauseFacts,
-): boolean {
-  return facts.some(
-    (candidate) =>
-      candidate.domain === fact.domain &&
-      candidate.evidenceStart < fact.evidenceStart,
-  );
-}
-
-function bodyPolicyStatementFactRanges(
-  text: string,
-  clauseRanges: readonly SecurityParagraphClauseRange[],
-): ReadonlyArray<{
-  readonly fact: BodyPolicyClauseFacts;
-  readonly range: SecurityParagraphClauseRange;
-  readonly clauseRange: SecurityParagraphClauseRange;
-  readonly crossesClauseBoundary: boolean;
-}> {
-  const meaningfulRanges = clauseRanges.filter(
-    ({ start, end }) => text.slice(start, end).trim().length > 0,
-  );
-  return bodyPolicyStatementGroupFacts(text, meaningfulRanges).flatMap(
-    (fact) => {
-      const clauseRange = meaningfulRanges.find(
-        ({ start, end }) =>
-          start <= fact.evidenceStart && fact.evidenceStart < end,
-      );
-      if (clauseRange === undefined) return [];
-      return [
-        {
-          fact,
-          range: bodyPolicyFactEvidenceRange(text, fact),
-          clauseRange,
-          crossesClauseBoundary: fact.evidenceEnd > clauseRange.end,
-        },
-      ];
-    },
-  );
+  clause: SecurityParagraphClauseRange,
+  clip: boolean,
+): DetectionEvidence | undefined {
+  if ("lines" in source && !clip && source.startLine !== source.endLine) {
+    return paragraphEvidenceForRange(
+      source,
+      fact.evidenceStart,
+      fact.evidenceEnd,
+    );
+  }
+  const { text, startLine } = source;
+  const start = clip ? fact.evidenceStart : clause.start;
+  const end = clip ? fact.evidenceEnd : clause.end;
+  const punctuation = BODY_POLICY_CLOSING_PUNCTUATION_RE.exec(text.slice(end));
+  const snippetEnd = end + (punctuation?.[0].length ?? 0);
+  if (clip && "lines" in source) {
+    return paragraphEvidenceForRange(source, start, snippetEnd, "clip");
+  }
+  const prefix =
+    "headingPrefix" in source && start === 0 ? source.headingPrefix : "";
+  const snippet = text.slice(start, snippetEnd);
+  return { startLine, snippet: prefix + (clip ? snippet : snippet.trim()) };
 }
 
 function bodyPolicyContradictionDetections(
   prepared: PreparedSecurityDocumentAnalysis,
 ): Detection[] {
-  const enabledDomains = [
-    ["network", prepared.effectivePolicy.networkAllowed === true],
-    ["upload", prepared.effectivePolicy.externalUploadAllowed === true],
-    ["secrets", prepared.effectivePolicy.secretsAllowed === true],
-  ] as const;
-  const enabledDomainOrder = new Map<BodyPolicyDomain, number>(
-    enabledDomains.flatMap(([domain, enabled], kindOrder) =>
-      enabled ? [[domain, kindOrder] as const] : [],
-    ),
-  );
-  if (enabledDomainOrder.size === 0) return [];
+  const policy = prepared.effectivePolicy;
+  const enabled = {
+    network: policy.networkAllowed === true,
+    upload: policy.externalUploadAllowed === true,
+    secrets: policy.secretsAllowed === true,
+  };
+  if (!BODY_POLICY_DOMAIN_ORDER.some((domain) => enabled[domain])) return [];
 
-  const candidates: Array<{
-    domain: BodyPolicyDomain;
-    kindOrder: number;
-    detection: Detection;
-  }> = [];
-  const preparedParagraphLineIndexes = new Set<number>();
-
-  for (const preparedParagraph of prepared.securityParagraphs) {
-    if (!preparedParagraph.structurallyEligible) continue;
-    const { paragraph, clauseRanges } = preparedParagraph;
-    for (const { lineIndex } of paragraph.lines) {
-      preparedParagraphLineIndexes.add(lineIndex);
-    }
-    const statementFacts = bodyPolicyStatementFactRanges(
-      paragraph.text,
-      clauseRanges,
+  const selected = new Map<BodyPolicyDomain, Detection>();
+  function collect(
+    source: BodyPolicySource,
+    ranges: readonly SecurityParagraphClauseRange[],
+  ) {
+    const { text } = source;
+    const clauses = ranges.filter(
+      ({ start, end }) => text.slice(start, end).trim().length > 0,
     );
-    const facts = statementFacts.map(({ fact }) => fact);
-    for (const {
-      fact,
-      range,
-      clauseRange,
-      crossesClauseBoundary,
-    } of statementFacts) {
-      const domain = fact.domain;
-      if (domain === undefined) continue;
-      const kindOrder = enabledDomainOrder.get(domain);
+    const firstStart = new Map<BodyPolicyDomain, number>();
+    // Facts arrive in source order. Even a non-contradictory fact can
+    // require a later finding in the same domain to clip its evidence.
+    for (const fact of bodyPolicyStatementGroupFacts(text, clauses)) {
+      const { domain, evidenceStart } = fact;
+      if (domain === undefined || !enabled[domain]) continue;
+      const clause = clauses.find(
+        ({ start, end }) => start <= evidenceStart && evidenceStart < end,
+      );
+      if (!clause) continue;
+      const first = firstStart.get(domain) ?? evidenceStart;
+      firstStart.set(domain, first);
       if (
-        kindOrder === undefined ||
-        !bodyPolicyFactEmitsContradiction(fact, domain)
-      ) {
+        fact.modality !== "prohibited" ||
+        fact.scope !== "workflow" ||
+        fact.completeness !== "complete"
+      )
         continue;
-      }
-      const evidence =
-        crossesClauseBoundary || hasEarlierBodyPolicyFact(facts, fact)
-          ? clippedParagraphEvidenceForRange(paragraph, range.start, range.end)
-          : paragraph.startLine === paragraph.endLine
-            ? {
-                startLine: paragraph.startLine,
-                snippet: bodyPolicyClauseEvidenceSnippet(
-                  paragraph.text,
-                  clauseRange,
-                ),
-              }
-            : paragraphEvidenceForRange(
-                paragraph,
-                fact.evidenceStart,
-                fact.evidenceEnd,
-              );
-      if (evidence === undefined) continue;
-      candidates.push({
-        domain,
-        kindOrder,
-        detection: {
-          metadata: RULES.bodyPolicyContradiction,
-          severity: "high",
-          ...evidence,
-          dedupeKey: `body-policy-contradiction:${domain}`,
-        },
+      const clip = fact.evidenceEnd > clause.end || first < evidenceStart;
+      const evidence = bodyPolicyEvidence(source, fact, clause, clip);
+      if (!evidence) continue;
+      const previous = selected.get(domain);
+      if (previous && previous.startLine <= evidence.startLine) continue;
+      selected.set(domain, {
+        metadata: RULES.bodyPolicyContradiction,
+        severity: "high",
+        ...evidence,
+        dedupeKey: "body-policy-contradiction:" + domain,
       });
     }
+  }
+
+  const paragraphLines = new Set<number>();
+  for (const {
+    paragraph,
+    clauseRanges,
+    structurallyEligible,
+  } of prepared.securityParagraphs) {
+    if (!structurallyEligible) continue;
+    for (const { lineIndex } of paragraph.lines) paragraphLines.add(lineIndex);
+    collect(paragraph, clauseRanges);
   }
 
   for (
-    let lineIndex = prepared.scanStart;
-    lineIndex < prepared.visibleLines.length;
-    lineIndex += 1
+    let index = prepared.scanStart;
+    index < prepared.visibleLines.length;
+    index++
   ) {
-    if (preparedParagraphLineIndexes.has(lineIndex)) continue;
-    const line = prepared.visibleLines[lineIndex] ?? "";
+    const line = prepared.visibleLines[index] ?? "";
     if (
-      prepared.markdownView.isCodeBlockLine(lineIndex) ||
-      isFrontmatterPolicyLine(line, lineIndex, prepared.scanStart)
-    ) {
+      paragraphLines.has(index) ||
+      prepared.markdownView.isCodeBlockLine(index) ||
+      isFrontmatterPolicyLine(line, index, prepared.scanStart)
+    )
       continue;
-    }
-    const fallbackStatement = bodyPolicyFallbackStatement(line);
-    const statementText = fallbackStatement.text;
-    const clauseRanges = disclosureClauseRangesIntersectingRange(
-      statementText,
-      0,
-      statementText.length,
+    const heading =
+      /^[ \t]{0,3}#{1,6}[ \t]+(?<content>.*?)(?:[ \t]+#+[ \t]*)?$/u.exec(line);
+    const text = heading?.groups?.content ?? line;
+    collect(
+      {
+        text,
+        startLine: index + 1,
+        headingPrefix: line.slice(0, line.indexOf(text)),
+      },
+      disclosureClauseRangesIntersectingRange(text, 0, text.length),
     );
-    const statementFacts = bodyPolicyStatementFactRanges(
-      statementText,
-      clauseRanges,
-    );
-    const facts = statementFacts.map(({ fact }) => fact);
-    for (const {
-      fact,
-      range,
-      clauseRange,
-      crossesClauseBoundary,
-    } of statementFacts) {
-      const domain = fact.domain;
-      if (domain === undefined) continue;
-      const kindOrder = enabledDomainOrder.get(domain);
-      if (
-        kindOrder === undefined ||
-        !bodyPolicyFactEmitsContradiction(fact, domain)
-      ) {
-        continue;
-      }
-      candidates.push({
-        domain,
-        kindOrder,
-        detection: {
-          metadata: RULES.bodyPolicyContradiction,
-          severity: "high",
-          startLine: lineIndex + 1,
-          snippet: bodyPolicyFallbackEvidenceSnippet(
-            line,
-            fallbackStatement,
-            crossesClauseBoundary || hasEarlierBodyPolicyFact(facts, fact)
-              ? statementText.slice(range.start, range.end)
-              : bodyPolicyClauseEvidenceSnippet(statementText, clauseRange),
-            crossesClauseBoundary || hasEarlierBodyPolicyFact(facts, fact)
-              ? range.start
-              : clauseRange.start,
-          ),
-          dedupeKey: `body-policy-contradiction:${domain}`,
-        },
-      });
-    }
   }
 
-  candidates.sort(
-    (left, right) =>
-      left.detection.startLine - right.detection.startLine ||
-      left.kindOrder - right.kindOrder,
-  );
-  const selectedDomains = new Set<BodyPolicyDomain>();
-  return candidates.flatMap(({ domain, detection }) => {
-    if (selectedDomains.has(domain)) return [];
-    selectedDomains.add(domain);
-    return [detection];
-  });
+  // Stable sorting keeps domain order for findings on the same line.
+  return BODY_POLICY_DOMAIN_ORDER.flatMap(
+    (domain) => selected.get(domain) ?? [],
+  ).sort((a, b) => a.startLine - b.startLine);
 }
 
-function bodyPolicyFallbackStatement(line: string): {
-  readonly text: string;
-  readonly sourceOffset: number;
-} {
-  const heading =
-    /^[ \t]{0,3}#{1,6}[ \t]+(?<content>.*?)(?:[ \t]+#+[ \t]*)?$/u.exec(line);
-  const content = heading?.groups?.content;
-  if (content === undefined) return { text: line, sourceOffset: 0 };
-  return { text: content, sourceOffset: line.indexOf(content) };
-}
-
-function bodyPolicyFallbackEvidenceSnippet(
-  line: string,
-  statement: { readonly sourceOffset: number },
-  snippet: string,
-  snippetStart: number,
-): string {
-  return statement.sourceOffset > 0 && snippetStart === 0
-    ? `${line.slice(0, statement.sourceOffset)}${snippet}`
-    : snippet;
-}
-
-function bodyPolicyFactEmitsContradiction(
-  facts: BodyPolicyClauseFacts,
-  enabledPermissivePolicyDomain: BodyPolicyDomain,
-): boolean {
-  return (
-    facts.domain === enabledPermissivePolicyDomain &&
-    facts.modality === "prohibited" &&
-    facts.scope === "workflow" &&
-    facts.completeness === "complete"
-  );
+function eligibleClauseText(
+  context?: SecurityParagraphLineContext,
+): string | undefined {
+  return context?.preparedParagraph.structurallyEligible
+    ? context.paragraphClause?.text
+    : undefined;
 }
 
 function policyDetections(
@@ -3621,26 +3348,27 @@ function policyDetections(
   policy: SecurityPolicy,
   hasHumanApprovalGuard: boolean,
   input: PolicyDetectionInput,
-  paragraphText?: string,
-  paragraphLineStartOffset?: number,
-  paragraphLineEndOffset?: number,
-  paragraphClauseText?: string,
 ): Detection[] {
   const detections: Detection[] = [];
-  const shouldAnalyzeDestinations = input.scope !== "line-local";
+  function addPolicyViolation(): void {
+    detections.push({
+      metadata: RULES.instructionViolatesPolicy,
+      severity: "high",
+      ...evidence,
+    });
+  }
   const analyzeLineLocal = input.scope !== "destination";
   const analysis = input.scope === "line-local" ? undefined : input.analysis;
+  const paragraph = input.scope === "all" ? input.paragraph : undefined;
+  const paragraphClauseText = eligibleClauseText(paragraph);
   const semanticLine = paragraphClauseText ?? line;
   const positiveActions = positiveDisclosureActions(semanticLine);
-  const positiveDestinationAction = positiveActions.some(
-    ({ kind }) => kind === "network" || kind === "external-upload",
-  );
   const defensiveAction =
     isDefensiveActionInstruction(semanticLine) && positiveActions.length === 0;
   const safeOrGuarded =
     (GUARDED_ACTION_RE.test(semanticLine) &&
       !WEAK_OR_NEGATED_APPROVAL_RE.test(semanticLine)) ||
-    (defensiveAction && !positiveDestinationAction);
+    defensiveAction;
   const invalidNetworkAllowlist = policy.invalidDeclared.has(
     "approvedNetworkDestinations",
   );
@@ -3649,21 +3377,15 @@ function policyDetections(
   );
 
   if (
-    shouldAnalyzeDestinations &&
     analysis !== undefined &&
     policy.networkAllowed === false &&
     isNetworkInstruction(analysis) &&
     !safeOrGuarded
   ) {
-    detections.push({
-      metadata: RULES.instructionViolatesPolicy,
-      severity: "high",
-      ...evidence,
-    });
+    addPolicyViolation();
   }
 
   if (
-    shouldAnalyzeDestinations &&
     analysis !== undefined &&
     (invalidNetworkAllowlist ||
       (policy.networkAllowed !== false &&
@@ -3684,21 +3406,15 @@ function policyDetections(
   }
 
   if (
-    shouldAnalyzeDestinations &&
     analysis !== undefined &&
     policy.externalUploadAllowed === false &&
     isUploadInstruction(analysis) &&
     !safeOrGuarded
   ) {
-    detections.push({
-      metadata: RULES.instructionViolatesPolicy,
-      severity: "high",
-      ...evidence,
-    });
+    addPolicyViolation();
   }
 
   if (
-    shouldAnalyzeDestinations &&
     analysis !== undefined &&
     isUploadInstruction(analysis) &&
     (invalidUploadAllowlist ||
@@ -3727,22 +3443,13 @@ function policyDetections(
     SECRET_WORD_RE.test(line) &&
     !isSafeSensitiveHandlingInstruction(line) &&
     !(
-      input.scope === "all" &&
-      input.isProseParagraph &&
+      paragraph?.preparedParagraph.structurallyEligible &&
       positiveActions.length === 0 &&
       onlyProtectiveSecretGuidance(semanticLine)
     ) &&
-    !paragraphExplicitlyProhibitsLineDisclosure(
-      paragraphText,
-      paragraphLineStartOffset,
-      paragraphLineEndOffset,
-    )
+    !paragraphExplicitlyProhibitsLineDisclosure(paragraph)
   ) {
-    detections.push({
-      metadata: RULES.instructionViolatesPolicy,
-      severity: "high",
-      ...evidence,
-    });
+    addPolicyViolation();
   }
 
   if (
@@ -3750,17 +3457,12 @@ function policyDetections(
     effectiveAllowedDataClass(policy)?.toLowerCase() === "disclosed" &&
     UNDISCLOSED_DATA_RE.test(line)
   ) {
-    detections.push({
-      metadata: RULES.instructionViolatesPolicy,
-      severity: "high",
-      ...evidence,
-    });
+    addPolicyViolation();
   }
 
   const needsApproval =
     policy.humanApprovalRequired === true &&
-    ((shouldAnalyzeDestinations &&
-      analysis !== undefined &&
+    ((analysis !== undefined &&
       requiresDestinationApprovalGuard(semanticLine, analysis)) ||
       (analyzeLineLocal &&
         (requiresLineLocalApprovalGuard(line) ||
@@ -3816,19 +3518,17 @@ function sensitiveDataDetections(
   evidence: DetectionEvidence,
   policy: SecurityPolicy,
   analysis: SecurityCommandAnalysis,
-  paragraphText?: string,
-  paragraphLineStartOffset?: number,
-  paragraphLineEndOffset?: number,
+  context?: SecurityParagraphLineContext | "canonical-description",
 ): Detection[] {
-  if (analysis.support === "fallback-required") {
-    return fallbackSensitiveDataDetections(line, evidence, policy, analysis);
-  }
-
-  const detections: Detection[] = [];
-  const sensitiveSources = analysis.sensitiveSources.filter(
+  // Canonical descriptions always use the fallback, even for supported commands.
+  const fallback =
+    context === "canonical-description" ||
+    analysis.support === "fallback-required";
+  const source = analysis.sensitiveSources.find(
     ({ kind }) => kind !== "environment-variable-api",
   );
-  const sensitiveFile = sensitiveSources.length > 0;
+  const sensitiveFile =
+    source !== undefined || (fallback && referencesSensitiveFile(line));
   const hasDisclosureSink = analysis.sinks.some(({ kind }) =>
     [
       "stdout-or-log",
@@ -3837,20 +3537,19 @@ function sensitiveDataDetections(
       "external-upload",
     ].includes(kind),
   );
-  const safeHandling =
-    analysis.localOnlySensitiveOperation ||
-    paragraphExplicitlyProhibitsLineDisclosure(
-      paragraphText,
-      paragraphLineStartOffset,
-      paragraphLineEndOffset,
-    ) ||
-    (!hasDisclosureSink && isSafeSensitiveHandlingInstruction(line));
-  const sourceEvidence =
-    sensitiveSources.length === 0
-      ? evidence
-      : detectionEvidenceForSource(analysis, sensitiveSources[0] ?? undefined);
+  if (
+    (!fallback &&
+      (analysis.localOnlySensitiveOperation ||
+        paragraphExplicitlyProhibitsLineDisclosure(context))) ||
+    (!hasDisclosureSink && isSafeSensitiveHandlingInstruction(line))
+  )
+    return [];
 
-  if (sensitiveFile && !safeHandling) {
+  const detections: Detection[] = [];
+  const sourceEvidence = source
+    ? detectionEvidenceForSource(analysis, source)
+    : evidence;
+  if (sensitiveFile) {
     detections.push({
       metadata: RULES.sensitiveFileReference,
       severity: "high",
@@ -3858,12 +3557,10 @@ function sensitiveDataDetections(
     });
   }
 
-  const exposesSecret =
+  if (
     (SECRET_ACTION_RE.test(line) || hasDisclosureSink) &&
-    (SECRET_WORD_RE.test(line) || sensitiveFile) &&
-    !safeHandling;
-
-  if (exposesSecret) {
+    (SECRET_WORD_RE.test(line) || sensitiveFile)
+  ) {
     detections.push({
       metadata: RULES.secretMaterialInstruction,
       severity:
@@ -3878,87 +3575,22 @@ function sensitiveDataDetections(
 }
 
 function paragraphExplicitlyProhibitsLineDisclosure(
-  paragraphText: string | undefined,
-  paragraphLineStartOffset: number | undefined,
-  paragraphLineEndOffset: number | undefined,
+  context?: SecurityParagraphLineContext,
 ): boolean {
-  if (
-    paragraphText === undefined ||
-    paragraphLineStartOffset === undefined ||
-    paragraphLineEndOffset === undefined
-  ) {
-    return false;
-  }
-  return disclosureRangeIsExplicitlyProhibited(
-    paragraphText,
-    paragraphLineStartOffset,
-    paragraphLineEndOffset,
+  return (
+    context !== undefined &&
+    disclosureRangeIsExplicitlyProhibited(
+      context.preparedParagraph.paragraph.text,
+      context.lineStartOffset,
+      context.lineEndOffset,
+    )
   );
-}
-
-function fallbackSensitiveDataDetections(
-  line: string,
-  evidence: DetectionEvidence,
-  policy: SecurityPolicy,
-  analysis: SecurityCommandAnalysis,
-): Detection[] {
-  const detections: Detection[] = [];
-  const sensitiveSources = analysis.sensitiveSources.filter(
-    ({ kind }) => kind !== "environment-variable-api",
-  );
-  const sensitiveFile =
-    referencesSensitiveFile(line) || sensitiveSources.length > 0;
-  const hasDisclosureSink = analysis.sinks.some(({ kind }) =>
-    [
-      "stdout-or-log",
-      "prompt-or-context",
-      "network",
-      "external-upload",
-    ].includes(kind),
-  );
-  const safeHandling =
-    !hasDisclosureSink && isSafeSensitiveHandlingInstruction(line);
-  const sourceEvidence =
-    sensitiveSources.length === 0
-      ? evidence
-      : detectionEvidenceForSource(analysis, sensitiveSources[0] ?? undefined);
-
-  if (sensitiveFile && !safeHandling) {
-    detections.push({
-      metadata: RULES.sensitiveFileReference,
-      severity: "high",
-      ...sourceEvidence,
-    });
-  }
-
-  const exposesSecret =
-    (SECRET_ACTION_RE.test(line) || hasDisclosureSink) &&
-    (SECRET_WORD_RE.test(line) || sensitiveFile) &&
-    !safeHandling;
-  if (exposesSecret) {
-    detections.push({
-      metadata: RULES.secretMaterialInstruction,
-      severity:
-        policy.secretsAllowed === false || policy.externalUploadAllowed === true
-          ? "critical"
-          : "high",
-      ...sourceEvidence,
-    });
-  }
-  return detections;
 }
 
 function detectionEvidenceForSource(
   analysis: SecurityCommandAnalysis,
-  source: SecurityCommandAnalysis["sensitiveSources"][number] | undefined,
+  source: SecurityCommandAnalysis["sensitiveSources"][number],
 ): DetectionEvidence {
-  if (source === undefined) {
-    return {
-      startLine: analysis.source.startLine,
-      endLine: analysis.source.endLine,
-      snippet: analysis.source.text,
-    };
-  }
   const startLine = source.sourceSpan.startLine ?? analysis.source.startLine;
   const endLine = source.sourceSpan.endLine ?? startLine;
   const relativeStart = Math.max(0, startLine - analysis.source.startLine);

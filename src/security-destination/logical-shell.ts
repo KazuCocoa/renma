@@ -112,11 +112,12 @@ export function projectionSpanToSourceSpan(
   };
 }
 
-export function unquotedShellSeparatorSpans(
+function unquotedSpans(
   projection: string,
   bounds: OffsetSpan,
+  matchLength: (index: number) => number,
 ): OffsetSpan[] {
-  const separators: OffsetSpan[] = [];
+  const spans: OffsetSpan[] = [];
   let quote: Quote;
 
   for (let index = bounds.start; index < bounds.end; index += 1) {
@@ -135,61 +136,42 @@ export function unquotedShellSeparatorSpans(
       continue;
     }
 
-    const previous = projection[index - 1];
-    const next = projection[index + 1];
-    const length =
-      character === ";" || character === "|"
-        ? character === "|" && next === "|"
-          ? 2
-          : 1
-        : character === "&" && next === "&"
-          ? 2
-          : character === "&" && next !== ">" && previous !== ">"
-            ? 1
-            : 0;
+    const length = matchLength(index);
     if (length === 0) continue;
-    separators.push({ start: index, end: index + length });
+    spans.push({ start: index, end: index + length });
     index += length - 1;
   }
+  return spans;
+}
 
-  return separators;
+export function unquotedShellSeparatorSpans(
+  projection: string,
+  bounds: OffsetSpan,
+): OffsetSpan[] {
+  return unquotedSpans(projection, bounds, (index) => {
+    const character = projection[index];
+    const next = projection[index + 1];
+    if (character === ";") return 1;
+    if (character === "|") return next === "|" ? 2 : 1;
+    if (character !== "&") return 0;
+    if (next === "&") return 2;
+    return next === ">" || projection[index - 1] === ">" ? 0 : 1;
+  });
 }
 
 export function unquotedCurlNextSpans(
   projection: string,
   bounds: OffsetSpan,
 ): OffsetSpan[] {
-  const boundaries: OffsetSpan[] = [];
-  let quote: Quote;
-
-  for (let index = bounds.start; index < bounds.end; index += 1) {
-    const character = projection[index];
-    if (quote !== undefined) {
-      if (character === quote) quote = undefined;
-      else if (quote === '"' && character === "\\") index += 1;
-      continue;
-    }
-    if (character === "\\") {
-      index += 1;
-      continue;
-    }
-    if (character === "'" || character === '"') {
-      quote = character;
-      continue;
-    }
-    if (!projection.startsWith("--next", index)) continue;
-
-    const before = projection[index - 1];
-    const after = projection[index + "--next".length];
-    const startsToken = index === bounds.start || /\s/u.test(before ?? "");
-    const endsToken =
-      index + "--next".length === bounds.end || /\s/u.test(after ?? "");
-    if (!startsToken || !endsToken) continue;
-    boundaries.push({ start: index, end: index + "--next".length });
-    index += "--next".length - 1;
-  }
-
-  return boundaries;
+  const token = "--next";
+  return unquotedSpans(projection, bounds, (index) => {
+    if (!projection.startsWith(token, index)) return 0;
+    const end = index + token.length;
+    const startsToken =
+      index === bounds.start || /\s/u.test(projection[index - 1] ?? "");
+    const endsToken = end === bounds.end || /\s/u.test(projection[end] ?? "");
+    return startsToken && endsToken ? token.length : 0;
+  });
 }
 
 type LogicalShellContext = {

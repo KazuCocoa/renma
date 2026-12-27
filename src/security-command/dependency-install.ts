@@ -388,6 +388,23 @@ function consumeOrdinaryOption(
   if (attachedShortOption !== undefined) {
     return { nextIndex: optionIndex + 1, supported: true };
   }
+  return consumeNamedOption(
+    tokens,
+    optionIndex,
+    optionsWithValue,
+    optionsWithoutValue,
+  );
+}
+
+// Manager options require the exact name, even for short options like pnpm -F.
+function consumeNamedOption(
+  tokens: readonly ShellToken[],
+  optionIndex: number,
+  optionsWithValue: ReadonlySet<string>,
+  optionsWithoutValue?: ReadonlySet<string>,
+): { nextIndex: number; supported: boolean; evidence?: never } | undefined {
+  const option = tokens[optionIndex];
+  if (option?.kind !== "word") return undefined;
   const equalsAt = option.value.indexOf("=");
   const optionName =
     equalsAt < 0 ? option.value : option.value.slice(0, equalsAt);
@@ -397,11 +414,11 @@ function consumeOrdinaryOption(
           nextIndex: optionIndex + 1,
           supported: equalsAt < option.value.length - 1,
         }
-      : optionsWithoutValue.has(optionName)
+      : optionsWithoutValue?.has(optionName)
         ? { nextIndex: optionIndex + 1, supported: false }
         : undefined;
   }
-  if (optionsWithoutValue.has(optionName)) {
+  if (optionsWithoutValue?.has(optionName)) {
     return { nextIndex: optionIndex + 1, supported: true };
   }
   if (!optionsWithValue.has(optionName)) return undefined;
@@ -431,27 +448,23 @@ function npmDependencyCommand(
     const option = tokens[cursor];
     if (option === undefined || !option.value.startsWith("-")) break;
     sawManagerOption = true;
-    const projection = consumeManagerOption(tokens, cursor, manager);
-    if (projection === undefined) {
-      const command = option.value.includes("=")
+    const projection = consumeNamedOption(
+      tokens,
+      cursor,
+      NPM_MANAGER_OPTION_WITH_VALUE[manager],
+    );
+    if (!projection?.supported) {
+      const canLocateCommand =
+        projection === undefined
+          ? option.value.includes("=")
+          : projection.nextIndex === cursor + 1;
+      const command = canLocateCommand
         ? supportedNpmDependencyCommand(tokens, cursor + 1, manager)
         : undefined;
       return {
         ecosystem: "npm",
         packageManager: manager,
-        ...(command === undefined ? {} : command),
-        supported: false,
-      };
-    }
-    if (!projection.supported) {
-      const command =
-        projection.nextIndex === cursor + 1
-          ? supportedNpmDependencyCommand(tokens, projection.nextIndex, manager)
-          : undefined;
-      return {
-        ecosystem: "npm",
-        packageManager: manager,
-        ...(command === undefined ? {} : command),
+        ...command,
         supported: false,
       };
     }
@@ -628,36 +641,6 @@ function supportedNpmDependencyCommand(
         ? command === "install" || command === "add"
         : command === "add";
   return accepted ? { argumentsStart: commandIndex + 1 } : undefined;
-}
-
-function consumeManagerOption(
-  tokens: readonly ShellToken[],
-  optionIndex: number,
-  manager: NpmPackageManager,
-): { nextIndex: number; supported: boolean } | undefined {
-  const option = tokens[optionIndex];
-  if (option?.kind !== "word") return undefined;
-  const equalsAt = option.value.indexOf("=");
-  const optionName =
-    equalsAt < 0 ? option.value : option.value.slice(0, equalsAt);
-  if (!NPM_MANAGER_OPTION_WITH_VALUE[manager].has(optionName)) {
-    return undefined;
-  }
-  if (equalsAt >= 0) {
-    return {
-      nextIndex: optionIndex + 1,
-      supported: equalsAt < option.value.length - 1,
-    };
-  }
-  const value = tokens[optionIndex + 1];
-  if (
-    value?.kind !== "word" ||
-    value.value.length === 0 ||
-    value.value.startsWith("-")
-  ) {
-    return { nextIndex: optionIndex + 1, supported: false };
-  }
-  return { nextIndex: optionIndex + 2, supported: true };
 }
 
 function dependencyFromSelector(

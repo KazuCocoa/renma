@@ -31,7 +31,6 @@ import type {
 } from "./model.js";
 import { BODY_POLICY_DOMAIN_ORDER } from "./model.js";
 import {
-  outerPrefixSupportsEmbeddedWorkflowSubject,
   prefixClassificationProvidesPolicyContext,
   standalonePolicyPrefixClassification,
 } from "./policy-context.js";
@@ -603,7 +602,7 @@ function directlySupportedPrefixedProhibitionStartsText(text: string): boolean {
       ) {
         return false;
       }
-      return outerPrefixSupportsEmbeddedWorkflowSubject(
+      return prefixClassificationProvidesPolicyContext(
         standalonePolicyPrefixClassification(text.slice(0, candidate.start)),
       );
     }),
@@ -812,7 +811,7 @@ export function supportedWorkflowSubjectInRange(
   const prefixClassification = standalonePolicyPrefixClassification(
     source.slice(0, embeddedSubject.start),
   );
-  if (!outerPrefixSupportsEmbeddedWorkflowSubject(prefixClassification)) {
+  if (!prefixClassificationProvidesPolicyContext(prefixClassification)) {
     return undefined;
   }
   return {
