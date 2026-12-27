@@ -11,7 +11,11 @@ import {
 import { formatVersionedJsonDocument } from "../report.js";
 import type { Diagnostic } from "../types/diagnostics.js";
 import type { AssetOwnership } from "../types/governance.js";
-import { joinMarkdownLines, tableText } from "../renderers/graph-format.js";
+import {
+  appendDiagnostics,
+  joinMarkdownLines,
+  tableText,
+} from "../renderers/graph-format.js";
 import { formatMarkdownInlineCode } from "../renderers/markdown-inline-code.js";
 
 type OwnershipFormat = "json" | "markdown";
@@ -204,13 +208,7 @@ export function formatOwnershipMarkdown(report: OwnershipReport): string {
     appendOwnershipAssets(lines, report.ownedAssetList);
   }
 
-  if (report.diagnostics && report.diagnostics.length > 0) {
-    lines.push("", "## Diagnostics", "");
-    for (const diagnostic of report.diagnostics) {
-      const path = diagnostic.path ? `${diagnostic.path}: ` : "";
-      lines.push(`- ${diagnostic.severity}: ${path}${diagnostic.message}`);
-    }
-  }
+  appendDiagnostics(lines, report.diagnostics, "markdown");
 
   return joinMarkdownLines(lines);
 }

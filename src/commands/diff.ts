@@ -1,3 +1,4 @@
+import { formatDiscoveryChanges } from "../renderers/discovery-diff.js";
 import type { AssetOwnership } from "../types/governance.js";
 import { formatExecutableSurfaceChanges } from "../renderers/executable-diff.js";
 import {
@@ -6,7 +7,7 @@ import {
   formatMetadataPolicyChange,
   formatDiagnosticSeverityPolicyChange,
 } from "../renderers/diff-policy.js";
-import { formatInspectionCoverageChange } from "../renderers/inspection-coverage.js";
+import { formatInspectionCoverage } from "../renderers/inspection-coverage.js";
 import { formatSecurityChanges } from "../renderers/security-diff.js";
 import {
   DIFF_DETAIL_LIMIT,
@@ -67,11 +68,7 @@ import {
 import {
   buildSkillDiscoveryDiff,
   SKILL_DISCOVERY_DIFF_SCHEMA_VERSION,
-  type SkillDiscoveryCycleDiff,
   type SkillDiscoveryDiff,
-  type SkillDiscoveryDiffSkill,
-  type SkillDiscoveryRouteChange,
-  type SkillDiscoveryRouteDiffState,
 } from "../skill-discovery-diff.js";
 import type { SkillDiscoveryIndex } from "../skill-discovery.js";
 import {
@@ -835,7 +832,12 @@ function formatDiffMarkdown(report: DiffReportFormatInput): string {
   const metadataPolicy = report.metadataPolicy;
   const diagnosticSeverityPolicy = report.diagnosticSeverityPolicy;
   const discoveryLines = discovery
-    ? ["", ...formatSkillDiscoveryChanges(discovery)]
+    ? [
+        "",
+        "## Skill Discovery Changes",
+        "",
+        ...formatDiscoveryChanges(discovery),
+      ]
     : [];
   const contentChangeSummaryLines =
     report.summary.contentChangedAssets === undefined
@@ -909,23 +911,7 @@ function formatDiffMarkdown(report: DiffReportFormatInput): string {
         ]
       : []),
     "",
-    "## Inspection Coverage",
-    "",
-    `- Expected paths: ${report.inspectionCoverage.from.expectedPathCount} -> ${report.inspectionCoverage.to.expectedPathCount}`,
-    `- Inspected paths: ${report.inspectionCoverage.from.inspectedPathCount} -> ${report.inspectionCoverage.to.inspectedPathCount}`,
-    `- Blocking issues: ${report.inspectionCoverage.from.blockingIssueCount} -> ${report.inspectionCoverage.to.blockingIssueCount}`,
-    `- Regressions: ${report.inspectionCoverage.regressions.length}`,
-    `- Resolved issues: ${report.inspectionCoverage.resolvedIssues.length}`,
-    ...(report.inspectionCoverage.regressions.length > 0
-      ? [
-          "",
-          "### Inspection coverage regressions",
-          "",
-          ...report.inspectionCoverage.regressions.map(
-            (change) => `- ${formatInspectionCoverageChange(change)}`,
-          ),
-        ]
-      : []),
+    ...formatInspectionCoverage(report.inspectionCoverage),
     "",
     "## Catalog",
     "",
@@ -1072,121 +1058,6 @@ function neutralSkillDiscoveryDiff(): SkillDiscoveryDiff {
       resolved: [],
     },
   };
-}
-
-function formatSkillDiscoveryChanges(discovery: SkillDiscoveryDiff): string[] {
-  const lines = [
-    "## Skill Discovery Changes",
-    "",
-    `- Adoption: ${discovery.adoption.from} -> ${discovery.adoption.to}`,
-    `- Coverage: ${discovery.coverage.from} -> ${discovery.coverage.to}`,
-    `- Published entrypoints: +${discovery.publishedEntrypoints.added.length} / -${discovery.publishedEntrypoints.removed.length}`,
-    `- Reachability: +${discovery.reachability.newlyReachable.length} reachable / +${discovery.reachability.newlyNotReached.length} not-reached`,
-    `- Unrouted Skills: +${discovery.unroutedSkills.newlyUnrouted.length} / -${discovery.unroutedSkills.resolvedUnrouted.length}`,
-    `- Routes: +${discovery.routes.added.length} / -${discovery.routes.removed.length} / ${discovery.routes.changed.length} changed`,
-    `- Cyclic components: +${discovery.cycles.added.length} / -${discovery.cycles.resolved.length}`,
-  ];
-  appendDiscoveryDetails(
-    lines,
-    "Added published entrypoints",
-    discovery.publishedEntrypoints.added,
-    formatDiscoverySkill,
-  );
-  appendDiscoveryDetails(
-    lines,
-    "Removed published entrypoints",
-    discovery.publishedEntrypoints.removed,
-    formatDiscoverySkill,
-  );
-  appendDiscoveryDetails(
-    lines,
-    "Newly reachable Skills",
-    discovery.reachability.newlyReachable,
-    formatDiscoverySkill,
-  );
-  appendDiscoveryDetails(
-    lines,
-    "Newly not-reached Skills",
-    discovery.reachability.newlyNotReached,
-    formatDiscoverySkill,
-  );
-  appendDiscoveryDetails(
-    lines,
-    "Newly unrouted Skills",
-    discovery.unroutedSkills.newlyUnrouted,
-    formatDiscoverySkill,
-  );
-  appendDiscoveryDetails(
-    lines,
-    "Resolved unrouted Skills",
-    discovery.unroutedSkills.resolvedUnrouted,
-    formatDiscoverySkill,
-  );
-  appendDiscoveryDetails(
-    lines,
-    "Added routes",
-    discovery.routes.added,
-    formatDiscoveryRoute,
-  );
-  appendDiscoveryDetails(
-    lines,
-    "Removed routes",
-    discovery.routes.removed,
-    formatDiscoveryRoute,
-  );
-  appendDiscoveryDetails(
-    lines,
-    "Changed routes",
-    discovery.routes.changed,
-    formatDiscoveryRouteChange,
-  );
-  appendDiscoveryDetails(
-    lines,
-    "Added cyclic components",
-    discovery.cycles.added,
-    formatDiscoveryCycle,
-  );
-  appendDiscoveryDetails(
-    lines,
-    "Resolved cyclic components",
-    discovery.cycles.resolved,
-    formatDiscoveryCycle,
-  );
-  return lines;
-}
-
-function appendDiscoveryDetails<T>(
-  lines: string[],
-  heading: string,
-  items: readonly T[],
-  render: (item: T) => string,
-): void {
-  if (items.length === 0) return;
-  lines.push("", `### ${heading}`, "");
-  lines.push(
-    ...items.slice(0, DIFF_DETAIL_LIMIT).map((item) => `- ${render(item)}`),
-  );
-  if (items.length > DIFF_DETAIL_LIMIT) {
-    lines.push(
-      `- ${items.length - DIFF_DETAIL_LIMIT} more not shown; see JSON for the full list.`,
-    );
-  }
-}
-
-function formatDiscoverySkill(skill: SkillDiscoveryDiffSkill): string {
-  return `${skill.id} (\`${skill.path}\`)`;
-}
-
-function formatDiscoveryRoute(route: SkillDiscoveryRouteDiffState): string {
-  return `\`${route.sourcePath}\` -> \`${route.normalizedTarget}\` (${route.resolution}, ${route.usable ? "usable" : "unusable"}, ${route.declarationCount} declaration${route.declarationCount === 1 ? "" : "s"})`;
-}
-
-function formatDiscoveryRouteChange(change: SkillDiscoveryRouteChange): string {
-  return `\`${change.identity.sourcePath}\` -> \`${change.identity.normalizedTarget}\`: ${change.changedFields.join(", ")}`;
-}
-
-function formatDiscoveryCycle(cycle: SkillDiscoveryCycleDiff): string {
-  return `${cycle.skillIds.join(", ")}${cycle.selfLoop ? " (self-loop)" : ""}`;
 }
 
 function formatFindingDelta(finding: FindingDelta): string {

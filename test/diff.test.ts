@@ -1317,6 +1317,30 @@ test("buildDiffReport accepts legacy snapshots without Discovery indexes", () =>
   );
 });
 
+test("diff and CI render the same ordered and capped discovery details", () => {
+  const report = buildDiffReport(
+    "/repo",
+    snapshot("base", {}),
+    snapshot("head", {}),
+  );
+  report.discovery.publishedEntrypoints.added = Array.from(
+    { length: 12 },
+    (_, index) => ({
+      id: `skill.${index}`,
+      path: `skills/${index}/SKILL.md`,
+    }),
+  );
+  report.discovery.summary.publishedEntrypointCountDelta = 12;
+  const diff = formatDiff(report, "markdown");
+  const ci = formatCiReport(buildCiReportFromDiff(report), "markdown");
+  const details = (markdown: string) =>
+    markdown.match(/^- Adoption: [\s\S]*?(?=^## )/m)?.[0].trimEnd();
+  assert.match(details(diff) ?? "", /2 more not shown/);
+  assert.equal(details(ci), details(diff));
+  assert.doesNotMatch(diff, /CI review policy/);
+  assert.match(ci, /CI review policy/);
+});
+
 test("formatDiff renders markdown summaries", () => {
   const report = buildDiffReport(
     "/repo",

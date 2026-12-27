@@ -1,11 +1,7 @@
-import { DEFAULT_QUALITY_PROFILE } from "../quality-profile.js";
+import { DIFF_DETAIL_LIMIT, formatPolicyOverflow } from "./diff-format.js";
 
-export const MAX_LIST_ITEMS =
-  DEFAULT_QUALITY_PROFILE.presentation.topSummaryItemCap;
+export const MAX_LIST_ITEMS = DIFF_DETAIL_LIMIT;
 
 export function formatOverflow(length: number): string[] {
-  if (length <= MAX_LIST_ITEMS) return [];
-  return [
-    `- ${length - MAX_LIST_ITEMS} more not shown; see JSON for the full list.`,
-  ];
+  return formatPolicyOverflow(length, 0);
 }

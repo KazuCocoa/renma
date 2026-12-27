@@ -37,6 +37,25 @@ export function singleLine(value: string): string {
   return value.replace(/\r\n?|\n/g, " ");
 }
 
+export function diagnosticText(diagnostic: Diagnostic): string {
+  const path = diagnostic.path ? `${diagnostic.path}: ` : "";
+  return singleLine(`${diagnostic.severity}: ${path}${diagnostic.message}`);
+}
+
+export function appendDiagnostics(
+  lines: string[],
+  diagnostics: readonly Diagnostic[] | undefined,
+  format: "markdown" | "mermaid",
+): void {
+  if (!diagnostics?.length) return;
+  if (format === "mermaid") lines.push("  %% Diagnostics:");
+  else lines.push("", "## Diagnostics", "");
+  const prefix = format === "mermaid" ? "  %% " : "- ";
+  for (const diagnostic of diagnostics) {
+    lines.push(prefix + diagnosticText(diagnostic));
+  }
+}
+
 /** Each array entry is one Markdown line, including any interpolated metadata. */
 export function joinMarkdownLines(lines: readonly string[]): string {
   return `${lines.map(singleLine).join("\n")}\n`;

@@ -1,10 +1,13 @@
-import { formatInspectionCoverageChange } from "../renderers/inspection-coverage.js";
+import { formatInspectionCoverage } from "../renderers/inspection-coverage.js";
 import { formatSecurityChanges } from "../renderers/security-diff.js";
 import {
   formatExecutableSurfaceChanges,
   type CiCompatibleExecutableSurfaceDiff,
 } from "../renderers/ci-executable-surface.js";
-import { formatSkillDiscoverySection } from "../renderers/ci-discovery.js";
+import {
+  formatSkillDiscoverySection,
+  skillDiscoveryChangeCount,
+} from "../renderers/ci-discovery.js";
 import { formatCiPolicySections } from "../renderers/ci-policy.js";
 import { MAX_LIST_ITEMS, formatOverflow } from "../renderers/ci-report-list.js";
 import { formatWritableByEvidence } from "../renderers/writable-by.js";
@@ -873,23 +876,7 @@ function formatCiReportMarkdown(report: CiReportFormatInput): string {
     "",
     ...formatReadinessCheckChanges(report.diff.readiness.checkChanges),
     "",
-    "## Inspection Coverage",
-    "",
-    `- Expected paths: ${inspectionCoverage.from.expectedPathCount} -> ${inspectionCoverage.to.expectedPathCount}`,
-    `- Inspected paths: ${inspectionCoverage.from.inspectedPathCount} -> ${inspectionCoverage.to.inspectedPathCount}`,
-    `- Blocking issues: ${inspectionCoverage.from.blockingIssueCount} -> ${inspectionCoverage.to.blockingIssueCount}`,
-    `- Regressions: ${inspectionCoverage.regressions.length}`,
-    `- Resolved issues: ${inspectionCoverage.resolvedIssues.length}`,
-    ...(inspectionCoverage.regressions.length > 0
-      ? [
-          "",
-          "### Inspection coverage regressions",
-          "",
-          ...inspectionCoverage.regressions.map(
-            (change) => `- ${formatInspectionCoverageChange(change)}`,
-          ),
-        ]
-      : []),
+    ...formatInspectionCoverage(inspectionCoverage),
     ...skillDiscoveryLines,
     "",
     "## Executable Surface Changes",
@@ -1217,25 +1204,6 @@ function formatChangeOverviewLine(
   groups: string[],
 ): string | undefined {
   return groups.length > 0 ? `- ${label}: ${groups.join("; ")}` : undefined;
-}
-
-function skillDiscoveryChangeCount(discovery: SkillDiscoveryDiff): number {
-  const detailedChangeCount =
-    Number(discovery.adoption.changed) +
-    Number(discovery.coverage.changed) +
-    discovery.publishedEntrypoints.added.length +
-    discovery.publishedEntrypoints.removed.length +
-    discovery.reachability.newlyReachable.length +
-    discovery.reachability.newlyNotReached.length +
-    discovery.unroutedSkills.newlyUnrouted.length +
-    discovery.unroutedSkills.resolvedUnrouted.length +
-    discovery.routes.added.length +
-    discovery.routes.removed.length +
-    discovery.routes.changed.length +
-    discovery.cycles.added.length +
-    discovery.cycles.resolved.length;
-  if (detailedChangeCount > 0) return detailedChangeCount;
-  return Object.values(discovery.summary).some((value) => value !== 0) ? 1 : 0;
 }
 
 function countNonZeroNumbers(value: unknown): number {

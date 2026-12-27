@@ -1,15 +1,12 @@
-import type {
-  SkillDiscoveryCycleDiff,
-  SkillDiscoveryDiff,
-  SkillDiscoveryDiffSkill,
-  SkillDiscoveryRouteChange,
-  SkillDiscoveryRouteDiffState,
-} from "../skill-discovery-diff.js";
+import type { SkillDiscoveryDiff } from "../skill-discovery-diff.js";
+import {
+  appendDiscoveryDetails,
+  formatDiscoveryChanges,
+} from "./discovery-diff.js";
 import type {
   SkillDiscoveryCiPolicyEvaluation,
   SkillDiscoveryCiPolicyMatch,
 } from "../skill-discovery-ci-policy.js";
-import { MAX_LIST_ITEMS, formatOverflow } from "./ci-report-list.js";
 
 export function formatSkillDiscoverySection(
   discovery: SkillDiscoveryDiff,
@@ -26,88 +23,14 @@ export function formatSkillDiscoverySection(
       : ["- CI policy effect: none (observation only)"]),
   );
 
-  if (!hasSkillDiscoveryChanges(discovery)) {
+  if (skillDiscoveryChangeCount(discovery) === 0) {
     lines.push("- No Skill Discovery topology changes.");
   } else {
-    lines.push(
-      `- Adoption: ${discovery.adoption.from} -> ${discovery.adoption.to}`,
-      `- Coverage: ${discovery.coverage.from} -> ${discovery.coverage.to}`,
-      `- Published entrypoints: +${discovery.publishedEntrypoints.added.length} / -${discovery.publishedEntrypoints.removed.length}`,
-      `- Reachability: +${discovery.reachability.newlyReachable.length} reachable / +${discovery.reachability.newlyNotReached.length} not-reached`,
-      `- Unrouted Skills: +${discovery.unroutedSkills.newlyUnrouted.length} / -${discovery.unroutedSkills.resolvedUnrouted.length}`,
-      `- Routes: +${discovery.routes.added.length} / -${discovery.routes.removed.length} / ${discovery.routes.changed.length} changed`,
-      `- Cyclic components: +${discovery.cycles.added.length} / -${discovery.cycles.resolved.length}`,
-    );
-    appendSkillDiscoveryDetails(
-      lines,
-      "Added published entrypoints",
-      discovery.publishedEntrypoints.added,
-      formatDiscoverySkill,
-    );
-    appendSkillDiscoveryDetails(
-      lines,
-      "Removed published entrypoints",
-      discovery.publishedEntrypoints.removed,
-      formatDiscoverySkill,
-    );
-    appendSkillDiscoveryDetails(
-      lines,
-      "Newly reachable Skills",
-      discovery.reachability.newlyReachable,
-      formatDiscoverySkill,
-    );
-    appendSkillDiscoveryDetails(
-      lines,
-      "Newly not-reached Skills",
-      discovery.reachability.newlyNotReached,
-      formatDiscoverySkill,
-    );
-    appendSkillDiscoveryDetails(
-      lines,
-      "Newly unrouted Skills",
-      discovery.unroutedSkills.newlyUnrouted,
-      formatDiscoverySkill,
-    );
-    appendSkillDiscoveryDetails(
-      lines,
-      "Resolved unrouted Skills",
-      discovery.unroutedSkills.resolvedUnrouted,
-      formatDiscoverySkill,
-    );
-    appendSkillDiscoveryDetails(
-      lines,
-      "Added routes",
-      discovery.routes.added,
-      formatDiscoveryRoute,
-    );
-    appendSkillDiscoveryDetails(
-      lines,
-      "Removed routes",
-      discovery.routes.removed,
-      formatDiscoveryRoute,
-    );
-    appendSkillDiscoveryDetails(
-      lines,
-      "Changed routes",
-      discovery.routes.changed,
-      formatDiscoveryRouteChange,
-    );
-    appendSkillDiscoveryDetails(
-      lines,
-      "Added cyclic components",
-      discovery.cycles.added,
-      formatDiscoveryCycle,
-    );
-    appendSkillDiscoveryDetails(
-      lines,
-      "Resolved cyclic components",
-      discovery.cycles.resolved,
-      formatDiscoveryCycle,
-    );
+    lines.push(...formatDiscoveryChanges(discovery));
   }
 
   if (policy?.outcome === "warn") {
-    appendSkillDiscoveryDetails(
+    appendDiscoveryDetails(
       lines,
       "CI review policy matches",
       policy.matches,
@@ -158,53 +81,23 @@ function formatSkillDiscoveryPolicyMatch(
   return `${match.id}: ${match.summary}`;
 }
 
-function hasSkillDiscoveryChanges(discovery: SkillDiscoveryDiff): boolean {
-  return (
-    discovery.adoption.changed ||
-    discovery.coverage.changed ||
-    Object.values(discovery.summary).some((value) => value !== 0) ||
-    discovery.publishedEntrypoints.added.length > 0 ||
-    discovery.publishedEntrypoints.removed.length > 0 ||
-    discovery.reachability.newlyReachable.length > 0 ||
-    discovery.reachability.newlyNotReached.length > 0 ||
-    discovery.unroutedSkills.newlyUnrouted.length > 0 ||
-    discovery.unroutedSkills.resolvedUnrouted.length > 0 ||
-    discovery.routes.added.length > 0 ||
-    discovery.routes.removed.length > 0 ||
-    discovery.routes.changed.length > 0 ||
-    discovery.cycles.added.length > 0 ||
-    discovery.cycles.resolved.length > 0
-  );
-}
-
-function appendSkillDiscoveryDetails<T>(
-  lines: string[],
-  heading: string,
-  items: readonly T[],
-  render: (item: T) => string,
-): void {
-  if (items.length === 0) return;
-  lines.push("", `### ${heading}`, "");
-  lines.push(
-    ...items.slice(0, MAX_LIST_ITEMS).map((item) => `- ${render(item)}`),
-    ...formatOverflow(items.length),
-  );
-}
-
-function formatDiscoverySkill(skill: SkillDiscoveryDiffSkill): string {
-  return `${skill.id} (\`${skill.path}\`)`;
-}
-
-function formatDiscoveryRoute(route: SkillDiscoveryRouteDiffState): string {
-  const declarationLabel =
-    route.declarationCount === 1 ? "declaration" : "declarations";
-  return `\`${route.sourcePath}\` -> \`${route.normalizedTarget}\` (${route.resolution}, ${route.usable ? "usable" : "unusable"}, ${route.declarationCount} ${declarationLabel})`;
-}
-
-function formatDiscoveryRouteChange(change: SkillDiscoveryRouteChange): string {
-  return `\`${change.identity.sourcePath}\` -> \`${change.identity.normalizedTarget}\`: ${change.changedFields.join(", ")}`;
-}
-
-function formatDiscoveryCycle(cycle: SkillDiscoveryCycleDiff): string {
-  return `${cycle.skillIds.join(", ")}${cycle.selfLoop ? " (self-loop)" : ""}`;
+export function skillDiscoveryChangeCount(
+  discovery: SkillDiscoveryDiff,
+): number {
+  const detailedChangeCount =
+    Number(discovery.adoption.changed) +
+    Number(discovery.coverage.changed) +
+    discovery.publishedEntrypoints.added.length +
+    discovery.publishedEntrypoints.removed.length +
+    discovery.reachability.newlyReachable.length +
+    discovery.reachability.newlyNotReached.length +
+    discovery.unroutedSkills.newlyUnrouted.length +
+    discovery.unroutedSkills.resolvedUnrouted.length +
+    discovery.routes.added.length +
+    discovery.routes.removed.length +
+    discovery.routes.changed.length +
+    discovery.cycles.added.length +
+    discovery.cycles.resolved.length;
+  if (detailedChangeCount > 0) return detailedChangeCount;
+  return Object.values(discovery.summary).some((value) => value !== 0) ? 1 : 0;
 }

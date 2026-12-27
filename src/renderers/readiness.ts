@@ -1,5 +1,5 @@
 import { compareUtf16CodeUnits } from "../canonical-json.js";
-import { joinMarkdownLines } from "./graph-format.js";
+import { appendDiagnostics, joinMarkdownLines } from "./graph-format.js";
 import { DEFAULT_QUALITY_PROFILE } from "../quality-profile.js";
 import { formatVersionedJsonDocument } from "../report.js";
 import {
@@ -132,15 +132,7 @@ export function formatReadinessMarkdown(report: ReadinessReport): string {
     ),
   ];
 
-  if (report.diagnostics && report.diagnostics.length > 0) {
-    lines.push("", "## Diagnostics", "");
-    lines.push(
-      ...report.diagnostics.map((diagnostic) => {
-        const path = diagnostic.path ? `${diagnostic.path}: ` : "";
-        return `- ${diagnostic.severity}: ${path}${diagnostic.message}`;
-      }),
-    );
-  }
+  appendDiagnostics(lines, report.diagnostics, "markdown");
 
   if (report.findings?.length) {
     const readyFindings = report.level === "ready";

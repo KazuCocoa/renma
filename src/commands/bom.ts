@@ -30,6 +30,7 @@ import {
   type RepositorySnapshot,
 } from "../repository-evidence.js";
 import {
+  diagnosticText,
   joinMarkdownLines,
   tableText as escapeTableCell,
 } from "../renderers/graph-format.js";
@@ -424,12 +425,8 @@ export function formatBomMarkdown(report: BomReport): string {
   if (report.diagnostics.length === 0) {
     lines.push("(none)");
   } else {
-    lines.push(
-      ...report.diagnostics.map((diagnostic) => {
-        const path = diagnostic.path ? `${diagnostic.path}: ` : "";
-        return `- ${diagnostic.severity}: ${path}${diagnostic.message}`;
-      }),
-    );
+    for (const diagnostic of report.diagnostics)
+      lines.push("- " + diagnosticText(diagnostic));
   }
 
   return joinMarkdownLines(lines);

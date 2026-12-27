@@ -11,7 +11,10 @@ import {
   type CatalogEntry,
   type Dependency,
 } from "../model.js";
-import { joinMarkdownLines } from "../renderers/graph-format.js";
+import {
+  diagnosticText,
+  joinMarkdownLines,
+} from "../renderers/graph-format.js";
 import { formatVersionedJsonDocument } from "../report.js";
 import { collectRepositoryEvidence } from "../repository-evidence.js";
 import type { Diagnostic } from "../types/diagnostics.js";
@@ -97,11 +100,8 @@ export function formatCatalogMarkdown(
 
   if (result.diagnostics.length > 0) {
     lines.push("", "## Diagnostics");
-    for (const diagnostic of result.diagnostics) {
-      lines.push(
-        `- ${diagnostic.severity}: ${diagnostic.path ? `${diagnostic.path}: ` : ""}${diagnostic.message}`,
-      );
-    }
+    for (const diagnostic of result.diagnostics)
+      lines.push("- " + diagnosticText(diagnostic));
   }
 
   lines.push("", "## Assets");
