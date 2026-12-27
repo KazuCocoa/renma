@@ -26,10 +26,14 @@ interface InitResult {
 
 /** Initialize repository-level Renma configuration without touching assets. */
 export async function initializeRepository(root: string): Promise<InitResult> {
-  const rootStat = await stat(root);
-  if (!rootStat.isDirectory()) {
-    throw new CliUserError(`Initialization root ${root} is not a directory.`);
+  // Windows resolves ".." before stat, even when the preceding directory
+  // does not exist. Check each such prefix before creating a config.
+  if (process.platform === "win32") {
+    for (const parent of root.matchAll(/[\\/]\.\.(?=[\\/]|$)/g)) {
+      await requireDirectory(root.slice(0, parent.index + 1));
+    }
   }
+  await requireDirectory(root);
 
   const [primaryName] = CONFIG_FILENAMES;
   const primaryPath = path.join(root, primaryName);
@@ -151,6 +155,12 @@ async function existingState(conventionalPaths: readonly string[]): Promise<
   if (index === 0) return { state: "primary-existing", existingPaths };
   if (index === 1) return { state: "json-existing", existingPaths };
   return undefined;
+}
+
+async function requireDirectory(root: string): Promise<void> {
+  if (!(await stat(root)).isDirectory()) {
+    throw new CliUserError(`Initialization root ${root} is not a directory.`);
+  }
 }
 
 async function configFileExists(targetPath: string): Promise<boolean> {

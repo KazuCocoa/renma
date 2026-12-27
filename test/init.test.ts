@@ -13,6 +13,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { main } from "../src/cli.js";
+import { renmaCommand } from "../src/command-invocation.js";
 import {
   INITIAL_CONFIG_CONTENT,
   initializeRepository,
@@ -45,14 +46,12 @@ test("init with an explicit root creates the config under that root", async () =
 
   assert.equal(result.code, 0);
   assert.equal(result.stderr, "");
-  assert.match(
-    result.stdout,
-    new RegExp(`^Created ${escapeRegExp(root)}/renma\\.config\\.jsonc$`, "m"),
+  const lines = result.stdout.split("\n");
+  assert.equal(
+    lines[0],
+    `Created ${root.split(path.sep).join("/")}/renma.config.jsonc`,
   );
-  assert.match(
-    result.stdout,
-    new RegExp(`^ {2}renma scan ${escapeRegExp(root)}$`, "m"),
-  );
+  assert.ok(lines.includes(`  ${renmaCommand(["scan", root]).display}`));
 });
 
 test("initialized config is concise deterministic JSONC with rationale", async () => {
@@ -223,6 +222,22 @@ test("an unresolved parent-segment root cannot initialize its lexical parent", a
   await assert.rejects(access(path.join(parent, "renma.config.jsonc")));
 });
 
+test("init checks each directory before a parent segment", async () => {
+  const parent = await fixture();
+  const child = path.join(parent, "child");
+  await mkdir(child);
+  const config = path.join(parent, "renma.config.jsonc");
+  const invalid = await withCapturedConsole(() =>
+    main(["init", `${child}/../missing/../child/..`]),
+  );
+  assert.equal(invalid.code, 2);
+  await assert.rejects(access(config));
+
+  const valid = await withCapturedConsole(() => main(["init", `${child}/..`]));
+  assert.equal(valid.code, 0);
+  assert.equal(await readFile(config, "utf8"), INITIAL_CONFIG_CONTENT);
+});
+
 test("an existing regular file cannot be used as an initialization root", async () => {
   const parent = await fixture();
   const root = path.join(parent, "repository");
@@ -269,10 +284,6 @@ test("dash-prefixed roots use option separators in rendered next steps", async (
 
 async function fixture(): Promise<string> {
   return mkdtemp(path.join(os.tmpdir(), "renma-init-"));
-}
-
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 test("init rejects directories at config paths without creating or replacing files", async () => {
