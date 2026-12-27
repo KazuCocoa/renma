@@ -93,7 +93,11 @@ network_allowed: true
 
   assert.equal(policy.networkAllowed, true);
   assert.equal(policy.declared.has("networkAllowed"), true);
-  assert.equal(policy.lineByField.get("networkAllowed"), 2);
+  assert.deepEqual(policy.evidenceByField.get("networkAllowed"), {
+    startLine: 2,
+    endLine: 2,
+    snippet: "network_allowed: true",
+  });
   assert.equal(evidence[0]?.hasLocalPolicyMetadata, true);
   assert.deepEqual(evidence[0]?.declaredPolicy?.fields, ["networkAllowed"]);
   assert.deepEqual(evidence[0]?.policySources, ["local"]);

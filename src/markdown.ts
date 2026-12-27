@@ -1,3 +1,4 @@
+import { splitSourceLines } from "./source-lines.js";
 import { metadataFieldFromLines } from "./metadata-evidence.js";
 import {
   attachMarkdownSyntax,
@@ -21,16 +22,17 @@ import type {
 
 /** Parse a markdown artifact into headings, links, code fences, and frontmatter metadata. */
 export function parseDocument(artifact: Artifact): ParsedDocument {
+  const lines =
+    artifact.contentClassification === "binary"
+      ? []
+      : splitSourceLines(artifact.content);
   if (
     artifact.contentClassification === "binary" ||
     artifact.markdownParserEligible !== true
   ) {
     return {
       artifact,
-      lines:
-        artifact.contentClassification === "binary"
-          ? []
-          : artifact.content.split(/\r\n|[\r\n]/),
+      lines,
       headings: [],
       codeFences: [],
       links: [],
@@ -39,12 +41,11 @@ export function parseDocument(artifact: Artifact): ParsedDocument {
       metadataListItems: {},
     };
   }
-  const frontmatter = parseFrontmatterForArtifact(artifact);
+  const frontmatter = parseFrontmatterForArtifact(artifact, lines);
   const syntax = parseMarkdownSyntax(
-    artifact.content,
+    lines,
     frontmatter.closed ? frontmatter.bodyStartLine : 1,
   );
-  const lines = syntax.sourceLines;
   const metadata = projectFrontmatterMetadata(
     artifact.path,
     lines,

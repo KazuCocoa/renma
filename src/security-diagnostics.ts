@@ -20,13 +20,14 @@ import {
   type FloatingDependencyAllowance,
 } from "./dependency-selectors.js";
 import {
-  applySecurityConfig,
+  resolveSecurityConfig,
   emptySecurityPolicy,
   effectiveAllowedDataClass,
   effectiveAllowedDataList,
   isSecurityPolicyLine,
   resolveOperationalSecurityPolicy,
-  securityProfileChain,
+  PERMISSION_FIELDS,
+  inheritedProfileBoolean,
   type CanonicalSecurityMetadataIssue,
   type SecurityPolicy,
   type SecurityProfileChain,
@@ -1319,7 +1320,7 @@ interface PreparedSecurityDocumentAnalysis {
   readonly artifact: Artifact;
   readonly parsedPolicy: SecurityPolicy;
   readonly effectivePolicy: SecurityPolicy;
-  readonly securityConfig: SecurityConfig | undefined;
+  readonly profileChain: SecurityProfileChain;
   readonly policyIssues: readonly CanonicalSecurityMetadataIssue[];
   readonly sourceLines: readonly string[];
   readonly visibleLines: readonly string[];
@@ -1672,7 +1673,7 @@ function hiddenInstructionProjectionDetections(
           metadata: RULES.missingPolicyMetadata,
           severity: "high" as const,
           startLine: 2,
-          endLine: content.split(/\r?\n/u).length + 1,
+          endLine: projected.sourceLines.length,
           snippet: content,
           dedupeKey: "hidden-policy-relevant-instruction-surface",
         },
@@ -1760,17 +1761,18 @@ function prepareSecurityDocumentAnalysis(
       ? { policy: emptySecurityPolicy(), issues: [] }
       : resolveOperationalSecurityPolicy(document);
   const parsedPolicy = policyResolution.policy;
-  const effectivePolicy =
-    policyAuthority === "none"
-      ? parsedPolicy
-      : applySecurityConfig(parsedPolicy, securityConfig);
-  const sourceLines = artifact.content.split(/\r?\n/);
+  const { policy: effectivePolicy, chain: profileChain } =
+    resolveSecurityConfig(
+      parsedPolicy,
+      policyAuthority === "none" ? undefined : securityConfig,
+    );
   const syntax = ensureMarkdownSyntaxForDocument(document);
   if (syntax === undefined) {
     throw new Error(
       "Eligible Markdown document is missing its primary syntax parse",
     );
   }
+  const { sourceLines } = syntax;
   const markdownView = new MarkdownSecurityView(
     syntax,
     options.eligibility ?? "markdown-structured",
@@ -1811,7 +1813,7 @@ function prepareSecurityDocumentAnalysis(
     artifact,
     parsedPolicy,
     effectivePolicy,
-    securityConfig: policyAuthority === "none" ? undefined : securityConfig,
+    profileChain,
     policyIssues: policyResolution.issues,
     sourceLines,
     visibleLines,
@@ -2248,25 +2250,10 @@ function collectPolicyPreludeDetections(
   prepared: PreparedSecurityDocumentAnalysis,
   hasSecuritySensitiveInstructions: boolean,
 ): Detection[] {
-  const {
-    artifact,
-    parsedPolicy,
-    effectivePolicy,
-    securityConfig,
-    policyIssues,
-    markdownView,
-  } = prepared;
+  const { artifact, parsedPolicy, effectivePolicy, policyIssues } = prepared;
   const detections: Detection[] = [
     ...invalidCanonicalSecurityDetections(policyIssues),
-    ...securityPolicyResolutionDetections(
-      parsedPolicy,
-      effectivePolicy,
-      securityConfig,
-      artifact.content,
-      artifact.markdownParserEligible,
-      markdownView,
-      prepared.securityParagraphs,
-    ),
+    ...securityPolicyResolutionDetections(prepared),
   ];
   if (
     (artifact.kind === "skill" || artifact.kind === "context") &&
@@ -2728,12 +2715,18 @@ function canonicalDescriptionOperationalDetections(
   const commandProjection = text
     .replace(/\\\r?\n[ \t]*/gu, " ")
     .replace(/\r?\n/gu, " ");
+  const unit: MarkdownSemanticUnit = {
+    kind: "paragraph",
+    startLine: evidence.startLine,
+    endLine: evidence.endLine ?? evidence.startLine,
+    lines: text.split(/\r?\n/u),
+  };
   const commandAnalysis = analyzeSecurityCommand({
     source: {
       text,
-      startLine: evidence.startLine,
-      endLine: evidence.endLine ?? evidence.startLine,
-      lines: text.split(/\r?\n/u),
+      startLine: unit.startLine,
+      endLine: unit.endLine,
+      lines: unit.lines,
     },
     guards: [],
     destinationAnalysis,
@@ -2743,12 +2736,6 @@ function canonicalDescriptionOperationalDetections(
   const hasHumanApprovalGuard = hasExplicitHumanApprovalGuard(text);
   const hasCommandRiskGuard =
     hasHumanApprovalGuard || hasLocalRiskMitigationGuard(text);
-  const unit: MarkdownSemanticUnit = {
-    kind: "paragraph",
-    startLine: evidence.startLine,
-    endLine: evidence.endLine ?? evidence.startLine,
-    lines: text.split(/\r?\n/u),
-  };
   return [
     ...policyDetections(
       text,
@@ -3496,7 +3483,8 @@ function policyContradictions(policy: SecurityPolicy): Detection[] {
     detections.push({
       metadata: RULES.policyContradiction,
       severity: "high",
-      startLine: policy.lineByField.get("externalUploadAllowed") ?? 1,
+      startLine:
+        policy.evidenceByField.get("externalUploadAllowed")?.startLine ?? 1,
       snippet: "external_upload_allowed is true while network_allowed is false",
     });
   }
@@ -3505,7 +3493,7 @@ function policyContradictions(policy: SecurityPolicy): Detection[] {
     detections.push({
       metadata: RULES.policyContradiction,
       severity: "high",
-      startLine: policy.lineByField.get("secretsAllowed") ?? 1,
+      startLine: policy.evidenceByField.get("secretsAllowed")?.startLine ?? 1,
       snippet: "secrets_allowed and external_upload_allowed are both true",
     });
   }
@@ -4150,6 +4138,13 @@ function fallbackShellCommandRiskKinds(command: string): RiskyOperationKind[] {
   return kinds;
 }
 
+function analyzeShellOperation(text: string): SecurityCommandAnalysis {
+  const lines = text.split(/\r?\n/u);
+  return analyzeSecurityCommand({
+    source: { text, startLine: 1, endLine: lines.length, lines },
+  });
+}
+
 function classifyRiskyShellOperation(
   operation: string,
   sensitiveDataOperation = operation,
@@ -4161,28 +4156,14 @@ function classifyRiskyShellOperation(
     LITERAL_OUTPUT_SHELL_EXECUTABLES.has(effectiveExecutable) &&
     !hasBoundedShellOperationalSubstitution(operation);
 
-  const analysis = analyzeSecurityCommand({
-    source: {
-      text: operation,
-      startLine: 1,
-      endLine: operation.split(/\r?\n/u).length,
-      lines: operation.split(/\r?\n/u),
-    },
-  });
+  const analysis = analyzeShellOperation(operation);
   if (!literalOutputOnly && isUploadInstruction(analysis.destinationAnalysis)) {
     kinds.push("security-sensitive-upload");
   }
   const sensitiveDataAnalysis =
     sensitiveDataOperation === operation
       ? analysis
-      : analyzeSecurityCommand({
-          source: {
-            text: sensitiveDataOperation,
-            startLine: 1,
-            endLine: sensitiveDataOperation.split(/\r?\n/u).length,
-            lines: sensitiveDataOperation.split(/\r?\n/u),
-          },
-        });
+      : analyzeShellOperation(sensitiveDataOperation);
   if (
     !literalOutputOnly &&
     ((sensitiveDataAnalysis.sensitiveSources.length > 0 &&
@@ -4295,231 +4276,83 @@ function predictableTempDetections(
 }
 
 function securityPolicyResolutionDetections(
-  parsedPolicy: SecurityPolicy,
-  resolvedPolicy: SecurityPolicy,
-  config: SecurityConfig | undefined,
-  content: string,
-  markdownParserEligible: boolean,
-  markdownView?: MarkdownSecurityView,
-  securityParagraphs: readonly PreparedSecurityParagraphContext[] = [],
+  prepared: PreparedSecurityDocumentAnalysis,
 ): Detection[] {
+  const { parsedPolicy, effectivePolicy, profileChain: chain } = prepared;
   const detections: Detection[] = [];
-  if (parsedPolicy.securityProfile === undefined) {
-    addForbiddenInputDetections(
-      detections,
-      resolvedPolicy,
-      content,
-      markdownParserEligible,
-      markdownView,
-      securityParagraphs,
-    );
-    return detections;
+  const profile = parsedPolicy.evidenceByField.get("securityProfile");
+  if (chain.missingProfile !== undefined || chain.cycle !== undefined) {
+    return [
+      {
+        metadata: chain.cycle
+          ? RULES.policyProfileCycle
+          : RULES.policyProfileNotFound,
+        severity: "high",
+        ...(profile ?? {
+          startLine: 1,
+          endLine: 1,
+          snippet: prepared.sourceLines[0]?.trim() ?? "",
+        }),
+        dedupeKey: chain.cycle
+          ? "profile-cycle:" + chain.cycle.join(">")
+          : "profile-not-found:" + chain.missingProfile,
+      },
+    ];
   }
+  if (parsedPolicy.securityProfile !== undefined) {
+    function contradiction(field: string, key: string) {
+      const evidence = parsedPolicy.evidenceByField.get(field);
+      if (!evidence) return;
+      detections.push({
+        metadata: RULES.policyOverrideContradiction,
+        severity: "high",
+        ...evidence,
+        dedupeKey: "override-contradiction:" + key,
+      });
+    }
 
-  const chain = securityProfileChain(parsedPolicy.securityProfile, config);
-  const profileEvidence = policyFieldEvidence(
-    parsedPolicy,
-    "securityProfile",
-    content,
-    1,
-    `security_profile: ${parsedPolicy.securityProfile}`,
-  );
-
-  if (chain.missingProfile !== undefined) {
-    detections.push({
-      metadata: RULES.policyProfileNotFound,
-      severity: "high",
-      startLine: profileEvidence.startLine,
-      endLine: profileEvidence.endLine,
-      snippet: profileEvidence.snippet,
-      dedupeKey: `profile-not-found:${chain.missingProfile}`,
-    });
-    return detections;
-  }
-
-  if (chain.cycle !== undefined) {
-    detections.push({
-      metadata: RULES.policyProfileCycle,
-      severity: "high",
-      startLine: profileEvidence.startLine,
-      endLine: profileEvidence.endLine,
-      snippet: profileEvidence.snippet,
-      dedupeKey: `profile-cycle:${chain.cycle.join(">")}`,
-    });
-    return detections;
-  }
-
-  const inheritedNetworkAllowed = inheritedBoolean(chain, "networkAllowed");
-  const inheritedUploadAllowed = inheritedBoolean(
-    chain,
-    "externalUploadAllowed",
-  );
-  const inheritedSecretsAllowed = inheritedBoolean(chain, "secretsAllowed");
-  const inheritedNetworkDestinations = chain.profiles.some(
-    (item) => item.profile.approvedDomains.length > 0,
-  );
-  const inheritedUploadDestinations = chain.profiles.some(
-    (item) => item.profile.approvedUploadDomains.length > 0,
-  );
-
-  addScalarOverrideContradiction(
-    detections,
-    parsedPolicy,
-    content,
-    "networkAllowed",
-    inheritedNetworkAllowed,
-    profileEvidence.startLine,
-  );
-  addScalarOverrideContradiction(
-    detections,
-    parsedPolicy,
-    content,
-    "externalUploadAllowed",
-    inheritedUploadAllowed,
-    profileEvidence.startLine,
-  );
-  addScalarOverrideContradiction(
-    detections,
-    parsedPolicy,
-    content,
-    "secretsAllowed",
-    inheritedSecretsAllowed,
-    profileEvidence.startLine,
-  );
-
-  if (
-    parsedPolicy.declared.has("networkAllowed") &&
-    parsedPolicy.networkAllowed === false &&
-    (inheritedNetworkAllowed ||
-      inheritedNetworkDestinations ||
-      resolvedPolicy.approvedNetworkDestinations.length >
-        parsedPolicy.approvedNetworkDestinations.length)
-  ) {
-    detections.push({
-      metadata: RULES.policyOverrideContradiction,
-      severity: "high",
-      ...policyFieldDetectionEvidence(
-        parsedPolicy,
+    // Keep scalar overrides before destination conflicts in diagnostic order.
+    for (const field of PERMISSION_FIELDS) {
+      if (
+        parsedPolicy.declared.has(field) &&
+        parsedPolicy[field] === true &&
+        inheritedProfileBoolean(chain, field) === false
+      ) {
+        contradiction(field, field);
+      }
+    }
+    for (const [field, destinations, domains, key] of [
+      [
         "networkAllowed",
-        content,
-        profileEvidence.startLine,
-        "network_allowed: false",
-      ),
-      dedupeKey: "override-contradiction:network",
-    });
-  }
-
-  if (
-    parsedPolicy.declared.has("externalUploadAllowed") &&
-    parsedPolicy.externalUploadAllowed === false &&
-    (inheritedUploadAllowed ||
-      inheritedUploadDestinations ||
-      resolvedPolicy.approvedUploadDestinations.length >
-        parsedPolicy.approvedUploadDestinations.length)
-  ) {
-    detections.push({
-      metadata: RULES.policyOverrideContradiction,
-      severity: "high",
-      ...policyFieldDetectionEvidence(
-        parsedPolicy,
+        "approvedNetworkDestinations",
+        "approvedDomains",
+        "network",
+      ],
+      [
         "externalUploadAllowed",
-        content,
-        profileEvidence.startLine,
-        "external_upload_allowed: false",
-      ),
-      dedupeKey: "override-contradiction:upload",
-    });
+        "approvedUploadDestinations",
+        "approvedUploadDomains",
+        "upload",
+      ],
+    ] as const) {
+      if (
+        parsedPolicy.declared.has(field) &&
+        parsedPolicy[field] === false &&
+        (inheritedProfileBoolean(chain, field) === true ||
+          chain.profiles.some(({ profile }) => profile[domains].length > 0) ||
+          effectivePolicy[destinations].length >
+            parsedPolicy[destinations].length)
+      ) {
+        contradiction(field, key);
+      }
+    }
   }
 
-  addForbiddenInputDetections(
-    detections,
-    resolvedPolicy,
-    content,
-    markdownParserEligible,
-    markdownView,
-    securityParagraphs,
-  );
-
+  for (const input of effectivePolicy.forbiddenInputs) {
+    const detection = forbiddenInputDetection(prepared, input);
+    if (detection) detections.push(detection);
+  }
   return detections;
-}
-
-function addForbiddenInputDetections(
-  detections: Detection[],
-  policy: SecurityPolicy,
-  content: string,
-  markdownParserEligible: boolean,
-  markdownView?: MarkdownSecurityView,
-  securityParagraphs: readonly PreparedSecurityParagraphContext[] = [],
-): void {
-  for (const forbiddenInput of policy.forbiddenInputs) {
-    const detection = forbiddenInputDetection(
-      content,
-      forbiddenInput,
-      markdownParserEligible,
-      markdownView,
-      securityParagraphs,
-    );
-    if (detection !== undefined) detections.push(detection);
-  }
-}
-
-function inheritedBoolean(
-  chain: SecurityProfileChain,
-  field: "networkAllowed" | "externalUploadAllowed" | "secretsAllowed",
-): boolean | undefined {
-  for (let index = chain.profiles.length - 1; index >= 0; index -= 1) {
-    const value = chain.profiles[index]?.profile[field];
-    if (value !== undefined) return value;
-  }
-  return undefined;
-}
-
-function addScalarOverrideContradiction(
-  detections: Detection[],
-  parsedPolicy: SecurityPolicy,
-  content: string,
-  field: "networkAllowed" | "externalUploadAllowed" | "secretsAllowed",
-  inheritedValue: boolean | undefined,
-  fallbackLine: number,
-): void {
-  const artifactValue = parsedPolicy[field];
-  if (
-    inheritedValue === false &&
-    artifactValue === true &&
-    parsedPolicy.declared.has(field)
-  ) {
-    pushOverrideContradiction(
-      detections,
-      parsedPolicy,
-      content,
-      field,
-      fallbackLine,
-    );
-  }
-}
-
-function pushOverrideContradiction(
-  detections: Detection[],
-  parsedPolicy: SecurityPolicy,
-  content: string,
-  field: "networkAllowed" | "externalUploadAllowed" | "secretsAllowed",
-  fallbackLine: number,
-): void {
-  const evidence = policyFieldEvidence(
-    parsedPolicy,
-    field,
-    content,
-    fallbackLine,
-    field,
-  );
-  detections.push({
-    metadata: RULES.policyOverrideContradiction,
-    severity: "high",
-    startLine: evidence.startLine,
-    endLine: evidence.endLine,
-    snippet: evidence.snippet,
-    dedupeKey: `override-contradiction:${field}`,
-  });
 }
 
 function invalidCanonicalSecurityDetections(
@@ -4548,55 +4381,15 @@ function invalidCanonicalSecurityDetections(
   });
 }
 
-function policyFieldEvidence(
-  policy: SecurityPolicy,
-  field: string,
-  content: string,
-  fallbackLine: number,
-  fallbackSnippet: string,
-): { startLine: number; endLine: number; snippet: string } {
-  const canonical = policy.evidenceByField.get(field);
-  if (canonical !== undefined) return canonical;
-  const startLine = policy.lineByField.get(field) ?? fallbackLine;
-  return {
-    startLine,
-    endLine: startLine,
-    snippet: lineSnippet(content, startLine) ?? fallbackSnippet,
-  };
-}
-
-function policyFieldDetectionEvidence(
-  policy: SecurityPolicy,
-  field: string,
-  content: string,
-  fallbackLine: number,
-  fallbackSnippet: string,
-): Pick<Detection, "startLine" | "endLine" | "snippet"> {
-  return policyFieldEvidence(
-    policy,
-    field,
-    content,
-    fallbackLine,
-    fallbackSnippet,
-  );
-}
-
 function forbiddenInputDetection(
-  content: string,
+  prepared: PreparedSecurityDocumentAnalysis,
   forbiddenInput: string,
-  markdownParserEligible: boolean,
-  markdownView?: MarkdownSecurityView,
-  securityParagraphs: readonly PreparedSecurityParagraphContext[] = [],
 ): Detection | undefined {
+  const { visibleLines: lines, scanStart, securityParagraphs } = prepared;
   const needle = forbiddenInput.trim();
   if (needle.length === 0) return undefined;
 
   const pattern = new RegExp(`\\b${escapeRegExp(needle)}\\b`, "i");
-  const sourceLines = content.split(/\r?\n/);
-  const lines = markdownView
-    ? sourceLines.map((_, index) => markdownView.visibleLine(index))
-    : sourceLines;
-  const scanStart = securityContentStart(markdownParserEligible, markdownView);
   let lineLocalDetection: Detection | undefined;
   for (let index = scanStart; index < lines.length; index += 1) {
     const line = lines[index] ?? "";
@@ -4649,23 +4442,6 @@ function forbiddenInputDetection(
   return paragraphDetection.startLine < lineLocalDetection.startLine
     ? paragraphDetection
     : lineLocalDetection;
-}
-
-function securityContentStart(
-  markdownParserEligible: boolean,
-  markdownView: MarkdownSecurityView | undefined,
-): number {
-  if (!markdownParserEligible) return 0;
-  if (markdownView === undefined) {
-    throw new Error(
-      "Eligible Markdown security analysis requires syntax state",
-    );
-  }
-  return markdownView.bodyStartLine - 1;
-}
-
-function lineSnippet(content: string, line: number): string | undefined {
-  return content.split(/\r?\n/)[line - 1]?.trim();
 }
 
 function unapprovedNetworkDestinations(

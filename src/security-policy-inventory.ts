@@ -10,7 +10,7 @@ import {
   effectiveAllowedDataList,
   parseOperationalSecurityPolicy,
   resolveSecurityConfig,
-  securityProfileChain,
+  type SecurityProfileChain,
   type SecurityPolicy,
 } from "./security-policy.js";
 import type { Artifact, ArtifactKind } from "./types/artifact.js";
@@ -167,7 +167,7 @@ const ASSET_KINDS: InventoryArtifactKind[] = [
   "unknown",
 ];
 
-const LOCAL_POLICY_METADATA_FIELDS = new Set([
+const LOCAL_POLICY_METADATA_FIELDS = [
   "allowedData",
   "networkAllowed",
   "externalUploadAllowed",
@@ -178,7 +178,7 @@ const LOCAL_POLICY_METADATA_FIELDS = new Set([
   "approvedNetworkDestinations",
   "approvedUploadDestinations",
   "allowedFloatingDependencies",
-]);
+];
 
 export function summarizeSecurityPolicyInventory(
   inputs: Array<Artifact | ParsedDocument>,
@@ -305,10 +305,9 @@ export function collectSecurityPolicyAssetEvidence(
       const effectiveConfig =
         rawSupportArtifact && !policyArtifact ? undefined : config;
       const resolved = resolveSecurityConfig(parsedPolicy, effectiveConfig);
-      const policy = resolved.policy;
+      const { policy, chain } = resolved;
       const localPolicyMetadata = !rawSupportArtifact && hasMetadata;
       const effectivePolicy = hasEffectiveSecurityPolicy(policy);
-      const chain = securityProfileChain(parsedPolicy.securityProfile, config);
       const selectedSecurityProfile = parsedPolicy.securityProfile;
       const selectedSecurityProfileEvidence = policyFieldEvidence(
         evidenceArtifact,
@@ -490,7 +489,7 @@ function assertEffectivePolicySources(
 }
 
 function hasLocalSecurityPolicyMetadata(policy: SecurityPolicy): boolean {
-  return [...LOCAL_POLICY_METADATA_FIELDS].some((field) =>
+  return LOCAL_POLICY_METADATA_FIELDS.some((field) =>
     policy.declared.has(field),
   );
 }
@@ -653,7 +652,7 @@ function normalizeStringList(values: string[]): string[] {
 
 function profileResolution(
   selectedSecurityProfile: string | undefined,
-  chain: ReturnType<typeof securityProfileChain>,
+  chain: SecurityProfileChain,
 ): SecurityProfileResolution {
   if (selectedSecurityProfile === undefined) return "none";
   if (chain.missingProfile !== undefined) return "missing";
@@ -665,19 +664,9 @@ function policyFieldEvidenceList(
   artifact: Artifact,
   policy: SecurityPolicy,
 ): Evidence[] {
-  return [
-    "allowedData",
-    "forbiddenInputs",
-    "networkAllowed",
-    "externalUploadAllowed",
-    "secretsAllowed",
-    "humanApprovalRequired",
-    "securityProfile",
-    "approvedNetworkDestinations",
-    "approvedUploadDestinations",
-    "allowedFloatingDependencies",
-  ]
-    .map((field) => policyFieldEvidence(artifact, policy, field))
+  return LOCAL_POLICY_METADATA_FIELDS.map((field) =>
+    policyFieldEvidence(artifact, policy, field),
+  )
     .filter((evidence): evidence is Evidence => evidence !== undefined)
     .sort((left, right) => {
       const byStart = left.startLine - right.startLine;
@@ -691,22 +680,8 @@ function policyFieldEvidence(
   policy: SecurityPolicy,
   field: string,
 ): Evidence | undefined {
-  const canonicalEvidence = policy.evidenceByField.get(field);
-  if (canonicalEvidence) {
-    return {
-      path: artifact.path,
-      ...canonicalEvidence,
-    };
-  }
-  const startLine = policy.lineByField.get(field);
-  if (startLine === undefined) return undefined;
-  const line = artifact.content.split(/\r?\n/)[startLine - 1] ?? "";
-  return {
-    path: artifact.path,
-    startLine,
-    endLine: startLine,
-    snippet: line.trim(),
-  };
+  const evidence = policy.evidenceByField.get(field);
+  return evidence && { path: artifact.path, ...evidence };
 }
 
 function topCounts<Key extends string>(
