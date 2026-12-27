@@ -1,3 +1,4 @@
+import { stableAssets, compareEdgesWithSource } from "./graph-order.js";
 import { compareUtf16CodeUnits } from "./canonical-json.js";
 import { createHash } from "node:crypto";
 import {
@@ -233,7 +234,9 @@ export function buildTrustGraph(input: TrustGraphInput): TrustGraph {
   }
 
   const resolveTarget = prepareDependencyTargetResolver(assets);
-  for (const dependency of stableDependencies(input.catalog.dependencies)) {
+  for (const dependency of input.catalog.dependencies.toSorted(
+    compareEdgesWithSource,
+  )) {
     const source = assetsById.get(dependency.from);
     const target = resolveTarget(dependency);
     if (!source || !target) continue;
@@ -680,28 +683,6 @@ function zeroCounts<const T extends string>(
     T,
     number
   >;
-}
-
-function stableAssets(assets: Asset[]): Asset[] {
-  return [...assets].sort((left, right) => {
-    const byKind = compareUtf16CodeUnits(left.kind, right.kind);
-    if (byKind !== 0) return byKind;
-    const byPath = compareUtf16CodeUnits(left.sourcePath, right.sourcePath);
-    if (byPath !== 0) return byPath;
-    return compareUtf16CodeUnits(left.id, right.id);
-  });
-}
-
-function stableDependencies(dependencies: Dependency[]): Dependency[] {
-  return [...dependencies].sort((left, right) => {
-    const byFrom = compareUtf16CodeUnits(left.from, right.from);
-    if (byFrom !== 0) return byFrom;
-    const byKind = compareUtf16CodeUnits(left.kind, right.kind);
-    if (byKind !== 0) return byKind;
-    const byTo = compareUtf16CodeUnits(left.to, right.to);
-    if (byTo !== 0) return byTo;
-    return compareUtf16CodeUnits(left.sourcePath, right.sourcePath);
-  });
 }
 
 function stableEvidence(evidence: Evidence[]): Evidence[] {

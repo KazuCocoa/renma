@@ -529,6 +529,25 @@ test("bom markdown is a compact human-review report", async () => {
   assert.match(markdown, /\| Upload permission unspecified \| 2 \|/);
 });
 
+test("BOM keeps its empty posture note and compact policy row order", () => {
+  const report = expectedBomContract();
+  report.securityPolicyInventory.forbiddenInputCount = 1;
+  report.securityPolicyInventory.topForbiddenInputs = [
+    { input: "credentials", count: 1 },
+  ];
+  const markdown = formatBomMarkdown(report);
+  assert.match(
+    markdown,
+    /^No security findings were reported by readiness evidence\.$/m,
+  );
+  assert.match(
+    markdown,
+    /\| Cyclic security profiles \| 0 \|\n\| Approved network destinations \|/,
+  );
+  assert.match(markdown, /\| Forbidden inputs \| 1 \|/);
+  assert.doesNotMatch(markdown, /^### Top forbidden inputs$/m);
+});
+
 test("bom markdown escapes repository-derived table cells", async () => {
   const directory = process.platform === "win32" ? "pipe-dir" : "pipe|dir";
   const report = await bom(await markdownEscapingFixture(directory));

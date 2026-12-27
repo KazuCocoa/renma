@@ -1,3 +1,4 @@
+import { compareGraphNodes, compareGraphEdges } from "../graph-order.js";
 import { compareUtf16CodeUnits } from "../canonical-json.js";
 import path from "node:path";
 
@@ -695,21 +696,6 @@ function requiredExecutableProjection(
     );
   }
   return report.executable;
-}
-
-function compareGraphNodes(a: GraphNode, b: GraphNode): number {
-  return (
-    compareUtf16CodeUnits(a.sourcePath, b.sourcePath) ||
-    compareUtf16CodeUnits(a.id, b.id)
-  );
-}
-
-function compareGraphEdges(a: GraphEdge, b: GraphEdge): number {
-  return (
-    compareUtf16CodeUnits(a.from, b.from) ||
-    compareUtf16CodeUnits(a.kind, b.kind) ||
-    compareUtf16CodeUnits(a.to, b.to)
-  );
 }
 
 function unownedOwnership(): AssetOwnership {

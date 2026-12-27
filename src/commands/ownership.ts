@@ -1,3 +1,4 @@
+import { stableAssets } from "../graph-order.js";
 import { compareUtf16CodeUnits } from "../canonical-json.js";
 import { catalog } from "./catalog.js";
 import type { ConfigOverrides } from "../config.js";
@@ -328,16 +329,6 @@ function summarizeOwnerByKind(
   return [...summaries.entries()]
     .map(([kind, totalAssets]) => ({ kind, totalAssets }))
     .sort((left, right) => compareUtf16CodeUnits(left.kind, right.kind));
-}
-
-function stableAssets(assets: Asset[]): Asset[] {
-  return [...assets].sort((left, right) => {
-    const byKind = compareUtf16CodeUnits(left.kind, right.kind);
-    if (byKind !== 0) return byKind;
-    const byPath = compareUtf16CodeUnits(left.sourcePath, right.sourcePath);
-    if (byPath !== 0) return byPath;
-    return compareUtf16CodeUnits(left.id, right.id);
-  });
 }
 
 function toUnownedAsset(asset: Asset): UnownedAsset {

@@ -1,4 +1,10 @@
 import {
+  compareGraphNodes,
+  compareGraphEdges,
+  compareEdgesWithSource,
+  stableAssets,
+} from "../graph-order.js";
+import {
   focusedProvenanceTarget,
   graphFocusMatches,
   type GraphView,
@@ -927,21 +933,6 @@ function unresolvedGroupId(reference: string, view: GraphView): string {
   return groupPath(reference, view) ?? `unresolved/${reference}`;
 }
 
-function compareGraphNodes(a: GraphNode, b: GraphNode): number {
-  return (
-    compareUtf16CodeUnits(a.sourcePath, b.sourcePath) ||
-    compareUtf16CodeUnits(a.id, b.id)
-  );
-}
-
-function compareGraphEdges(a: GraphEdge, b: GraphEdge): number {
-  return (
-    compareUtf16CodeUnits(a.from, b.from) ||
-    compareUtf16CodeUnits(a.kind, b.kind) ||
-    compareUtf16CodeUnits(a.to, b.to)
-  );
-}
-
 function toNode(asset: Asset): GraphNode {
   return {
     ...(asset.releaseVersion ? { releaseVersion: asset.releaseVersion } : {}),
@@ -1008,26 +999,10 @@ function edgeTarget(edge: GraphEdge): string {
     .join(" ");
 }
 
-function stableAssets(assets: Asset[]): Asset[] {
-  return [...assets].sort((left, right) => {
-    const byKind = compareUtf16CodeUnits(left.kind, right.kind);
-    if (byKind !== 0) return byKind;
-    const byPath = compareUtf16CodeUnits(left.sourcePath, right.sourcePath);
-    if (byPath !== 0) return byPath;
-    return compareUtf16CodeUnits(left.id, right.id);
-  });
-}
-
 function stableDependencies(dependencies: Dependency[]): Dependency[] {
-  return [...dependencies].sort((left, right) => {
-    const byFrom = compareUtf16CodeUnits(left.from, right.from);
-    if (byFrom !== 0) return byFrom;
-    const byKind = compareUtf16CodeUnits(left.kind, right.kind);
-    if (byKind !== 0) return byKind;
-    const byTo = compareUtf16CodeUnits(left.to, right.to);
-    if (byTo !== 0) return byTo;
-    const byPath = compareUtf16CodeUnits(left.sourcePath, right.sourcePath);
-    if (byPath !== 0) return byPath;
-    return (left.declarationIndex ?? -1) - (right.declarationIndex ?? -1);
-  });
+  return dependencies.toSorted(
+    (left, right) =>
+      compareEdgesWithSource(left, right) ||
+      (left.declarationIndex ?? -1) - (right.declarationIndex ?? -1),
+  );
 }
