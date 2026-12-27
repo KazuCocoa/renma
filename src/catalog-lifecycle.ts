@@ -1,3 +1,7 @@
+import {
+  firstLineEvidence,
+  metadataListEvidence,
+} from "./metadata-evidence.js";
 import { createCatalogReferenceResolver } from "./dependency-resolution.js";
 import { stronglyConnectedComponents } from "./graph-components.js";
 import type { AssetStatus, CatalogEntry } from "./model.js";
@@ -28,8 +32,8 @@ export function lifecycleDiagnostics(entries: CatalogEntry[]): Diagnostic[] {
         severity: "warning",
         path: entry.sourcePath,
         message: MISSING_SUPERSEDED_BY_MESSAGE,
-        evidence: defaultMetadataEvidence(
-          entry,
+        evidence: firstLineEvidence(
+          entry.sourcePath,
           "missing superseded_by metadata",
         ),
       });
@@ -42,7 +46,7 @@ export function lifecycleDiagnostics(entries: CatalogEntry[]): Diagnostic[] {
           severity: "warning",
           path: entry.sourcePath,
           message: selfReferenceMessage(targetId),
-          evidence: metadataListEvidence(entry, "superseded_by", index),
+          evidence: supersessionEvidence(entry, index),
         });
         continue;
       }
@@ -52,7 +56,7 @@ export function lifecycleDiagnostics(entries: CatalogEntry[]): Diagnostic[] {
           severity: "warning",
           path: entry.sourcePath,
           message: missingTargetMessage(targetId),
-          evidence: metadataListEvidence(entry, "superseded_by", index),
+          evidence: supersessionEvidence(entry, index),
         });
         continue;
       }
@@ -62,7 +66,7 @@ export function lifecycleDiagnostics(entries: CatalogEntry[]): Diagnostic[] {
           severity: "warning",
           path: entry.sourcePath,
           message: inactiveTargetMessage(targetId, target.metadata.status),
-          evidence: metadataListEvidence(entry, "superseded_by", index),
+          evidence: supersessionEvidence(entry, index),
         });
       }
     }
@@ -109,7 +113,7 @@ function supersessionCycleDiagnostics(
       severity: "warning",
       path: entry.sourcePath,
       message: cycleMessage(entry.id),
-      evidence: metadataListEvidence(entry, "superseded_by", index),
+      evidence: supersessionEvidence(entry, index),
     });
   }
   return diagnostics;
@@ -144,42 +148,11 @@ function cycleMessage(entryId: string): string {
   return `Shared context asset superseded_by chain forms a cycle involving "${entryId}".`;
 }
 
-function metadataListEvidence(
-  entry: CatalogEntry,
-  fieldKey: string,
-  index: number,
-): Evidence {
-  const item = entry.metadataListItems[fieldKey]?.[index];
-  if (item) {
-    return {
-      path: item.path,
-      startLine: item.startLine,
-      endLine: item.endLine,
-      snippet: item.raw,
-    };
-  }
-
-  const field = entry.metadataFields[fieldKey];
-  if (field) {
-    return {
-      path: field.path,
-      startLine: field.startLine,
-      endLine: field.endLine,
-      snippet: field.raw,
-    };
-  }
-
-  return defaultMetadataEvidence(entry, `missing ${fieldKey} metadata`);
-}
-
-function defaultMetadataEvidence(
-  entry: CatalogEntry,
-  snippet: string,
-): Evidence {
-  return {
-    path: entry.sourcePath,
-    startLine: 1,
-    endLine: 1,
-    snippet,
-  };
+function supersessionEvidence(entry: CatalogEntry, index: number): Evidence {
+  return metadataListEvidence(
+    entry,
+    "superseded_by",
+    index,
+    "missing superseded_by metadata",
+  );
 }

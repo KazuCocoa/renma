@@ -1,3 +1,9 @@
+import {
+  firstLineEvidence,
+  metadataListEvidence,
+  metadataValueEvidence,
+  toMetadataEvidence,
+} from "./metadata-evidence.js";
 import { analyzeAssetBindings } from "./asset-binding-analysis.js";
 import {
   buildRepositoryScriptParentIndex,
@@ -33,7 +39,10 @@ import { DEFAULT_QUALITY_PROFILE } from "./quality-profile.js";
 import type { KnownAssetClassificationEvidence } from "./types/known-classification.js";
 import type { AssetOwnership } from "./types/governance.js";
 import type { Diagnostic, Evidence } from "./types/diagnostics.js";
-import type { ParsedDocument } from "./types/metadata.js";
+import type {
+  MetadataFieldEvidence,
+  ParsedDocument,
+} from "./types/metadata.js";
 import { buildStaticSupportDependencies } from "./static-support.js";
 import { isLifecycleUsable, isRevokedLifecycleStatus } from "./lifecycle.js";
 import {
@@ -374,7 +383,7 @@ function catalogedKind(
 function metadataBudgetDiagnostics(
   document: ParsedDocument,
   metadata: AssetMetadata,
-  metadataFields: Record<string, CatalogEntry["metadataFields"][string]>,
+  metadataFields: CatalogEntry["metadataFields"],
   metadataListItems: CatalogEntry["metadataListItems"],
 ): Diagnostic[] {
   const frontmatter = frontmatterRange(document);
@@ -415,62 +424,44 @@ function metadataBudgetDiagnostics(
     );
   }
 
+  function checkListItem(
+    key: string,
+    value: string,
+    field: MetadataFieldEvidence,
+  ): void {
+    if (
+      value.length <= QUALITY.metadataListItemMaxChars ||
+      !shouldBudgetMetadataItem(key, value)
+    )
+      return;
+    diagnostics.push(
+      withDiagnosticId(DIAGNOSTIC_IDS.META_LIST_ITEM_TOO_LONG, {
+        severity: "warning",
+        path: document.artifact.path,
+        message: `Metadata list item is too long in ${key}. Item has ${value.length} characters; keep list items short and move routing prose into the markdown body or referenced context assets.`,
+        evidence: toMetadataEvidence(field),
+        details: {
+          measured: value.length,
+          limit: QUALITY.metadataListItemMaxChars,
+          unit: "characters",
+          profile: QUALITY.profile,
+          field: key,
+        },
+      }),
+    );
+  }
+
   for (const [key, items] of Object.entries(metadataListItems)) {
     for (const item of items) {
-      const itemText = metadataListItemText(item.raw);
-      if (!shouldBudgetMetadataItem(key, itemText)) continue;
-      if (itemText.length <= QUALITY.metadataListItemMaxChars) continue;
-
-      diagnostics.push(
-        withDiagnosticId(DIAGNOSTIC_IDS.META_LIST_ITEM_TOO_LONG, {
-          severity: "warning",
-          path: document.artifact.path,
-          message: `Metadata list item is too long in ${key}. Item has ${itemText.length} characters; keep list items short and move routing prose into the markdown body or referenced context assets.`,
-          evidence: {
-            path: item.path,
-            startLine: item.startLine,
-            endLine: item.endLine,
-            snippet: item.raw,
-          },
-          details: {
-            measured: itemText.length,
-            limit: QUALITY.metadataListItemMaxChars,
-            unit: "characters",
-            profile: QUALITY.profile,
-            field: key,
-          },
-        }),
-      );
+      checkListItem(key, metadataListItemText(item.raw), item);
     }
   }
 
+  // Canonical Skill lists are encoded inside one scalar field.
   for (const [key, values] of operationalMetadataLists(metadata)) {
     const field = metadataFields[key];
     if (!field?.key.startsWith(RENMA_METADATA_NAMESPACE_PREFIX)) continue;
-    for (const value of values) {
-      if (!shouldBudgetMetadataItem(key, value)) continue;
-      if (value.length <= QUALITY.metadataListItemMaxChars) continue;
-      diagnostics.push(
-        withDiagnosticId(DIAGNOSTIC_IDS.META_LIST_ITEM_TOO_LONG, {
-          severity: "warning",
-          path: document.artifact.path,
-          message: `Metadata list item is too long in ${key}. Item has ${value.length} characters; keep list items short and move routing prose into the markdown body or referenced context assets.`,
-          evidence: {
-            path: field.path,
-            startLine: field.startLine,
-            endLine: field.endLine,
-            snippet: field.raw,
-          },
-          details: {
-            measured: value.length,
-            limit: QUALITY.metadataListItemMaxChars,
-            unit: "characters",
-            profile: QUALITY.profile,
-            field: key,
-          },
-        }),
-      );
-    }
+    for (const value of values) checkListItem(key, value, field);
   }
 
   return diagnostics;
@@ -980,39 +971,13 @@ function placeholderUsageBoundaryDiagnostics(
           severity: "warning",
           path: document.artifact.path,
           message: `Shared context asset usage-boundary metadata contains placeholder values in ${fieldKey}.`,
-          evidence: metadataValueEvidence(document, fieldKey, index),
+          evidence:
+            metadataValueEvidence(document, fieldKey, index) ??
+            missingMetadataEvidence(document, fieldKey),
         },
       );
     })
     .filter((diagnostic): diagnostic is Diagnostic => diagnostic !== undefined);
-}
-
-function metadataValueEvidence(
-  document: ParsedDocument,
-  fieldKey: string,
-  index: number,
-): Evidence {
-  const item = document.metadataListItems[fieldKey]?.[index];
-  if (item) {
-    return {
-      path: item.path,
-      startLine: item.startLine,
-      endLine: item.endLine,
-      snippet: item.raw,
-    };
-  }
-
-  const field = document.metadataFields[fieldKey];
-  if (field) {
-    return {
-      path: field.path,
-      startLine: field.startLine,
-      endLine: field.endLine,
-      snippet: field.raw,
-    };
-  }
-
-  return missingMetadataEvidence(document, fieldKey);
 }
 
 function missingMetadataEvidence(
@@ -1029,12 +994,10 @@ function missingMetadataEvidence(
     };
   }
 
-  return {
-    path: document.artifact.path,
-    startLine: 1,
-    endLine: 1,
-    snippet: `missing ${fieldKey} metadata`,
-  };
+  return firstLineEvidence(
+    document.artifact.path,
+    `missing ${fieldKey} metadata`,
+  );
 }
 
 /** Convert metadata relationship lists into graph edges for a catalog entry. */
@@ -1103,41 +1066,20 @@ function metadataDependencies(
   targets: string[],
   fieldKey: string,
 ): Dependency[] {
-  return targets.map((target, index) => {
-    const field =
-      entry.metadataListItems[fieldKey]?.[index] ??
-      entry.metadataFields[fieldKey];
-    return {
-      from: entry.id,
-      to: target,
-      kind,
-      declaration: fieldKey,
-      declarationIndex: index,
-      sourcePath: entry.sourcePath,
-      evidence: metadataEvidence(entry.sourcePath, field),
-    };
-  });
-}
-
-function metadataEvidence(
-  path: string,
-  field: CatalogEntry["metadataFields"][string] | undefined,
-): Evidence {
-  if (field) {
-    return {
-      path: field.path,
-      startLine: field.startLine,
-      endLine: field.endLine,
-      snippet: field.raw,
-    };
-  }
-
-  return {
-    path,
-    startLine: 1,
-    endLine: 1,
-    snippet: "frontmatter dependency metadata",
-  };
+  return targets.map((target, index) => ({
+    from: entry.id,
+    to: target,
+    kind,
+    declaration: fieldKey,
+    declarationIndex: index,
+    sourcePath: entry.sourcePath,
+    evidence: metadataListEvidence(
+      entry,
+      fieldKey,
+      index,
+      "frontmatter dependency metadata",
+    ),
+  }));
 }
 
 /** Keep catalog output stable across filesystems and Node versions. */

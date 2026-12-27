@@ -1,4 +1,8 @@
 import {
+  firstLineEvidence,
+  metadataValueEvidence,
+} from "./metadata-evidence.js";
+import {
   createCatalogReferenceResolver,
   normalizeDependencyReference as normalizeReference,
 } from "./dependency-resolution.js";
@@ -445,7 +449,7 @@ function targetDiagnostics(
         severity: "warning",
         path: document.artifact.path,
         message: `Context lens target path "${target}" normalizes to "${normalized}".`,
-        evidence: listItemEvidence(document, "applies_to", index),
+        evidence: fieldEvidence(document, "applies_to", index),
         details: {
           sourcePath: document.artifact.path,
           target,
@@ -462,7 +466,7 @@ function targetDiagnostics(
         severity: "error",
         path: document.artifact.path,
         message: `Context lens target "${target}" does not resolve to a cataloged asset.`,
-        evidence: listItemEvidence(document, "applies_to", index),
+        evidence: fieldEvidence(document, "applies_to", index),
         details: {
           sourcePath: document.artifact.path,
           target,
@@ -475,7 +479,7 @@ function targetDiagnostics(
         severity: "error",
         path: document.artifact.path,
         message: `Context lens target "${target}" resolves to ${resolvedTarget.kind} asset "${resolvedTarget.sourcePath}", but applies_to must reference a Context Asset. Update applies_to to use a Context Asset ID or path.`,
-        evidence: listItemEvidence(document, "applies_to", index),
+        evidence: fieldEvidence(document, "applies_to", index),
         details: {
           sourcePath: document.artifact.path,
           target,
@@ -655,39 +659,19 @@ function listMetadata(document: ParsedDocument, field: string): string[] {
   return [];
 }
 
-function fieldEvidence(document: ParsedDocument, field: string): Evidence {
-  const metadata = document.metadataFields[field];
-  if (metadata) {
-    return {
-      path: metadata.path,
-      startLine: metadata.startLine,
-      endLine: metadata.endLine,
-      snippet: metadata.raw,
-    };
-  }
+function fieldEvidence(
+  document: ParsedDocument,
+  field: string,
+  index?: number,
+): Evidence {
+  const evidence = metadataValueEvidence(document, field, index);
+  if (evidence) return evidence;
   const raw = ensureYamlFrontmatterForDocument(document).fields.find(
     (item) => item.key === field,
   );
   return raw
     ? lineEvidence(document, raw.startLine)
     : missingFieldEvidence(document, field);
-}
-
-function listItemEvidence(
-  document: ParsedDocument,
-  field: string,
-  index: number,
-): Evidence {
-  const item = document.metadataListItems[field]?.[index];
-  if (item) {
-    return {
-      path: item.path,
-      startLine: item.startLine,
-      endLine: item.endLine,
-      snippet: item.raw,
-    };
-  }
-  return fieldEvidence(document, field);
 }
 
 function missingFieldEvidence(
@@ -703,12 +687,7 @@ function missingFieldEvidence(
       snippet: `frontmatter missing ${field}`,
     };
   }
-  return {
-    path: document.artifact.path,
-    startLine: 1,
-    endLine: 1,
-    snippet: `missing ${field}`,
-  };
+  return firstLineEvidence(document.artifact.path, `missing ${field} metadata`);
 }
 
 function frontmatterRange(

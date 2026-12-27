@@ -33,6 +33,40 @@ test("conflictDiagnostics warns when conflicts target is missing", () => {
   );
 });
 
+test("conflict evidence prefers the list item, then the field, then the entry", () => {
+  const entry = contextEntry({ id: "context.a", conflicts: ["missing"] });
+  const path = entry.sourcePath;
+  const evidence = () => conflictDiagnostics([entry])[0]?.evidence;
+  assert.deepEqual(evidence(), {
+    path,
+    startLine: 1,
+    endLine: 1,
+    snippet: "conflicts metadata",
+  });
+  entry.metadataFields.conflicts = {
+    path,
+    key: "conflicts",
+    startLine: 4,
+    endLine: 5,
+    raw: "conflicts:\n  - missing",
+  };
+  assert.deepEqual(evidence(), {
+    path,
+    startLine: 4,
+    endLine: 5,
+    snippet: "conflicts:\n  - missing",
+  });
+  entry.metadataListItems.conflicts = [
+    { path, key: "conflicts", startLine: 5, endLine: 5, raw: "  - missing" },
+  ];
+  assert.deepEqual(evidence(), {
+    path,
+    startLine: 5,
+    endLine: 5,
+    snippet: "  - missing",
+  });
+});
+
 test("conflictDiagnostics warns when a skill requires conflicting contexts", () => {
   const diagnostics = conflictDiagnostics([
     contextEntry({

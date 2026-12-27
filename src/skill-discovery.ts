@@ -1,3 +1,4 @@
+import { firstLineEvidence, toMetadataEvidence } from "./metadata-evidence.js";
 import { stronglyConnectedComponents } from "./graph-components.js";
 import { compareUtf16CodeUnits } from "./canonical-json.js";
 import path from "node:path";
@@ -981,7 +982,7 @@ function publicationMarkerProjection(
     present: marker.state !== "unsupported" && marker.state !== "absent",
     valid: marker.state === "valid",
     ...(marker.fieldEvidence
-      ? { evidence: toEvidence(marker.fieldEvidence) }
+      ? { evidence: toMetadataEvidence(marker.fieldEvidence) }
       : {}),
     ...(marker.reason ? { reason: marker.reason } : {}),
   };
@@ -1152,7 +1153,7 @@ function unreachableEligibleSkillDiagnostic(
   adoption: SkillDiscoveryAdoption,
 ): Diagnostic {
   const identityEvidence = asset?.metadataFields.id
-    ? toEvidence(asset.metadataFields.id)
+    ? toMetadataEvidence(asset.metadataFields.id)
     : undefined;
   return {
     code: DIAGNOSTIC_IDS.DISCOVERY_UNREACHABLE_ELIGIBLE_SKILL,
@@ -1536,7 +1537,7 @@ function invalidDeclarationDiagnostic(
     severity: "warning",
     path: source.sourcePath,
     message: `Invalid metadata.${canonicalKey}: ${reason}. Correct or remove the explicit Skill continuation declaration.`,
-    ...(field ? { evidence: toEvidence(field) } : {}),
+    ...(field ? { evidence: toMetadataEvidence(field) } : {}),
     repairConstraints: discoveryRepairConstraints(),
     verificationSteps: routeVerificationSteps(
       DIAGNOSTIC_IDS.DISCOVERY_INVALID_CONTINUATION_DECLARATION,
@@ -1920,18 +1921,9 @@ function declarationEvidence(
   item: CanonicalSkillContinuationItem,
 ): SkillRouteDeclarationEvidence {
   return {
-    ...toEvidence(item.evidence),
+    ...toMetadataEvidence(item.evidence),
     metadataKey: "metadata.renma.continues-with",
     declarationIndex: item.declarationIndex,
-  };
-}
-
-function toEvidence(field: MetadataFieldEvidence): Evidence {
-  return {
-    path: field.path,
-    startLine: field.startLine,
-    endLine: field.endLine,
-    snippet: field.raw,
   };
 }
 
@@ -1940,13 +1932,8 @@ function metadataEvidence(
   sourcePath: string,
 ): Evidence {
   return field
-    ? toEvidence(field)
-    : {
-        path: sourcePath,
-        startLine: 1,
-        endLine: 1,
-        snippet: "duplicate effective asset id",
-      };
+    ? toMetadataEvidence(field)
+    : firstLineEvidence(sourcePath, "duplicate effective asset id");
 }
 
 function summarizeDiscovery(
