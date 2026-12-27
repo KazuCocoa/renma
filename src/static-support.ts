@@ -1102,12 +1102,12 @@ function normalizeMarkdownStaticSupportReference(
   if (!basename) return direct;
   const candidates = candidatesByBasename.get(basename) ?? [];
   if (candidates.includes(direct.targetPath)) return direct;
+  // A visible match cannot establish uniqueness in an incomplete package.
+  if (candidateSetIncomplete) return undefined;
   if (candidates.length === 1) {
     return normalizeStaticSupportReference(candidates[0]!, skillDirectory);
   }
-  return candidates.length === 0 && !candidateSetIncomplete
-    ? direct
-    : undefined;
+  return candidates.length === 0 ? direct : undefined;
 }
 
 function hasExplicitProsePathSignal(value: string): boolean {
