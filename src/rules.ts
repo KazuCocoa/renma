@@ -4,7 +4,7 @@ import {
   mustPreserve,
   requiresHumanDecision,
   catalogVerificationSteps,
-  scanVerificationStep,
+  scanVerificationSteps,
 } from "./finding-guidance.js";
 import {
   firstLineEvidence,
@@ -380,10 +380,9 @@ function expiredAssetFindings(
         mustNotChange("Do not introduce runtime context selection."),
         mustNotChange("Do not create prompt packages."),
       ],
-      verificationSteps: [
-        ...catalogVerificationSteps(),
-        { text: "Confirm the freshness metadata reflects human review." },
-      ],
+      verificationSteps: catalogVerificationSteps(
+        "Confirm the freshness metadata reflects human review.",
+      ),
       llmHint: `Review ${entry.sourcePath} for stale assumptions, then update explicit freshness metadata only after human review.`,
     },
   ];
@@ -422,10 +421,9 @@ function reviewOverdueAssetFindings(
         mustNotChange("Do not introduce runtime context selection."),
         mustNotChange("Do not create prompt packages."),
       ],
-      verificationSteps: [
-        ...catalogVerificationSteps(),
-        { text: "Confirm the next review date is not overdue." },
-      ],
+      verificationSteps: catalogVerificationSteps(
+        "Confirm the next review date is not overdue.",
+      ),
       llmHint: `The next review date for ${entry.sourcePath} was ${dueAt}. Revalidate the asset before updating freshness metadata.`,
     },
   ];
@@ -468,15 +466,10 @@ function duplicateAssetIdFindings(entries: CatalogEntry[]): Finding[] {
           "Update declared references through a reviewable patch after renaming an id.",
         ),
       ],
-      verificationSteps: [
-        ...catalogVerificationSteps(),
-        {
-          text: "Run any project-specific validation checks that apply to this repository.",
-        },
-        {
-          text: "Confirm each asset id is unique and references still point to the intended asset.",
-        },
-      ],
+      verificationSteps: catalogVerificationSteps(
+        "Run any project-specific validation checks that apply to this repository.",
+        "Confirm each asset id is unique and references still point to the intended asset.",
+      ),
       llmHint: `Find all assets with id "${assetId}", compare their scope and metadata, and propose a merge/deprecation path or unique replacement ids. Duplicate paths: ${paths.join(", ")}`,
       details: {
         assetId,
@@ -522,10 +515,9 @@ function unknownReferenceFindings(
             "Replace the target only when repository evidence identifies one intended asset.",
           ),
         ],
-        verificationSteps: [
-          ...catalogVerificationSteps(),
-          { text: "Confirm declared references resolve to known assets." },
-        ],
+        verificationSteps: catalogVerificationSteps(
+          "Confirm declared references resolve to known assets.",
+        ),
         llmHint: `Search the repository for the intended asset by nearby filename, title, id, or path. Update or remove unresolved ${dependency.kind} reference "${dependency.to}" declared by "${dependency.from}".`,
         details: {
           source: dependency.from,
@@ -590,12 +582,9 @@ function referenceDeprecatedAssetFindings(
             "Preserve compatibility shims when they are intentionally needed.",
           ),
         ],
-        verificationSteps: [
-          ...catalogVerificationSteps(),
-          {
-            text: "Confirm active assets do not declare dependencies on deprecated or archived assets unless intentionally documented.",
-          },
-        ],
+        verificationSteps: catalogVerificationSteps(
+          "Confirm active assets do not declare dependencies on deprecated or archived assets unless intentionally documented.",
+        ),
         llmHint: `Inspect "${target.sourcePath}" for a reviewed superseded_by relationship or replacement guidance. If a canonical replacement exists, update ${dependency.kind} reference "${dependency.to}" declared by "${dependency.from}". If not, decide whether the reference should remain and document why.`,
         details: {
           source: dependency.from,
@@ -652,14 +641,11 @@ function orphanedContextLensFindings(
           mustNotChange("Do not assemble prompts or inject context."),
           allowedChange("Treat this as repository governance only."),
         ],
-        verificationSteps: [
-          ...catalogVerificationSteps(),
-          {
-            text: "Run renma graph focused on the lens or owning skill.",
-            command: "renma graph",
-            expected: "Graph output shows the repaired relationships.",
-          },
-        ],
+        verificationSteps: catalogVerificationSteps({
+          text: "Run renma graph focused on the lens or owning skill.",
+          command: "renma graph",
+          expected: "Graph output shows the repaired relationships.",
+        }),
         llmHint: `Search for Skills that should declare "${entry.id}" as a required or optional lens. For canonical Skills, update metadata.renma.requires-lens or metadata.renma.optional-lens as a JSON-array string; use requires_lens or optional_lens only for pre-0.16 migration inputs. Do not add runtime selection logic or prompt assembly.`,
         details: {
           assetId: entry.id,
@@ -714,10 +700,9 @@ function contextLensAppliesToInactiveContextFindings(
           mustNotChange("Do not assemble prompts or inject context."),
           mustPreserve("Keep the check deterministic and relationship-based."),
         ],
-        verificationSteps: [
-          ...catalogVerificationSteps(),
-          { text: "Inspect the lens and applied context lifecycle metadata." },
-        ],
+        verificationSteps: catalogVerificationSteps(
+          "Inspect the lens and applied context lifecycle metadata.",
+        ),
         llmHint: `Inspect "${target.sourcePath}" for superseded_by or replacement guidance. Update the applies_to reference in "${source.sourcePath}" only if a reviewed replacement exists.`,
         details: {
           source: dependency.from,
@@ -775,12 +760,9 @@ function orphanedContextAssetFindings(
           mustNotChange("Do not make Renma decide runtime context selection."),
           allowedChange("Use this as a repository maintenance advisory."),
         ],
-        verificationSteps: [
-          ...catalogVerificationSteps(),
-          {
-            text: "Confirm context is referenced, intentionally standalone, deprecated, or archived.",
-          },
-        ],
+        verificationSteps: catalogVerificationSteps(
+          "Confirm context is referenced, intentionally standalone, deprecated, or archived.",
+        ),
         llmHint: `Search the repository for related skills, contexts, filenames, headings, or domain terms for "${entry.sourcePath}". If this context should be used, add a declared reference from the appropriate skill or context. If obsolete, propose a deprecation or archive patch.`,
         details: {
           assetId: entry.id,
@@ -1139,15 +1121,10 @@ function skillTokenBudgetFinding(
           "Choose a destination by semantic ownership, not by size alone.",
         ),
       ],
-      verificationSteps: [
-        scanVerificationStep(),
-        {
-          text: "Run any project-specific validation checks that apply to this repository.",
-        },
-        {
-          text: "Confirm any moved material remains statically reachable and semantically owned by its destination.",
-        },
-      ],
+      verificationSteps: scanVerificationSteps(
+        "Run any project-specific validation checks that apply to this repository.",
+        "Confirm any moved material remains statically reachable and semantically owned by its destination.",
+      ),
       llmHint: `${measurementSummary} ${sectionReview} Review the Skill for progressive disclosure. Keep core workflow in SKILL.md; use references/ for local detail, scripts/ for deterministic implementation, assets/ for output resources, and contexts/ only for independently owned shared knowledge. Treat the listed sections only as review candidates.`,
       details: {
         measured: bodyTokenCount,
@@ -1179,6 +1156,29 @@ function skillTokenBudgetFinding(
   );
 }
 
+function skillWorkflowGuidance(
+  runtimeConstraint: string,
+  confirmation: string,
+) {
+  return {
+    repairConstraints: [
+      mustNotChange("Do not infer runtime context."),
+      mustNotChange("Do not assemble prompt packages."),
+      mustNotChange("Do not require optional context selection."),
+      mustNotChange(runtimeConstraint),
+      mustPreserve("Keep the skill as a static workflow entrypoint."),
+    ],
+    verificationSteps: scanVerificationSteps(
+      {
+        text: "Run renma readiness.",
+        command: "renma readiness",
+        expected: "Readiness checks reflect the repaired repository state.",
+      },
+      confirmation,
+    ),
+  };
+}
+
 function requiredInputsFinding(
   document: ParsedDocument,
   text: string,
@@ -1202,26 +1202,10 @@ function requiredInputsFinding(
     {
       whyItMatters:
         "Agents need explicit input requirements before starting a workflow. Missing required inputs can cause the agent to guess targets, assume permissions, or start without enough repository context.",
-      repairConstraints: [
-        mustNotChange("Do not infer runtime context."),
-        mustNotChange("Do not assemble prompt packages."),
-        mustNotChange("Do not require optional context selection."),
-        mustNotChange(
-          "Do not make Renma decide whether the workflow can run for the current task.",
-        ),
-        mustPreserve("Keep the skill as a static workflow entrypoint."),
-      ],
-      verificationSteps: [
-        scanVerificationStep(),
-        {
-          text: "Run renma readiness.",
-          command: "renma readiness",
-          expected: "Readiness checks reflect the repaired repository state.",
-        },
-        {
-          text: "Confirm each skill entrypoint either documents required inputs or explicitly states that no special inputs are required.",
-        },
-      ],
+      ...skillWorkflowGuidance(
+        "Do not make Renma decide whether the workflow can run for the current task.",
+        "Confirm each skill entrypoint either documents required inputs or explicitly states that no special inputs are required.",
+      ),
       llmHint:
         "Add a concise Required inputs or Prerequisites section to this SKILL.md. State user-provided inputs, target files, repository state, permissions, credentials, and environment assumptions needed before the workflow starts. Do not add runtime context selection or prompt assembly behavior.",
       ...(requiredInputResidue
@@ -1253,26 +1237,10 @@ function completionCriteriaFinding(
     {
       whyItMatters:
         "Agents need explicit completion criteria before finishing a workflow. Missing completion criteria can cause incomplete delivery, unnecessary follow-up work, or inconsistent final responses.",
-      repairConstraints: [
-        mustNotChange("Do not infer runtime context."),
-        mustNotChange("Do not assemble prompt packages."),
-        mustNotChange("Do not require optional context selection."),
-        mustNotChange(
-          "Do not make Renma decide task-specific success at runtime.",
-        ),
-        mustPreserve("Keep the skill as a static workflow entrypoint."),
-      ],
-      verificationSteps: [
-        scanVerificationStep(),
-        {
-          text: "Run renma readiness.",
-          command: "renma readiness",
-          expected: "Readiness checks reflect the repaired repository state.",
-        },
-        {
-          text: "Confirm each skill workflow entrypoint documents completion criteria.",
-        },
-      ],
+      ...skillWorkflowGuidance(
+        "Do not make Renma decide task-specific success at runtime.",
+        "Confirm each skill workflow entrypoint documents completion criteria.",
+      ),
       llmHint:
         "Add a concise Completion criteria, Success requirements, Deliverables, or Final response section to this SKILL.md. State the observable outputs, checks, or final-response conditions that mean the workflow is complete. Do not add runtime context selection or prompt assembly behavior.",
       ...(completionResidue ? { evidence: completionResidue.evidence } : {}),
@@ -1547,12 +1515,9 @@ function reusableContextCandidateFinding(
         "Give extracted context assets stable metadata such as id, owner, and status.",
       ),
     ],
-    verificationSteps: [
-      scanVerificationStep(),
-      {
-        text: "Confirm the advisory is resolved or intentionally accepted after reusable knowledge is represented as shared context assets.",
-      },
-    ],
+    verificationSteps: scanVerificationSteps(
+      "Confirm the advisory is resolved or intentionally accepted after reusable knowledge is represented as shared context assets.",
+    ),
     llmHint:
       "Check whether the matched knowledge is used across Skills or needs independent ownership. Use contexts/ only for shared knowledge; keep Skill-local procedures and edge cases in SKILL.md or references/.",
     details: {
@@ -1674,15 +1639,10 @@ function supportSharedContextCandidateFindings({
           "Give promoted context assets stable metadata such as id, owner, and status.",
         ),
       ],
-      verificationSteps: [
-        ...catalogVerificationSteps(),
-        {
-          text: "Run any project-specific validation checks that apply to this repository.",
-        },
-        {
-          text: "Confirm reusable source-of-truth knowledge lives in contexts/ and skill-local references only contain local support guidance.",
-        },
-      ],
+      verificationSteps: catalogVerificationSteps(
+        "Run any project-specific validation checks that apply to this repository.",
+        "Confirm reusable source-of-truth knowledge lives in contexts/ and skill-local references only contain local support guidance.",
+      ),
       llmHint:
         "Search the repository for similar headings, filenames, repeated procedures, commands, constraints, or overlapping guidance. If this support file appears reusable, propose a first-class context asset under contexts/, move the reusable details without losing information, keep truly local notes in the skill directory, and update declared context references.",
       details: {
@@ -1745,15 +1705,10 @@ function contextPathNonSemanticFindings(document: ParsedDocument): Finding[] {
           "Temporary staging folders are acceptable outside final contexts/ paths, but final shared context assets should use semantic paths.",
         ),
       ],
-      verificationSteps: [
-        ...catalogVerificationSteps(),
-        {
-          text: "Run project-specific validation checks that apply to this repository.",
-        },
-        {
-          text: "Confirm the context asset now lives under a semantic path and declared references still point to it correctly.",
-        },
-      ],
+      verificationSteps: catalogVerificationSteps(
+        "Run project-specific validation checks that apply to this repository.",
+        "Confirm the context asset now lives under a semantic path and declared references still point to it correctly.",
+      ),
       llmHint:
         "Infer semantic scope from context title, headings, metadata, and references. Propose a path based on meaning, ownership, or reuse domain, such as contexts/tools/<tool>/..., contexts/domain/<domain>/..., contexts/testing/..., contexts/teams/<team>/..., or contexts/policies/.... Avoid final folders named after migration state such as promoted or generated.",
     },
@@ -1839,12 +1794,9 @@ function skillContextReferenceNotDeclaredFindings(
           "Only declare repository relationships that the skill already references or intentionally depends on.",
         ),
       ],
-      verificationSteps: [
-        ...catalogVerificationSteps(),
-        {
-          text: "Confirm the skill/context relationship appears in metadata and catalog output.",
-        },
-      ],
+      verificationSteps: catalogVerificationSteps(
+        "Confirm the skill/context relationship appears in metadata and catalog output.",
+      ),
       llmHint: `Check when the Skill uses the context. Declare it in metadata.renma.requires-context or metadata.renma.optional-context as a JSON-array string, preserving optionality. Pre-0.16 requires_context is accepted only by suggest-metadata and is not operational. Missing declaration: ${referencedPath}`,
       details: {
         source: metadata.id ?? document.artifact.path,
@@ -1915,15 +1867,10 @@ function skillReferencesSupersededAssetFindings(
             "Update declared context references when pointing the skill directly at shared contexts.",
           ),
         ],
-        verificationSteps: [
-          ...catalogVerificationSteps(),
-          {
-            text: "Run project-specific validation checks that apply to this repository.",
-          },
-          {
-            text: "Confirm the skill points to canonical shared context assets directly, or any deprecated local support file is clearly only a compatibility shim.",
-          },
-        ],
+        verificationSteps: catalogVerificationSteps(
+          "Run project-specific validation checks that apply to this repository.",
+          "Confirm the skill points to canonical shared context assets directly, or any deprecated local support file is clearly only a compatibility shim.",
+        ),
         llmHint:
           "Inspect the deprecated local support file and its superseded_by metadata. If the shared context asset is now canonical, update skill guidance and metadata to reference the shared context directly. Keep the local reference only if it contains truly local notes or is intentionally preserved as a migration shim.",
         details: {
@@ -2028,15 +1975,10 @@ function assetReferencesSupersededAssetFindings(
                 "Update references through a reviewable human or calling-agent patch.",
               ),
             ],
-            verificationSteps: [
-              ...catalogVerificationSteps(),
-              {
-                text: "Run project-specific validation checks that apply to this repository.",
-              },
-              {
-                text: "Confirm referencing asset now points to the canonical shared context asset, or documents why the superseded shim is still needed.",
-              },
-            ],
+            verificationSteps: catalogVerificationSteps(
+              "Run project-specific validation checks that apply to this repository.",
+              "Confirm referencing asset now points to the canonical shared context asset, or documents why the superseded shim is still needed.",
+            ),
             llmHint:
               "Inspect the referenced deprecated asset and its reviewed superseded_by relationship. If the canonical shared context named by that relationship is the intended source of truth, update this asset to reference that context directly. Keep the superseded file only when it serves a deliberate compatibility or migration role.",
             details: {
@@ -2200,7 +2142,7 @@ function contextBudgetFindings(
             "Ask whether a meaningful split preserves coherence and execution order before proposing an override.",
           ),
         ],
-        verificationSteps: [scanVerificationStep()],
+        verificationSteps: scanVerificationSteps(),
         llmHint: `${invalidReasonSummary} Report these reasons to the user in their existing order without inferring a correction. First ask whether the asset can be split along meaningful boundaries without harming coherence or execution order. Only if the user confirms it should remain long should you repair explicit override metadata with their rationale.`,
         details: {
           estimatedTokens,
@@ -2271,15 +2213,10 @@ function contextBudgetFindings(
             "Keep static references from the parent file or SKILL.md to every split part.",
           ),
         ],
-        verificationSteps: [
-          scanVerificationStep(),
-          {
-            text: "Run the repository-specific validation or test command, if one exists.",
-          },
-          {
-            text: "Confirm every agreed split part remains reachable, or that an intentional-long decision uses valid declared metadata.",
-          },
-        ],
+        verificationSteps: scanVerificationSteps(
+          "Run the repository-specific validation or test command, if one exists.",
+          "Confirm every agreed split part remains reachable, or that an intentional-long decision uses valid declared metadata.",
+        ),
         llmHint: `${measurementSummary} ${sectionReview} ${decisionGuidance} Treat headings only as review candidates; choose destinations by semantic ownership, not heading names.`,
         details: {
           estimatedTokens,
@@ -2398,15 +2335,10 @@ function skillLocalSupportReachabilityFindings(
                 "Preserve original concrete steps and support content.",
               ),
             ],
-            verificationSteps: [
-              scanVerificationStep(),
-              {
-                text: "Run any project-specific validation checks that apply to this repository.",
-              },
-              {
-                text: "Confirm each local profile, reference, example, script, or asset is reachable from SKILL.md or from a referenced parent support file.",
-              },
-            ],
+            verificationSteps: scanVerificationSteps(
+              "Run any project-specific validation checks that apply to this repository.",
+              "Confirm each local profile, reference, example, script, or asset is reachable from SKILL.md or from a referenced parent support file.",
+            ),
             llmHint:
               "Add concise reachability guidance in SKILL.md that references local profiles, references, examples, scripts, assets, or ordered support indexes without adding runtime routing behavior.",
           },
@@ -2447,15 +2379,10 @@ function skillLocalSupportReachabilityFindings(
                   "Use SKILL.md or a referenced parent support file for static reachability.",
                 ),
               ],
-              verificationSteps: [
-                scanVerificationStep(),
-                {
-                  text: "Run any project-specific validation checks that apply to this repository.",
-                },
-                {
-                  text: "Confirm this support file is no longer reported as unreachable.",
-                },
-              ],
+              verificationSteps: scanVerificationSteps(
+                "Run any project-specific validation checks that apply to this repository.",
+                "Confirm this support file is no longer reported as unreachable.",
+              ),
               llmHint:
                 "Update SKILL.md or a referenced support index to mention this file by path, basename, or clear title so the static reachability graph can find it.",
             },
@@ -2981,7 +2908,6 @@ function findingAt(
   return {
     ...finding(id, title, category, severity, remediation, details),
     evidence: evidence(document, line, snippet),
-    remediation,
   };
 }
 
@@ -2995,6 +2921,22 @@ function lineText(document: ParsedDocument, line: number): string {
 
 function isRepoPathLike(value: string): boolean {
   return /^[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)+$/.test(value);
+}
+
+function optionalFindingDetails({
+  repairConstraints,
+  verificationSteps,
+  llmHint,
+  riskClass,
+  details,
+}: FindingDetails) {
+  return {
+    ...(repairConstraints ? { repairConstraints } : {}),
+    ...(verificationSteps ? { verificationSteps } : {}),
+    ...(llmHint ? { llmHint } : {}),
+    ...(riskClass ? { riskClass } : {}),
+    ...(details ? { details } : {}),
+  };
 }
 
 function finding(
@@ -3015,15 +2957,7 @@ function finding(
       details.whyItMatters ??
       "Skills and repository instructions are loaded into agent context, so risky or unclear text can become risky behavior.",
     remediation,
-    ...(details.repairConstraints
-      ? { repairConstraints: details.repairConstraints }
-      : {}),
-    ...(details.verificationSteps
-      ? { verificationSteps: details.verificationSteps }
-      : {}),
-    ...(details.llmHint ? { llmHint: details.llmHint } : {}),
-    ...(details.riskClass ? { riskClass: details.riskClass } : {}),
-    ...(details.details ? { details: details.details } : {}),
+    ...optionalFindingDetails(details),
   };
 }
 
@@ -3047,15 +2981,7 @@ function documentFinding(
       details.whyItMatters ??
       "Clear skill structure helps agents choose the right workflow and report useful evidence.",
     remediation,
-    ...(details.repairConstraints
-      ? { repairConstraints: details.repairConstraints }
-      : {}),
-    ...(details.verificationSteps
-      ? { verificationSteps: details.verificationSteps }
-      : {}),
-    ...(details.llmHint ? { llmHint: details.llmHint } : {}),
-    ...(details.riskClass ? { riskClass: details.riskClass } : {}),
-    ...(details.details ? { details: details.details } : {}),
+    ...optionalFindingDetails(details),
   };
 }
 

@@ -19,19 +19,26 @@ export function requiresHumanDecision(text: string): RepairConstraint {
   return { kind: "requires_human_decision", text };
 }
 
-export function scanVerificationStep(): VerificationStep {
-  return { text: "Run renma scan.", command: "renma scan" };
+export function scanVerificationSteps(
+  ...steps: (string | VerificationStep)[]
+): VerificationStep[] {
+  return [
+    { text: "Run renma scan.", command: "renma scan" },
+    ...steps.map((step) => (typeof step === "string" ? { text: step } : step)),
+  ];
 }
 
-export function catalogVerificationSteps(): VerificationStep[] {
-  return [
-    scanVerificationStep(),
+export function catalogVerificationSteps(
+  ...steps: (string | VerificationStep)[]
+): VerificationStep[] {
+  return scanVerificationSteps(
     {
       text: "Run renma catalog.",
       command: "renma catalog",
       expected: "Catalog output resolves relevant assets and dependencies.",
     },
-  ];
+    ...steps,
+  );
 }
 
 /** A consumer can edit a finding without changing the rule or later findings. */
