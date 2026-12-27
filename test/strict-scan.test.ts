@@ -1,3 +1,4 @@
+import { captureStdout } from "./process-output.js";
 import assert from "node:assert/strict";
 import { symlink } from "node:fs/promises";
 import path from "node:path";
@@ -748,20 +749,4 @@ Review repository token-budget policy without rewriting content automatically.`;
   const content = `${core}\n\n${filler}`;
   assert.equal(estimateTokens(content), count);
   return content;
-}
-
-async function captureStdout(
-  callback: () => Promise<number>,
-): Promise<{ code: number; stdout: string }> {
-  const originalWrite = process.stdout.write;
-  let stdout = "";
-  process.stdout.write = ((chunk: string | Uint8Array) => {
-    stdout += chunk.toString();
-    return true;
-  }) as typeof process.stdout.write;
-  try {
-    return { code: await callback(), stdout };
-  } finally {
-    process.stdout.write = originalWrite;
-  }
 }

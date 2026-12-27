@@ -1,3 +1,4 @@
+import { captureStdout } from "./process-output.js";
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -876,7 +877,7 @@ test("inspect separates Skill-local classification from inherited governance", a
   );
   assert.equal(outline.governance?.metadataState, "not-required");
 
-  const text = await captureStdout(() =>
+  const { stdout: text } = await captureStdout(() =>
     main(["inspect", target, "--format", "text"]),
   );
   assert.match(text, /Classification:/);
@@ -1168,21 +1169,6 @@ async function governedSkillFixture(): Promise<string> {
     "# Policy\n\nLocal support.\n",
   );
   return root;
-}
-
-async function captureStdout(action: () => Promise<number>): Promise<string> {
-  let stdout = "";
-  const originalWrite = process.stdout.write.bind(process.stdout);
-  process.stdout.write = ((chunk: string | Uint8Array) => {
-    stdout += chunk.toString();
-    return true;
-  }) as typeof process.stdout.write;
-  try {
-    await action();
-  } finally {
-    process.stdout.write = originalWrite;
-  }
-  return stdout;
 }
 
 test("a double-dot filename prefix cannot displace a repository marker", async (t) => {

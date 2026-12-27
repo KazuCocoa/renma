@@ -1,3 +1,4 @@
+import { captureStdout } from "./process-output.js";
 import type { Mermaid } from "mermaid";
 import { buildTrustGraph } from "../src/trust-graph.js";
 import { zeroContextLensSummary } from "../src/context-lens.js";
@@ -350,21 +351,13 @@ test("focused composition and impact CLI projections retain annotations in JSON,
   }
   for (const view of ["composition", "impact"] as const) {
     for (const format of ["json", "markdown", "mermaid"] as const) {
-      let output = "";
-      const original = process.stdout.write;
-      process.stdout.write = ((chunk: string | Uint8Array) => {
-        output += chunk.toString();
-        return true;
-      }) as typeof original;
-      try {
-        await runGraphCommand(root, {
+      const { stdout: output } = await captureStdout(() =>
+        runGraphCommand(root, {
           view,
           format,
           focus: view === "composition" ? "skill.a" : "skill.b",
-        });
-      } finally {
-        process.stdout.write = original;
-      }
+        }),
+      );
       if (format === "json") {
         const result = JSON.parse(output);
         assert.equal(result.schemaVersion, "renma.graph.v1");
@@ -377,17 +370,9 @@ test("focused composition and impact CLI projections retain annotations in JSON,
       }
     }
   }
-  let executableOutput = "";
-  const original = process.stdout.write;
-  process.stdout.write = ((chunk: string | Uint8Array) => {
-    executableOutput += chunk.toString();
-    return true;
-  }) as typeof original;
-  try {
-    await runGraphCommand(root, { view: "executable", format: "json" });
-  } finally {
-    process.stdout.write = original;
-  }
+  const { stdout: executableOutput } = await captureStdout(() =>
+    runGraphCommand(root, { view: "executable", format: "json" }),
+  );
   const executable = JSON.parse(executableOutput);
   assert.ok(
     executable.edges.some((edge: { kind: string }) => edge.kind === "invokes"),

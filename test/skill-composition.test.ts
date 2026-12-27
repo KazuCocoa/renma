@@ -1,3 +1,4 @@
+import { captureStdout } from "./process-output.js";
 import assert from "node:assert/strict";
 import { readFile, writeFile } from "node:fs/promises";
 import test from "node:test";
@@ -606,18 +607,10 @@ test("focused graph CLI preserves duplicate Skill file selection in JSON and Mer
     focus: string,
     format: "json" | "mermaid",
   ) {
-    const original = process.stdout.write;
-    let stdout = "";
-    process.stdout.write = ((chunk: string | Uint8Array) => {
-      stdout += chunk.toString();
-      return true;
-    }) as typeof original;
-    try {
-      await runGraphCommand(fixture.root, { view, focus, format });
-      return stdout;
-    } finally {
-      process.stdout.write = original;
-    }
+    const { stdout } = await captureStdout(() =>
+      runGraphCommand(fixture.root, { view, focus, format }),
+    );
+    return stdout;
   }
   for (const [view, focus, paths] of [
     ["composition", "skill.a", ["skills/a/SKILL.md", "skills/b2/SKILL.md"]],

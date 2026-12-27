@@ -1,3 +1,4 @@
+import { captureStdout } from "./process-output.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 
@@ -569,20 +570,4 @@ function check(
   const result = checks.find((item) => item.id === id);
   assert.ok(result, `missing ${id}`);
   return result;
-}
-
-async function captureStdout(
-  callback: () => Promise<number>,
-): Promise<{ code: number; stdout: string }> {
-  const stdoutWrite = process.stdout.write;
-  let stdout = "";
-  process.stdout.write = ((chunk: string | Uint8Array) => {
-    stdout += chunk.toString();
-    return true;
-  }) as typeof process.stdout.write;
-  try {
-    return { code: await callback(), stdout };
-  } finally {
-    process.stdout.write = stdoutWrite;
-  }
 }

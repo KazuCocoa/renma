@@ -1,4 +1,13 @@
-import { captureProcessOutput as withCapturedConsole } from "./process-output.js";
+import {
+  inventoryWithInvocation,
+  instrumentation,
+  instrumentationCounts,
+  neutralSkillDiscoveryDiff,
+} from "./comparison-fixture.js";
+import {
+  captureStdout,
+  captureProcessOutput as withCapturedConsole,
+} from "./process-output.js";
 import assert from "node:assert/strict";
 import { execFile as execFileCallback } from "node:child_process";
 import {
@@ -2844,7 +2853,7 @@ test("ci report fails when denied instructions disappear only because policy is 
       fromRef: "base",
       toRef: "HEAD",
     });
-    const command = await withCapturedStdout(() =>
+    const command = await captureStdout(() =>
       runCiReportCommand(fixture.repo, {
         fromRef: "base",
         toRef: "HEAD",
@@ -2894,7 +2903,7 @@ test("ci report blocks approved network destination expansion that silences a fi
       fromRef: "base",
       toRef: "HEAD",
     });
-    const command = await withCapturedStdout(() =>
+    const command = await captureStdout(() =>
       runCiReportCommand(fixture.repo, {
         fromRef: "base",
         toRef: "HEAD",
@@ -2960,7 +2969,7 @@ test("ci report blocks approved upload destination expansion that silences a fin
       fromRef: "base",
       toRef: "HEAD",
     });
-    const command = await withCapturedStdout(() =>
+    const command = await captureStdout(() =>
       runCiReportCommand(fixture.repo, {
         fromRef: "base",
         toRef: "HEAD",
@@ -3089,7 +3098,7 @@ test("ci report collects and prepares each archived ref exactly once", async () 
     });
     const markdown = formatCiReport(report, "markdown");
     const json = JSON.parse(formatCiReport(report, "json")) as CiReport;
-    const command = await withCapturedStdout(() =>
+    const command = await captureStdout(() =>
       runCiReportCommand(repo, {
         fromRef: "base",
         toRef: "HEAD",
@@ -3144,7 +3153,7 @@ test("ci report fails when target ref has blocking Context Lens diagnostics", as
   try {
     const report = await ciReport(repo, { fromRef: "base", toRef: "HEAD" });
     const json = JSON.parse(formatCiReport(report, "json")) as CiReport;
-    const command = await withCapturedStdout(() =>
+    const command = await captureStdout(() =>
       runCiReportCommand(repo, {
         fromRef: "base",
         toRef: "HEAD",
@@ -3311,71 +3320,6 @@ function sampleReport(): CiReport {
   };
 }
 
-function inventoryWithInvocation(
-  resolution: "resolved" | "noncanonical",
-  policyFingerprints: string[] = [],
-): ExecutableSurfaceInventory {
-  const inventory = zeroExecutableSurfaceInventory();
-  const hasEffectivePolicyEvidence = policyFingerprints.length > 0;
-  const policyEvidence = policyFingerprints.map((fingerprint, index) => ({
-    relation:
-      index === 0 ? ("source-artifact" as const) : ("owning-skill" as const),
-    path:
-      index === 0 ? "skills/demo/SKILL.md" : "skills/demo/references/owner.md",
-    hasEffectivePolicy: true,
-    policySources: ["local" as const],
-    fingerprint,
-  }));
-  inventory.invocations = [
-    {
-      sourcePath: "skills/demo/SKILL.md",
-      line: 7,
-      snippet: "node skills/orphan/scripts/run.mjs",
-      launcher: "node",
-      rawTarget: "skills/orphan/scripts/run.mjs",
-      normalizedTarget: "skills/orphan/scripts/run.mjs",
-      sourceSkillDirectory: "skills/demo",
-      resolution,
-      targetPathState: "parsed",
-      occurrenceOrdinal: 1,
-      governance: {
-        owningSkillResolution: hasEffectivePolicyEvidence
-          ? "resolved"
-          : "missing",
-        policyEvidence,
-        hasEffectivePolicyEvidence,
-        distinctEffectivePolicyFingerprints: [...policyFingerprints].sort(),
-        fingerprint: hasEffectivePolicyEvidence
-          ? `sha256:${"f".repeat(64)}`
-          : `sha256:${"0".repeat(64)}`,
-      },
-    },
-  ];
-  inventory.summary.totalInvocations = 1;
-  inventory.summary.resolvedInvocations = resolution === "resolved" ? 1 : 0;
-  inventory.summary.noncanonicalInvocations =
-    resolution === "noncanonical" ? 1 : 0;
-  inventory.summary.invocationsWithEffectivePolicyEvidence =
-    hasEffectivePolicyEvidence ? 1 : 0;
-  inventory.summary.invocationsWithoutEffectivePolicyEvidence =
-    hasEffectivePolicyEvidence ? 0 : 1;
-  inventory.summary.resolvedInvocationsWithEffectivePolicyEvidence =
-    resolution === "resolved" && hasEffectivePolicyEvidence ? 1 : 0;
-  inventory.summary.resolvedInvocationsWithoutEffectivePolicyEvidence =
-    resolution === "resolved" && !hasEffectivePolicyEvidence ? 1 : 0;
-  inventory.summary.invocationsWithMultipleEffectivePolicyFingerprints =
-    policyFingerprints.length > 1 ? 1 : 0;
-  inventory.summary.invocationPolicyEvidenceRelations = {
-    sourceArtifact: policyEvidence.filter(
-      (evidence) => evidence.relation === "source-artifact",
-    ).length,
-    owningSkill: policyEvidence.filter(
-      (evidence) => evidence.relation === "owning-skill",
-    ).length,
-  };
-  return inventory;
-}
-
 function inventoryWithInvocations(
   count: number,
   policyFingerprints: string[],
@@ -3426,54 +3370,6 @@ function completeDiffReport(discovery: CiReport["skillDiscovery"]): DiffReport {
   return {
     ...policyDiffReport({}),
     discovery,
-  };
-}
-
-function neutralSkillDiscoveryDiff(): CiReport["skillDiscovery"] {
-  return {
-    schemaVersion: "renma.skill-discovery-diff.v1",
-    adoption: {
-      from: "not-adopted",
-      to: "not-adopted",
-      changed: false,
-    },
-    coverage: {
-      from: "not-evaluated",
-      to: "not-evaluated",
-      changed: false,
-    },
-    summary: {
-      publishedEntrypointCountDelta: 0,
-      routeEligibleSkillCountDelta: 0,
-      reachableSkillCountDelta: 0,
-      notReachedSkillCountDelta: 0,
-      unroutedSkillCountDelta: 0,
-      usableRouteCountDelta: 0,
-      unusableRouteCountDelta: 0,
-      unresolvedRouteCountDelta: 0,
-      cycleComponentCountDelta: 0,
-    },
-    publishedEntrypoints: {
-      added: [],
-      removed: [],
-    },
-    reachability: {
-      newlyReachable: [],
-      newlyNotReached: [],
-    },
-    unroutedSkills: {
-      newlyUnrouted: [],
-      resolvedUnrouted: [],
-    },
-    routes: {
-      added: [],
-      removed: [],
-      changed: [],
-    },
-    cycles: {
-      added: [],
-      resolved: [],
-    },
   };
 }
 
@@ -3781,7 +3677,7 @@ test("coverage regression stays WARN and --fail-on-status warn blocks it", async
     fromRef: "base",
     toRef: "HEAD",
   });
-  const command = await withCapturedStdout(() =>
+  const command = await captureStdout(() =>
     main([
       "ci-report",
       fixture.root,
@@ -4211,7 +4107,7 @@ test("Skill directory symlink is a subtree coverage regression from an exact pat
     fromRef: "base",
     toRef: "HEAD",
   });
-  const ciCommand = await withCapturedStdout(() =>
+  const ciCommand = await captureStdout(() =>
     main([
       "ci-report",
       fixture.root,
@@ -4225,7 +4121,7 @@ test("Skill directory symlink is a subtree coverage regression from an exact pat
       "warn",
     ]),
   );
-  const strictCommand = await withCapturedStdout(() =>
+  const strictCommand = await captureStdout(() =>
     main([
       "scan",
       fixture.root,
@@ -4308,7 +4204,7 @@ test("character-class glob retains subtree coverage across revisions", async (t)
     fromRef: "base",
     toRef: "HEAD",
   });
-  const command = await withCapturedStdout(() =>
+  const command = await captureStdout(() =>
     main([
       "ci-report",
       fixture.root,
@@ -5223,53 +5119,6 @@ async function writeInvalidContextLens(repo: string): Promise<void> {
 async function git(cwd: string, args: string[]): Promise<string> {
   const { stdout } = await execFile("git", ["-C", cwd, ...args]);
   return stdout.trim();
-}
-
-async function withCapturedStdout(
-  callback: () => Promise<number>,
-): Promise<{ code: number; stdout: string }> {
-  const stdoutWrite = process.stdout.write;
-  let stdout = "";
-
-  process.stdout.write = ((chunk: string | Uint8Array) => {
-    stdout += chunk.toString();
-    return true;
-  }) as typeof process.stdout.write;
-
-  try {
-    const code = await callback();
-    return { code, stdout };
-  } finally {
-    process.stdout.write = stdoutWrite;
-  }
-}
-
-interface InstrumentationCounts {
-  discovery: number;
-  parsedPaths: string[];
-  projections: Map<string, number>;
-}
-
-function instrumentationCounts(): InstrumentationCounts {
-  return {
-    discovery: 0,
-    parsedPaths: [],
-    projections: new Map(),
-  };
-}
-
-function instrumentation(counts: InstrumentationCounts) {
-  return {
-    onDiscovery() {
-      counts.discovery += 1;
-    },
-    onDocumentParse(path: string) {
-      counts.parsedPaths.push(path);
-    },
-    onProjection(name: string) {
-      counts.projections.set(name, (counts.projections.get(name) ?? 0) + 1);
-    },
-  };
 }
 
 test("CI distinguishes conflicts on the same declaration line by root and pair", async (t) => {

@@ -1,3 +1,4 @@
+import { captureStdout } from "./process-output.js";
 import assert from "node:assert/strict";
 import { execFile as execFileCallback } from "node:child_process";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -726,20 +727,4 @@ async function commit(repo: string, message: string): Promise<void> {
 
 async function git(repo: string, args: string[]): Promise<void> {
   await execFile("git", ["-C", repo, ...args]);
-}
-
-async function captureStdout(
-  action: () => Promise<number>,
-): Promise<{ code: number; stdout: string }> {
-  const chunks: string[] = [];
-  const original = process.stdout.write;
-  process.stdout.write = ((chunk: string | Uint8Array) => {
-    chunks.push(String(chunk));
-    return true;
-  }) as typeof process.stdout.write;
-  try {
-    return { code: await action(), stdout: chunks.join("") };
-  } finally {
-    process.stdout.write = original;
-  }
 }
