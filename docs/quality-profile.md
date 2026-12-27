@@ -121,6 +121,18 @@ selection or role statement; negative-only guidance and incidental routing,
 trigger, or mixin nouns do not count. Exact routing-oriented headings remain
 strong structural evidence.
 
+An opening task with a specific trigger can also define the scope. For
+example, `Inspect a local package before installation` supplies both the
+action and the stage at which it applies. `Inspect a local package` alone
+only describes the action. Skill authoring and routing checks share this
+distinction. An explicit exclusion such as `Exclude setup` can supply the
+negative boundary independently.
+
+A setup instruction that lists the information to collect can establish
+required inputs even when the list wraps across lines. Concrete command
+invocations and illustrations introduced by `such as` can supply examples.
+These additional checks ignore quoted paragraphs and fenced code.
+
 Verification guidance is detected only in parsed Markdown headings and body
 text; unrelated frontmatter does not count. Renma recognizes common bounded
 forms such as `Verification`, `Validation`, `verify`, `validate`, `testing`, and
@@ -130,6 +142,10 @@ or the checks are exhaustive. A test-related noun such as `test fixture` is not
 verification guidance, and an instruction not to test, verify, or validate does
 not count as a positive check. Exact verification-oriented headings remain
 sufficient structural evidence.
+
+A controlled repeat under comparable conditions also counts when the
+workflow asks for a before-and-after comparison of outcomes or measurements.
+An instruction to repeat a step alone is insufficient.
 
 ## Metadata advisories
 

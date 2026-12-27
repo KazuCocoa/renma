@@ -1,3 +1,4 @@
+import type { Paragraph } from "mdast";
 import {
   allowedChange,
   mustNotChange,
@@ -14,6 +15,12 @@ import { compareUtf16CodeUnits } from "./canonical-json.js";
 import { isGovernedRepositoryScriptPath } from "./executable-path-contract.js";
 import path from "node:path";
 import { resolvedAgentSkillDescription } from "./agent-skills.js";
+import {
+  guidanceStatements,
+  hasScopedTask,
+  isTaskExclusion,
+  normalizeInlineCodeForGuidance,
+} from "./skill-guidance.js";
 import {
   createCatalogReferenceResolver,
   normalizeDependencyReference,
@@ -160,6 +167,7 @@ const ROUTING_BODY_PATTERNS: readonly RegExp[] = [
 ];
 const ROUTING_DESCRIPTION_PATTERNS: readonly RegExp[] = [
   ...ROUTING_BODY_PATTERNS,
+  /^use\s+to\s+\w+\s+\S/iu,
 ];
 const REUSABLE_CONTEXT_HEADING_PATTERNS: Array<[RegExp, string]> = [
   [/\bplatform facts?\b/i, "Platform Facts"],
@@ -894,6 +902,7 @@ function shapeFindings(
   // metadata separately, and Renma applies independent metadata budgets.
   const bodyTokenCount = estimateTokens(markdownBodyForDocument(document));
   const bodyGuidance = markdownBodyGuidanceStatements(document);
+  const workflow = workflowEvidence(document);
 
   if (!description) {
     findings.push(
@@ -1003,7 +1012,7 @@ function shapeFindings(
     );
   }
 
-  if (!/example|input|output/.test(text)) {
+  if (!/example|input|output/.test(text) && !workflow.examples) {
     findings.push(
       documentFinding(
         document,
@@ -1031,20 +1040,30 @@ function shapeFindings(
     );
   }
 
-  const requiredInputs = requiredInputsFinding(document, text, scaffoldResidue);
+  const requiredInputs = requiredInputsFinding(
+    document,
+    text,
+    scaffoldResidue,
+    workflow.inputs,
+  );
   if (requiredInputs) findings.push(requiredInputs);
 
   const completionCriteria = completionCriteriaFinding(
     document,
     text,
     scaffoldResidue,
+    workflow.completion,
   );
   if (completionCriteria) findings.push(completionCriteria);
 
   const verificationResidue = firstScaffoldResidue(scaffoldResidue, [
     "reviewInstruction",
   ]);
-  if (!hasVerificationGuidance(document, bodyGuidance) || verificationResidue) {
+  if (
+    (!workflow.verification &&
+      !hasVerificationGuidance(document, bodyGuidance)) ||
+    verificationResidue
+  ) {
     findings.push(
       documentFinding(
         document,
@@ -1191,13 +1210,17 @@ function requiredInputsFinding(
   document: ParsedDocument,
   text: string,
   scaffoldResidue: readonly RenmaScaffoldPlaceholderResidue[],
+  hasInputList: boolean,
 ): Finding | undefined {
   if (document.artifact.kind !== "skill") return undefined;
   const requiredInputResidue = firstScaffoldResidue(scaffoldResidue, [
     "requiredInput",
     "inspectInstruction",
   ]);
-  if (REQUIRED_INPUTS_PATTERN.test(text) && !requiredInputResidue)
+  if (
+    (REQUIRED_INPUTS_PATTERN.test(text) || hasInputList) &&
+    !requiredInputResidue
+  )
     return undefined;
 
   return documentFinding(
@@ -1223,8 +1246,36 @@ function requiredInputsFinding(
   );
 }
 
-function hasCompletionReport(document: ParsedDocument): boolean {
+function hasInvocationExample({ children }: Paragraph): boolean {
+  return children.some((child, i) => {
+    if (child.type !== "inlineCode") return false;
+    const before = children[i - 1];
+    if (before?.type !== "text") return false;
+    if (
+      /(?:^|[.!?]\s+)(?:check|run)\s+$/iu.test(before.value) &&
+      /^[\w.-]+\s+--[\w-]+/u.test(child.value)
+    )
+      return true;
+    const call = children[i - 3];
+    return (
+      call?.type === "text" &&
+      /(?:^|[.!?,]\s+)call\s+$/iu.test(call.value) &&
+      children[i - 2]?.type === "inlineCode" &&
+      /^\s+with\s+$/iu.test(before.value) &&
+      /^\{\s*"[^"]+"\s*:\s*[^}]+\}$/u.test(child.value)
+    );
+  });
+}
+
+// Read wrapped prose as paragraphs. Inline snippets can illustrate a command,
+// but cannot supply instructions for collecting inputs or checking outcomes.
+function workflowEvidence(document: ParsedDocument) {
   let completionSection = false;
+  let inputs = false;
+  let completion = false;
+  let examples = false;
+  let repeat = false;
+  let comparison = false;
   for (const { node, ancestors } of ensureMarkdownSyntaxForDocument(document)
     ?.records ?? []) {
     if (ancestors.some(({ type }) => type === "blockquote")) continue;
@@ -1234,6 +1285,7 @@ function hasCompletionReport(document: ParsedDocument): boolean {
       );
     }
     if (node.type !== "paragraph") continue;
+    examples ||= hasInvocationExample(node);
     const prose = node.children
       .map((child) =>
         child.type === "inlineCode" ? " " : markdownNodeText(child),
@@ -1242,12 +1294,33 @@ function hasCompletionReport(document: ParsedDocument): boolean {
       .replace(/\s+/gu, " ");
     for (const statement of guidanceStatements(prose)) {
       if (
+        !completionSection &&
+        /^(?:identify|confirm|collect|obtain)\s+(?:the\s+)?(?:starting state|initial state|test data|supplied (?:artifact|file|package)|exact (?:case|scenario)|host|target|source files?)\b/iu.test(
+          statement,
+        ) &&
+        /,\s+.+\band\s+\S/iu.test(statement)
+      )
+        inputs = true;
+      if (/\bsuch as\s+\w+\s+\S/iu.test(statement)) examples = true;
+      if (
+        /^(?:repeat|rerun|re-run)\s+under\s+(?:comparable|the same|identical)\s+conditions\b/iu.test(
+          statement,
+        )
+      )
+        repeat = true;
+      if (
+        /^(?:report|compare|record)\b.*\bbefore and after\s+(?:failure counts?|results?|outcomes?|measurements?|metrics?)\b/iu.test(
+          statement,
+        )
+      )
+        comparison = true;
+      if (
         completionSection &&
         /^(?:report|return|summarize|provide)\s+(?!to\b)\w+\s+\S/iu.test(
           statement,
         )
       )
-        return true;
+        completion = true;
       // Outside an explicit closing section require a list of outputs
       // that includes the result, rather than a generic request to report.
       if (
@@ -1255,16 +1328,17 @@ function hasCompletionReport(document: ParsedDocument): boolean {
         statement.includes(",") &&
         /\b(?:results?|outcomes?)\b/iu.test(statement)
       )
-        return true;
+        completion = true;
     }
   }
-  return false;
+  return { inputs, completion, examples, verification: repeat && comparison };
 }
 
 function completionCriteriaFinding(
   document: ParsedDocument,
   text: string,
   scaffoldResidue: readonly RenmaScaffoldPlaceholderResidue[],
+  hasReport: boolean,
 ): Finding | undefined {
   if (document.artifact.kind !== "skill") return undefined;
   const completionResidue = firstScaffoldResidue(scaffoldResidue, [
@@ -1272,7 +1346,7 @@ function completionCriteriaFinding(
   ]);
   if (
     !completionResidue &&
-    (COMPLETION_CRITERIA_PATTERN.test(text) || hasCompletionReport(document))
+    (COMPLETION_CRITERIA_PATTERN.test(text) || hasReport)
   )
     return undefined;
 
@@ -1431,7 +1505,10 @@ function hasRoutingClarity(
   description: string,
   bodyGuidance: readonly string[],
 ): boolean {
-  if (hasPositiveRoutingStatement(description, ROUTING_DESCRIPTION_PATTERNS)) {
+  if (
+    hasPositiveRoutingStatement(description, ROUTING_DESCRIPTION_PATTERNS) ||
+    hasScopedTask(description)
+  ) {
     return true;
   }
   if (
@@ -1463,11 +1540,7 @@ function descriptionRoutesElsewhere(
   if (!description) return false;
   return guidanceStatements(normalizeInlineCodeForGuidance(description)).some(
     (statement) => {
-      if (/^exclude\s+/iu.test(statement) && !/\bfrom\b/iu.test(statement)) {
-        return /\b(?:setup|installation|generation|authoring|tasks?|requests?|workflows?|failures?|tests?)\b/iu.test(
-          statement,
-        );
-      }
+      if (isTaskExclusion(statement)) return true;
       if (!/^route\s+/iu.test(statement)) return false;
       for (const [, target] of statement.matchAll(
         /\bto\s+([a-z0-9-]+)(?=\s|,|$)/giu,
@@ -1493,23 +1566,6 @@ function markdownBodyGuidanceStatements(document: ParsedDocument): string[] {
   return markdownBodyLineIndexes(document).flatMap((index) =>
     guidanceStatements(document.lines[index] ?? ""),
   );
-}
-
-function guidanceStatements(value: string): string[] {
-  return value
-    .split(/(?:\r?\n|[.!?;](?:\s+|$)|,\s+(?:but|however)\s+)/iu)
-    .map((statement) =>
-      statement
-        .trim()
-        .replace(/^["'“”‘’]+|["'“”‘’]+$/gu, "")
-        .trim()
-        .replace(/^(?:(?:>\s*)|(?:[-*+]\s+)|(?:\d+[.)]\s+))+/u, ""),
-    )
-    .filter(Boolean);
-}
-
-function normalizeInlineCodeForGuidance(value: string): string {
-  return value.replace(/(`+)([^`\r\n]+)\1/gu, "$2");
 }
 
 function reusableContextCandidateFinding(

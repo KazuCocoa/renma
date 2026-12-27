@@ -458,6 +458,42 @@ test("verification guidance ignores lexical fragments and frontmatter evidence",
   }
 });
 
+test("scoped tasks supply positive routing only in the description", async () => {
+  const root = await fixture();
+  const cases: [string, boolean][] = [
+    ["Use to write a runnable test from a scenario.", true],
+    ["Diagnose a failed step when a redraw could explain the error.", true],
+    ["Diagnose build failures in a release pipeline.", true],
+    ["Inspect a local package before installation.", true],
+    ["Inspect a local package.", false],
+    ["Review logs without specifying when to choose this skill.", false],
+    ["Analyze reports and explain when the tool runs.", false],
+    ["Review details when this skill is selected.", false],
+    ["Diagnose failures.", false],
+    ["Do not inspect a package before installation.", false],
+    ["Never use to write tests.", false],
+    ["Summarizes the results after a review.", false],
+  ];
+  const paths = await Promise.all(
+    cases.map(([description], i) =>
+      writeQualityDocument(root, {
+        kind: "skill",
+        name: `scope-${i}`,
+        description,
+        body: "Inspect a package before installation. Use to write the report.",
+      }),
+    ),
+  );
+  const result = await scan(root);
+  for (const [i, [description, accepted]] of cases.entries()) {
+    assert.equal(
+      hasFinding(result, "QUAL-MISSING-ROUTING-CLARITY", paths[i]!),
+      !accepted,
+      description,
+    );
+  }
+});
+
 test("routing clarity recognizes explicit language in resolved Skill descriptions", async () => {
   const root = await fixture();
   const descriptions = [
@@ -3520,6 +3556,86 @@ test("missing required inputs finding includes rich static guidance", async () =
     guidanceTexts(finding?.verificationSteps).includes("Run renma readiness."),
   );
   assert.match(finding?.llmHint ?? "", /Required inputs or Prerequisites/);
+});
+
+test("workflow evidence recognizes concrete setup lists, controlled repeats and illustrations", async () => {
+  const root = await fixture();
+  const cases: [string, string[]][] = [
+    [
+      "Identify the starting state, test data and expected\nuser-visible outcome.",
+      ["REQUIRED-INPUTS"],
+    ],
+    [
+      "Confirm the host, intended SDK root and requested operation.",
+      ["REQUIRED-INPUTS"],
+    ],
+    [
+      "Identify the supplied artifact, intended driver and optional target OS.",
+      ["REQUIRED-INPUTS"],
+    ],
+    [
+      "Identify the exact case, expected state, failure signature and available attempts.",
+      ["REQUIRED-INPUTS"],
+    ],
+    ["Identify the cause, fix and remaining risk.", []],
+    ["Do not confirm the host, target and requested operation.", []],
+    [
+      "## Result\nIdentify the starting state, test data and expected state.",
+      [],
+    ],
+    [
+      "Repeat under comparable conditions. Report before and after\nfailure counts.",
+      ["VERIFICATION"],
+    ],
+    ["Repeat under comparable conditions.", []],
+    [
+      "Do not repeat under comparable conditions. Report before and after failure counts.",
+      [],
+    ],
+    [
+      "Wait for evidence such as a specific item at its new rank.",
+      ["EXAMPLES"],
+    ],
+    ['Call `snapshot` with `{"mode":"diff"}` first.', ["EXAMPLES"]],
+    [
+      "Check `tool --version` and `tool --info` against that root.",
+      ["EXAMPLES"],
+    ],
+    ["Check `tool` and `README.md`.", []],
+    ["Never run `tool --apply` and `tool --write`.", []],
+    ['Do not call `snapshot` with `{"mode":"diff"}`.', []],
+    ["`Check cmd --version` and `tool --info`.", []],
+    ["Identify the source of the issue, the fix and next steps.", []],
+    ["The flag is `--verbose`. The mode is `diff`.", []],
+    [
+      "> Identify the supplied artifact, intended driver and requested operation.",
+      [],
+    ],
+    [
+      "```text\nIdentify the starting state, test data and expected state.\nRepeat under comparable conditions. Report before and after failure counts.\nTry values such as red and blue.\n```",
+      [],
+    ],
+  ];
+  const paths = await Promise.all(
+    cases.map(([body], i) =>
+      writeQualityDocument(root, {
+        kind: "skill",
+        name: `evidence-${i}`,
+        description: "Review changes.",
+        body,
+      }),
+    ),
+  );
+  const result = await scan(root);
+  for (const [i, [body, accepted]] of cases.entries()) {
+    for (const id of ["REQUIRED-INPUTS", "VERIFICATION", "EXAMPLES"]) {
+      assert.equal(
+        hasFinding(result, `QUAL-MISSING-${id}`, paths[i]!),
+        !accepted.includes(id),
+        id + " " + body,
+      );
+    }
+  }
 });
 
 test("required input finding accepts deterministic input signals", async () => {

@@ -4,6 +4,11 @@ import {
 } from "./canonical-json.js";
 import path from "node:path";
 import { logicalSkillDirectory } from "./discovery.js";
+import {
+  guidanceStatements,
+  hasScopedTask,
+  isTaskExclusion,
+} from "./skill-guidance.js";
 
 import {
   AGENT_SKILL_DIAGNOSTIC_IDS as IDS,
@@ -783,7 +788,8 @@ function authoringIssues(
 
   if (
     !hasMultilingualLetterEvidence &&
-    !usageBoundaryPattern().test(description)
+    !usageBoundaryPattern().test(description) &&
+    !hasScopedTask(description)
   ) {
     issues.push(
       createIssue(
@@ -806,7 +812,8 @@ function authoringIssues(
   if (
     bodySelectionBoundary &&
     !hasMultilingualLetterEvidence &&
-    !descriptionSelectionBoundaryPattern().test(description)
+    !descriptionSelectionBoundaryPattern().test(description) &&
+    !guidanceStatements(description).some(isTaskExclusion)
   ) {
     issues.push(
       createIssue(
@@ -1070,13 +1077,14 @@ function selectionHeadingPattern(): RegExp {
 }
 
 function executionConstraintPattern(): RegExp {
-  return /\b(?:do not|never|must not|may not|prohibited)\b/i;
+  // A status statement such as "warnings do not block setup" is descriptive.
+  return /\b(?!(?<=\b(?:warnings|notices|advisories) )do not block\b)(?:do not|never|must not|may not|prohibited)\b/i;
 }
 
 function prominentConstraintHeading(): RegExp {
-  return /^(?:hard |safety |execution )?constraints?$|^prohibited actions?$/i;
+  return /^(?:(?:hard |safety |execution )?constraints?|prohibited actions?|safety(?: and approvals?)?|(?:required )?inputs and safety)$/i;
 }
 
 function alternativeClausePattern(): RegExp {
-  return /(?:\binstead\b|\bthen\b|(?:^|[-*+]\s+)stop\b|(?:^|[-*+]\s+)ask\b|\brequest human (?:review|approval)\b|\bescalate\b|\bleave\b.+\bunchanged\b|(?:^|[-*+]\s+)skip\b|\buse\b.+\binstead\b)/i;
+  return /(?:\binstead\b|\bthen\b|(?:^|[-*+.;]\s+)(?:stop|ask|skip|end when)\b|\brequest human (?:review|approval)\b|\bescalate\b|\bleave\b.+\bunchanged\b)/i;
 }
