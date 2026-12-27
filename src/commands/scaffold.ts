@@ -1,7 +1,7 @@
 import { stringify } from "yaml";
 import { mkdir, rmdir, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { compareUtf16CodeUnits } from "../canonical-json.js";
+import { sortedUniqueStrings } from "../canonical-json.js";
 import { CLI_EXIT, CliUserError } from "../cli-errors.js";
 import { slugifyIdSegment } from "../asset-id.js";
 import { normalizeAgentSkillDirectoryName } from "../agent-skills.js";
@@ -162,7 +162,7 @@ export function buildScaffoldBundle(
       : ["authoring"];
   const resources = suppliedSkill
     ? [...suppliedSkill.resources]
-    : [...new Set(options.resources ?? [])].sort(compareUtf16CodeUnits);
+    : sortedUniqueStrings(options.resources ?? []);
   if (options.kind !== "skill" && resources.length > 0) {
     throw new CliUserError(
       "--resources is supported only for skill scaffolds.",

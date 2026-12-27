@@ -453,7 +453,7 @@ function assertExecutableSubjectIdentityIsSafe(
   const duplicatePaths = snapshot.catalog.assets
     .filter((asset) => asset.kind === "skill" && asset.id === subject.id)
     .map((asset) => asset.sourcePath)
-    .sort((left, right) => compareUtf16CodeUnits(left, right));
+    .sort(compareUtf16CodeUnits);
   if (duplicatePaths.length > 1) {
     throw new CliUserError(
       `execution-contract cannot build a safe executable projection for ${subject.sourcePath} because Skill ID ${subject.id} is duplicated at: ${duplicatePaths.join(", ")}`,
@@ -476,9 +476,7 @@ function assertExecutableGraphIdentityNamespaceIsSafe(
   const collisions = [...skillPathsById]
     .map(([value, sourcePaths]) => ({
       value,
-      sourcePaths: [...sourcePaths].sort((left, right) =>
-        compareUtf16CodeUnits(left, right),
-      ),
+      sourcePaths: [...sourcePaths].sort(compareUtf16CodeUnits),
     }))
     .sort((left, right) => compareUtf16CodeUnits(left.value, right.value));
   if (collisions.length === 0) return;

@@ -263,9 +263,7 @@ function executableSurfaceTextReview(
       surfacePaths.add(invocation.normalizedTarget);
     }
   }
-  const orderedSurfacePaths = [...surfacePaths].sort((left, right) =>
-    compareUtf16CodeUnits(left, right),
-  );
+  const orderedSurfacePaths = [...surfacePaths].sort(compareUtf16CodeUnits);
   return {
     requiresReview:
       orderedSurfacePaths.length > 0 ||

@@ -881,7 +881,7 @@ export async function discoverArtifacts(
     .filter(
       (relativePath) => repositoryPathDepth(relativePath) <= config.maxDepth,
     )
-    .sort((a, b) => compareUtf16CodeUnits(a, b));
+    .sort(compareUtf16CodeUnits);
 
   const artifacts = await mapLimit(
     candidates,
@@ -1168,9 +1168,7 @@ function skillLikeLayoutDiagnostics(walkedFiles: string[]): Diagnostic[] {
     }
   }
 
-  for (const relativePath of [...paths].sort((a, b) =>
-    compareUtf16CodeUnits(a, b),
-  )) {
+  for (const relativePath of [...paths].sort(compareUtf16CodeUnits)) {
     const reservedSupportSegment = skillSupportPathSegment(relativePath);
     if (reservedSupportSegment !== undefined) {
       diagnostics.push({
@@ -1230,7 +1228,7 @@ function skillLikeLayoutDiagnostics(walkedFiles: string[]): Diagnostic[] {
 function legacyContextRootDiagnostics(walkedFiles: string[]): Diagnostic[] {
   return walkedFiles
     .filter((relativePath) => relativePath.startsWith("context/"))
-    .sort((left, right) => compareUtf16CodeUnits(left, right))
+    .sort(compareUtf16CodeUnits)
     .map((relativePath) => ({
       code: DISCOVERY_LAYOUT_DIAGNOSTIC_IDS.LEGACY_CONTEXT_ROOT,
       severity: "warning" as const,

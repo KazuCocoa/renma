@@ -1,4 +1,4 @@
-import { compareUtf16CodeUnits } from "../canonical-json.js";
+import { sortedUniqueStrings } from "../canonical-json.js";
 import type { GraphReport } from "../graph-report.js";
 import {
   bindingLabel,
@@ -88,7 +88,7 @@ export function formatCompositionMarkdown(report: GraphReport): string {
   } else {
     for (const { asset, parents } of multipleParents) {
       lines.push(
-        `- ${asset.id}: ${parents.length} retained declaration routes from ${[...new Set(parents.map((edge) => edge.from))].sort(compareUtf16CodeUnits).join(", ")}.`,
+        `- ${asset.id}: ${parents.length} retained declaration routes from ${sortedUniqueStrings(parents.map((edge) => edge.from)).join(", ")}.`,
       );
     }
   }

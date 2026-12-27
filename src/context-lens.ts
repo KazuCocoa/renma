@@ -7,7 +7,10 @@ import {
   createCatalogReferenceResolver,
   normalizeDependencyReference as normalizeReference,
 } from "./dependency-resolution.js";
-import { compareUtf16CodeUnits } from "./canonical-json.js";
+import {
+  compareUtf16CodeUnits,
+  sortedUniqueStrings,
+} from "./canonical-json.js";
 import path from "node:path";
 import type { Catalog, CatalogEntry } from "./model.js";
 import type { Diagnostic, Evidence } from "./types/diagnostics.js";
@@ -131,7 +134,7 @@ export function summarizeContextLensGovernance(
       const targetPaths = targets
         .map((target) => resolver(target)?.sourcePath)
         .filter((targetPath): targetPath is string => targetPath !== undefined)
-        .sort((a, b) => compareUtf16CodeUnits(a, b));
+        .sort(compareUtf16CodeUnits);
 
       return [
         {
@@ -168,10 +171,10 @@ export function summarizeContextLensGovernance(
       path: lens.document.artifact.path,
       valid: lensCounts.error === 0,
       scope: lens.scope,
-      targets: stableUnique(lens.targets.map(normalizeReference)),
-      targetPaths: stableUnique(lens.targetPaths),
+      targets: sortedUniqueStrings(lens.targets.map(normalizeReference)),
+      targetPaths: sortedUniqueStrings(lens.targetPaths),
       diagnosticCounts: lensCounts,
-      diagnosticCodes: stableUnique(
+      diagnosticCodes: sortedUniqueStrings(
         lensDiagnostics
           .map((diagnostic) => diagnostic.code)
           .filter((code): code is string => code !== undefined),
@@ -192,11 +195,13 @@ export function summarizeContextLensGovernance(
         ? { representativeDiagnosticCode: sortedDiagnostics[0].code }
         : {}),
       definitionPaths: lenses.map((lens) => lens.path),
-      targetReferences: stableUnique(
+      targetReferences: sortedUniqueStrings(
         lenses.flatMap((lens) => lens.targets.map(normalizeReference)),
       ),
-      targetPaths: stableUnique(lenses.flatMap((lens) => lens.targetPaths)),
-      unresolvedTargetReferences: stableUnique(
+      targetPaths: sortedUniqueStrings(
+        lenses.flatMap((lens) => lens.targetPaths),
+      ),
+      unresolvedTargetReferences: sortedUniqueStrings(
         sortedDiagnostics
           .filter(
             (diagnostic) =>
@@ -551,7 +556,7 @@ function duplicateIdDiagnostics(lenses: LensDocument[]): Diagnostic[] {
     if (duplicates.length < 2) return [];
     const paths = duplicates
       .map((lens) => lens.document.artifact.path)
-      .sort((a, b) => compareUtf16CodeUnits(a, b));
+      .sort(compareUtf16CodeUnits);
     return duplicates.map((lens) => ({
       code: CONTEXT_LENS_DIAGNOSTIC_CODES.DUPLICATE_ID,
       severity: "error" as const,
@@ -621,10 +626,6 @@ function stableDiagnostics(diagnostics: Diagnostic[]): Diagnostic[] {
     if (byLine !== 0) return byLine;
     return compareUtf16CodeUnits(a.message, b.message);
   });
-}
-
-function stableUnique(values: string[]): string[] {
-  return [...new Set(values)].sort((a, b) => compareUtf16CodeUnits(a, b));
 }
 
 function unresolvedReferenceFromDiagnostic(

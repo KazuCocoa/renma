@@ -1,4 +1,4 @@
-import { compareUtf16CodeUnits } from "./canonical-json.js";
+import { sortedUniqueStrings } from "./canonical-json.js";
 import {
   classifyRepositorySkillPath,
   isExcluded,
@@ -133,9 +133,7 @@ export async function collectRepositoryPathStates(
 ): Promise<ReadonlyMap<string, RepositoryPathState>> {
   const parsed = new Set(artifacts.map((artifact) => artifact.path));
   const states = new Map<string, RepositoryPathState>();
-  for (const candidate of [...new Set(candidates)].sort((a, b) =>
-    compareUtf16CodeUnits(a, b),
-  )) {
+  for (const candidate of sortedUniqueStrings(candidates)) {
     const normalized = normalizeRepositoryPath(candidate);
     if (!normalized) continue;
     const skippedState = skippedPathStates.get(normalized);

@@ -1,4 +1,7 @@
-import { compareUtf16CodeUnits } from "./canonical-json.js";
+import {
+  compareUtf16CodeUnits,
+  sortedUniqueStrings,
+} from "./canonical-json.js";
 import path from "node:path";
 import { logicalSkillDirectory } from "./discovery.js";
 
@@ -269,12 +272,12 @@ function validateAgentSkillFrontmatter(
   const description = nonEmptyString(
     frontmatter.values[AGENT_SKILL_TOP_LEVEL_KEYS.description],
   );
-  const legacyFields = uniqueSorted(
+  const legacyFields = sortedUniqueStrings(
     frontmatter.fields
       .map((field) => field.key)
       .filter((field) => LEGACY_FIELDS.has(field)),
   );
-  const canonicalRenmaFields = uniqueSorted(
+  const canonicalRenmaFields = sortedUniqueStrings(
     frontmatter.metadataFields
       .map((field) => field.key)
       .filter((field) => field.startsWith(RENMA_METADATA_NAMESPACE_PREFIX)),
@@ -1016,12 +1019,6 @@ function createIssue(
 
 function nonEmptyString(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() ? value.trim() : undefined;
-}
-
-function uniqueSorted(values: string[]): string[] {
-  return [...new Set(values)].sort((left, right) =>
-    compareUtf16CodeUnits(left, right),
-  );
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

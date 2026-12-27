@@ -1,4 +1,7 @@
-import { compareUtf16CodeUnits } from "./canonical-json.js";
+import {
+  compareUtf16CodeUnits,
+  sortedUniqueStrings,
+} from "./canonical-json.js";
 import type {
   DeclaredSecurityPolicyEvidence,
   EffectiveSecurityPolicyEvidence,
@@ -198,9 +201,7 @@ export function buildSecurityPolicyChanges(input: SecurityPolicyDiffInput): {
   const toIdCounts = countAssetIds(toPrepared);
   const fromAssets = keyedAssets(fromPrepared, fromIdCounts, toIdCounts);
   const toAssets = keyedAssets(toPrepared, toIdCounts, fromIdCounts);
-  const keys = [...new Set([...fromAssets.keys(), ...toAssets.keys()])].sort(
-    (left, right) => compareUtf16CodeUnits(left, right),
-  );
+  const keys = sortedUniqueStrings([...fromAssets.keys(), ...toAssets.keys()]);
   const sharedImpacts = new Map<
     string,
     {
@@ -1193,8 +1194,8 @@ function samePolicyValue(
 }
 
 function uniqueStrings(values: readonly string[]): string[] {
-  return [...new Set(values.map((value) => value.trim()).filter(Boolean))].sort(
-    (left, right) => compareUtf16CodeUnits(left, right),
+  return sortedUniqueStrings(
+    values.map((value) => value.trim()).filter(Boolean),
   );
 }
 

@@ -1,4 +1,7 @@
-import { compareUtf16CodeUnits } from "./canonical-json.js";
+import {
+  compareUtf16CodeUnits,
+  sortedUniqueStrings,
+} from "./canonical-json.js";
 import { CONTEXT_LENS_DIAGNOSTIC_CODES } from "./context-lens.js";
 import {
   DIAGNOSTIC_IDS,
@@ -501,19 +504,19 @@ function reviewBundle(
   diagnostics: DiagnosticV2[],
 ): ReviewBundle {
   const sortedDiagnostics = [...diagnostics].sort(compareScanDiagnostics);
-  const affectedFiles = stableUnique(
+  const affectedFiles = sortedUniqueStrings(
     sortedDiagnostics.flatMap((diagnostic) => filesForDiagnostic(diagnostic)),
   );
-  const affectedAssets = stableUnique(
+  const affectedAssets = sortedUniqueStrings(
     [
       seed.label && seed.kind === "duplicate-id" ? seed.label : undefined,
       ...sortedDiagnostics.flatMap(extractAssets),
     ].filter((asset): asset is string => asset !== undefined),
   );
-  const diagnosticCodes = stableUnique(
+  const diagnosticCodes = sortedUniqueStrings(
     sortedDiagnostics.map((diagnostic) => diagnostic.code),
   );
-  const diagnosticIds = stableUnique(
+  const diagnosticIds = sortedUniqueStrings(
     sortedDiagnostics
       .map((diagnostic) => diagnostic.details?.diagnosticId)
       .filter((id): id is string => typeof id === "string"),
@@ -789,7 +792,7 @@ function filesForDiagnostic(diagnostic: DiagnosticV2): string[] {
 }
 
 function extractAssets(diagnostic: DiagnosticV2): string[] {
-  const structured = stableUnique(
+  const structured = sortedUniqueStrings(
     [
       detailString(diagnostic, "assetId"),
       detailString(diagnostic, "lensId"),
@@ -922,10 +925,6 @@ function uniqueVerificationSteps(
     result.push(step);
   }
   return result;
-}
-
-function stableUnique(values: string[]): string[] {
-  return [...new Set(values)].sort((a, b) => compareUtf16CodeUnits(a, b));
 }
 
 function bundleId(value: string): string {

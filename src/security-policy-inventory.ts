@@ -1,4 +1,7 @@
-import { compareUtf16CodeUnits } from "./canonical-json.js";
+import {
+  compareUtf16CodeUnits,
+  sortedUniqueStrings,
+} from "./canonical-json.js";
 import { createHash } from "node:crypto";
 import { classifyRepositorySkillPath } from "./discovery.js";
 import { DEFAULT_QUALITY_PROFILE } from "./quality-profile.js";
@@ -614,12 +617,8 @@ function normalizeDeclaredPolicy(
   policy: SecurityPolicy,
 ): DeclaredSecurityPolicyEvidence {
   return {
-    fields: [...policy.declared].sort((left, right) =>
-      compareUtf16CodeUnits(left, right),
-    ),
-    invalidDeclared: [...policy.invalidDeclared].sort((left, right) =>
-      compareUtf16CodeUnits(left, right),
-    ),
+    fields: [...policy.declared].sort(compareUtf16CodeUnits),
+    invalidDeclared: [...policy.invalidDeclared].sort(compareUtf16CodeUnits),
     ...normalizedPolicyValues(policy),
   };
 }
@@ -647,8 +646,8 @@ function withSecurityPolicySummaryDetail(
 }
 
 function normalizeStringList(values: string[]): string[] {
-  return [...new Set(values.map((value) => value.trim()).filter(Boolean))].sort(
-    (left, right) => compareUtf16CodeUnits(left, right),
+  return sortedUniqueStrings(
+    values.map((value) => value.trim()).filter(Boolean),
   );
 }
 

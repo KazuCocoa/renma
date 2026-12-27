@@ -451,9 +451,7 @@ function toBomAsset(asset: Asset, associations: BomAssociationIndex): BomAsset {
       ? { statusChangedAt: asset.metadata.statusChangedAt }
       : {}),
     ...(asset.metadata.version ? { version: asset.metadata.version } : {}),
-    tags: [...asset.metadata.tags].sort((left, right) =>
-      compareUtf16CodeUnits(left, right),
-    ),
+    tags: [...asset.metadata.tags].sort(compareUtf16CodeUnits),
     ...(lifecycle ? { lifecycle } : {}),
     dependencies: (
       associations.dependenciesBySource.get(asset.sourcePath) ?? []

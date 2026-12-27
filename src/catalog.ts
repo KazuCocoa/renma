@@ -188,7 +188,7 @@ export function buildCatalog(
         skillDirectory,
         candidatePaths: candidates
           .map((candidate) => candidate.sourcePath)
-          .sort((left, right) => compareUtf16CodeUnits(left, right)),
+          .sort(compareUtf16CodeUnits),
       },
     });
   }

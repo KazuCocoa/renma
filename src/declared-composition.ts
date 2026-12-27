@@ -1,7 +1,10 @@
 import { metadataValueEvidence } from "./metadata-evidence.js";
 import { stronglyConnectedComponents } from "./graph-components.js";
 import type { AssetBindingDiagnostic } from "./types/asset-bindings.js";
-import { compareUtf16CodeUnits } from "./canonical-json.js";
+import {
+  compareUtf16CodeUnits,
+  sortedUniqueStrings,
+} from "./canonical-json.js";
 import {
   normalizeDependencyReference,
   prepareDependencyTargetResolver,
@@ -416,9 +419,9 @@ export function resolveDeclaredCompositionFromIndex(
           issue.resolutionReason =
             candidates.length > 1 ? "ambiguous" : "missing";
           if (candidates.length > 1)
-            issue.candidatePaths = [
-              ...new Set(candidates.map((asset) => asset.sourcePath)),
-            ].sort(compareUtf16CodeUnits);
+            issue.candidatePaths = sortedUniqueStrings(
+              candidates.map((asset) => asset.sourcePath),
+            );
         }
         (membership === "required"
           ? unresolvedRequired
@@ -849,9 +852,7 @@ function cycleFindings(grouped: Map<string, CompositionCycleGroup>): Finding[] {
       const optionalRoots = [...group.optionalRoots].sort(
         compareUtf16CodeUnits,
       );
-      const roots = [...new Set([...requiredRoots, ...optionalRoots])].sort(
-        compareUtf16CodeUnits,
-      );
+      const roots = sortedUniqueStrings([...requiredRoots, ...optionalRoots]);
       const evidence = cycle.edges[0]?.evidence ?? {
         path: cycle.edges[0]?.sourcePath ?? "(composition)",
         startLine: 1,
@@ -930,16 +931,14 @@ function cycleFindings(grouped: Map<string, CompositionCycleGroup>): Finding[] {
 
 function cycleIdentity(cycle: CompositionCycle): string {
   return JSON.stringify(
-    [
-      ...new Set(
-        cycle.edges.map((edge) =>
-          JSON.stringify([
-            edge.from,
-            normalizeDependencyReference(edge.sourcePath),
-          ]),
-        ),
+    sortedUniqueStrings(
+      cycle.edges.map((edge) =>
+        JSON.stringify([
+          edge.from,
+          normalizeDependencyReference(edge.sourcePath),
+        ]),
       ),
-    ].sort(compareUtf16CodeUnits),
+    ),
   );
 }
 
