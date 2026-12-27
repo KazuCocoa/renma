@@ -88,6 +88,22 @@ export function canonicalScanBoundary(
   };
 }
 
+/** Summarize declarations only. Coverage still uses each source's own predicates. */
+export function combinedScanLimits(sources: readonly ScanBoundarySource[]) {
+  const [first, ...rest] = sources;
+  const exclusions = rest.map((source) => new Set(source.exclude));
+  return {
+    globs: sortedExactStrings(sources.flatMap((source) => source.globs)),
+    exclude: sortedExactStrings(first?.exclude ?? []).filter((pattern) =>
+      exclusions.every((items) => items.has(pattern)),
+    ),
+    maxFileSizeBytes: Math.max(
+      ...sources.map((source) => source.maxFileSizeBytes),
+    ),
+    maxDepth: Math.max(...sources.map((source) => source.maxDepth)),
+  };
+}
+
 export function effectiveCiScanBoundary(
   sources: readonly ScanBoundarySource[],
   trustedSuppressions: readonly SuppressionConfig[],
@@ -101,14 +117,7 @@ export function effectiveCiScanBoundary(
     schemaVersion: CI_EVIDENCE_BOUNDARY_SCHEMA_VERSION,
     coverageModel: "target_path_endpoint_coverage_union",
     configPath: null,
-    globs: sortedExactStrings(canonicalSources.flatMap((item) => item.globs)),
-    // This is the common exact exclusion declaration. Actual coverage is the
-    // union of the source predicates above, not a reinterpreted merged glob.
-    exclude: commonStrings(canonicalSources.map((item) => item.exclude)),
-    maxFileSizeBytes: Math.max(
-      ...canonicalSources.map((item) => item.maxFileSizeBytes),
-    ),
-    maxDepth: Math.max(...canonicalSources.map((item) => item.maxDepth)),
+    ...combinedScanLimits(sources),
     activeSuppressions: canonicalSuppressions(
       trustedSuppressions,
       evaluationDateKey(today),
@@ -149,11 +158,10 @@ export function trustedCiSuppressions(
     .sort(compareSuppressionConfigs);
 }
 
-function suppressionIsActive(
+export function suppressionIsActive(
   suppression: SuppressionConfig,
-  today: Date | string,
+  todayKey: string,
 ): boolean {
-  const todayKey = evaluationDateKey(today);
   return (
     suppression.expires === undefined ||
     suppression.expires === "never" ||
@@ -197,18 +205,10 @@ function sortedExactStrings(values: readonly string[]): string[] {
 }
 
 function normalizedSuppressionPaths(values: readonly string[]): string[] {
-  return [...new Set(values.map(normalizeSuppressionPath))].sort(
-    (left, right) => compareUtf16CodeUnits(left, right),
-  );
+  return sortedExactStrings(values.map(normalizeSuppressionPath));
 }
 
-function commonStrings(collections: readonly string[][]): string[] {
-  if (collections.length === 0) return [];
-  const [first = [], ...rest] = collections;
-  return first.filter((value) => rest.every((items) => items.includes(value)));
-}
-
-function normalizeSuppressionPath(value: string): string {
+export function normalizeSuppressionPath(value: string): string {
   return value
     .replaceAll("\\", "/")
     .replace(/^\.\/+/, "")
