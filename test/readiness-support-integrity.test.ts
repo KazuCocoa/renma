@@ -13,7 +13,10 @@ import {
 } from "../src/commands/readiness.js";
 import { collectRepositorySnapshot } from "../src/repository-evidence.js";
 import { scanFromRepositorySnapshot } from "../src/scanner.js";
-import { RepositoryFixture } from "./repository-fixture.js";
+import {
+  RepositoryFixture,
+  skipModeZeroReadTest,
+} from "./repository-fixture.js";
 
 const SUPPORT_PATH = "skills/demo/references/runtime.txt";
 const DEFAULT_EXCLUDES = ["node_modules", "dist", ".git"];
@@ -74,7 +77,7 @@ test("Readiness fails every authoritative static-support inspection blocker", as
     {
       name: "unreadable",
       expectedState: "unreadable",
-      skip: process.getuid?.() === 0 ? "root can read mode-000 files" : false,
+      skip: skipModeZeroReadTest,
       setup: async (fixture, target) => {
         await chmod(await fixture.write(target, "private\n"), 0o000);
       },

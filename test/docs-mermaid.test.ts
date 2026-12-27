@@ -35,7 +35,10 @@ async function collectMermaidSources(): Promise<Map<string, string[]>> {
       (match) => match[1] ?? "",
     );
     if (sources.length > 0) {
-      inventory.set(path.relative(process.cwd(), file), sources);
+      inventory.set(
+        path.relative(process.cwd(), file).split(path.sep).join("/"),
+        sources,
+      );
     }
   }
   return inventory;

@@ -1383,7 +1383,7 @@ test("CLI prints a platform-neutral semantic split prompt", async () => {
   );
   assert.ok(
     semanticSplitReviewBundle.context.siblingFiles.some((file) =>
-      file.path.endsWith("references/index.md"),
+      file.path.endsWith(path.join("references", "index.md")),
     ),
   );
 });

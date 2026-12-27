@@ -1159,7 +1159,11 @@ test("metadata prompts preserve backticks in paths, owners and verification comm
     main(["suggest-metadata", file, "--owner", "qa`team"]),
   );
   assert.equal(result.code, 0, result.stderr);
-  assert.ok(result.stdout.includes("- Path: ``" + file + "``"));
+  assert.ok(
+    result.stdout.includes(
+      "- Path: ``" + file.split(path.sep).join("/") + "``",
+    ),
+  );
   assert.ok(result.stdout.includes("- owner: ``qa`team``"));
   assert.match(
     result.stdout,

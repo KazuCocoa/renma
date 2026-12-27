@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import path from "node:path";
 import test from "node:test";
 
-const reporter = path.resolve("scripts/llm-test-reporter.mjs");
+const reporter = "./scripts/llm-test-reporter.mjs";
 const fixture = path.resolve("test/fixtures/llm-test-reporter.fixture.mjs");
 
 function runFixture(fail: boolean, extraEnv: NodeJS.ProcessEnv = {}) {

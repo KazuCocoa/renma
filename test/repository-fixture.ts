@@ -9,6 +9,11 @@ import { stringify } from "yaml";
 
 const execFile = promisify(execFileCallback);
 
+export const skipModeZeroReadTest =
+  process.platform === "win32" || process.getuid?.() === 0
+    ? "mode 000 does not prevent reads here"
+    : false;
+
 export interface RepositoryFixtureOptions {
   prefix?: string;
   parentDirectory?: string;
