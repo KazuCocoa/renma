@@ -7,8 +7,7 @@ import { DIAGNOSTIC_IDS } from "../src/diagnostic-ids.js";
 import { parseDocument } from "../src/markdown.js";
 import {
   parseAssetMetadata,
-  parseCanonicalSkillContinuationField,
-  parseCanonicalSkillPublicationField,
+  parseCanonicalSkillDiscoveryFields,
 } from "../src/metadata.js";
 import {
   focusSkillDiscoveryIndex,
@@ -366,7 +365,7 @@ test("canonical continuation parsing accepts only a JSON-array string of non-emp
 
   for (const [label, value, reason] of cases) {
     const document = skillWithRawContinuation(value);
-    const parsed = parseCanonicalSkillContinuationField(document);
+    const parsed = parseCanonicalSkillDiscoveryFields(document).continuation;
     const discovery = prepare([document]);
     assert.equal(parsed.state, "invalid", label);
     assert.match(parsed.reason ?? "", reason, label);
@@ -382,7 +381,7 @@ test("canonical continuation parsing accepts only a JSON-array string of non-emp
 
 test("a valid empty continuation array is operational and creates no routes", () => {
   const document = skillWithRawContinuation("'[]'");
-  const parsed = parseCanonicalSkillContinuationField(document);
+  const parsed = parseCanonicalSkillDiscoveryFields(document).continuation;
   const metadata = parseAssetMetadata(document);
   const discovery = prepare([document]);
 
@@ -403,7 +402,7 @@ test("declaration-index evidence is retained for every canonical route item", ()
     id: "skill.source",
     routes: [" skill.one ", "skill.two"],
   });
-  const parsed = parseCanonicalSkillContinuationField(document);
+  const parsed = parseCanonicalSkillDiscoveryFields(document).continuation;
 
   assert.equal(parsed.state, "valid");
   assert.deepEqual(
@@ -639,13 +638,32 @@ test("canonical publication parsing accepts only the exact YAML string true", ()
   ] as const;
 
   for (const [value, state] of cases) {
-    const parsed = parseCanonicalSkillPublicationField(
+    const parsed = parseCanonicalSkillDiscoveryFields(
       skillWithRawPublication(value),
-    );
+    ).publication;
     assert.equal(parsed.state, state, value);
     assert.equal(parsed.fieldEvidence?.key, "renma.published-entrypoint");
     assert.match(parsed.fieldEvidence?.raw ?? "", /published-entrypoint/);
   }
+});
+
+test("duplicate publication markers keep independent continuation evidence", () => {
+  const document = skill("skills/source/SKILL.md", {
+    id: "skill.source",
+    extraMetadata: [
+      '  renma.published-entrypoint: "true"',
+      '  renma.published-entrypoint: "false"',
+      `  renma.continues-with: '["skill.target"]'`,
+    ],
+  });
+  const { continuation, publication } =
+    parseCanonicalSkillDiscoveryFields(document);
+  assert.equal(publication.state, "ambiguous");
+  assert.equal(publication.rawValue, "true");
+  assert.equal(continuation.state, "valid");
+  assert.equal(continuation.items[0]?.target, "skill.target");
+  assert.equal("rawValue" in continuation, false);
+  assert.equal(continuation.agentSkillValid, publication.agentSkillValid);
 });
 
 test("publication parsing fails closed on duplicate declarations and ignores aliases", () => {
@@ -695,16 +713,19 @@ test("publication parsing fails closed on duplicate declarations and ignores ali
   );
 
   assert.equal(
-    parseCanonicalSkillPublicationField(duplicateMarker).state,
+    parseCanonicalSkillDiscoveryFields(duplicateMarker).publication.state,
     "ambiguous",
   );
   const duplicateMapping =
-    parseCanonicalSkillPublicationField(duplicateMetadata);
+    parseCanonicalSkillDiscoveryFields(duplicateMetadata).publication;
   assert.equal(duplicateMapping.state, "ambiguous");
   assert.equal(duplicateMapping.fieldEvidence?.startLine, 7);
-  assert.equal(parseCanonicalSkillPublicationField(aliases).state, "absent");
   assert.equal(
-    parseCanonicalSkillPublicationField(noncanonical).state,
+    parseCanonicalSkillDiscoveryFields(aliases).publication.state,
+    "absent",
+  );
+  assert.equal(
+    parseCanonicalSkillDiscoveryFields(noncanonical).publication.state,
     "unsupported",
   );
   const ambiguousDiagnostic = prepare([duplicateMarker]).diagnostics.find(

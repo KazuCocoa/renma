@@ -14,8 +14,7 @@ import {
   DIAGNOSTIC_IDS,
 } from "./diagnostic-ids.js";
 import {
-  parseCanonicalSkillContinuationField,
-  parseCanonicalSkillPublicationField,
+  parseCanonicalSkillDiscoveryFields,
   type CanonicalSkillContinuationItem,
   type CanonicalSkillPublicationField,
   type CanonicalSkillPublicationFieldState,
@@ -317,19 +316,10 @@ export function prepareSkillDiscoveryIndex(
     agentSkills.results.map((result) => [result.path, result]),
   );
   const idCounts = countAssetIds(catalog.assets);
-  const documentsByPath = new Map(
-    documents.map((document) => [document.artifact.path, document]),
-  );
-  const continuationFieldsByPath = new Map(
+  const fieldsByPath = new Map(
     documents.map((document) => [
       document.artifact.path,
-      parseCanonicalSkillContinuationField(document),
-    ]),
-  );
-  const publicationFieldsByPath = new Map(
-    documents.map((document) => [
-      document.artifact.path,
-      parseCanonicalSkillPublicationField(document),
+      parseCanonicalSkillDiscoveryFields(document),
     ]),
   );
   const skills = catalog.assets
@@ -339,7 +329,7 @@ export function prepareSkillDiscoveryIndex(
         asset,
         validationsByPath.get(asset.sourcePath),
         idCounts.get(asset.id) === 1,
-        publicationFieldsByPath.get(asset.sourcePath),
+        fieldsByPath.get(asset.sourcePath)?.publication,
       ),
     )
     .sort(compareVisibleSkills);
@@ -350,9 +340,8 @@ export function prepareSkillDiscoveryIndex(
   const routes: MutableRoute[] = [];
 
   for (const skill of skills) {
-    const document = documentsByPath.get(skill.sourcePath);
-    if (!document) continue;
-    const declaration = continuationFieldsByPath.get(skill.sourcePath)!;
+    const declaration = fieldsByPath.get(skill.sourcePath)?.continuation;
+    if (!declaration) continue;
     if (declaration.state === "invalid") {
       diagnostics.push(
         invalidDeclarationDiagnostic(
@@ -426,10 +415,12 @@ export function prepareSkillDiscoveryIndex(
     .filter((skill) => skill.publication.accepted)
     .sort(compareVisibleSkills)
     .map((skill) => skill.id);
-  const discoveryMetadataPresent = [
-    ...continuationFieldsByPath.values(),
-    ...publicationFieldsByPath.values(),
-  ].some((field) => field.state !== "absent" && field.state !== "unsupported");
+  const discoveryMetadataPresent = [...fieldsByPath.values()].some(
+    ({ continuation, publication }) =>
+      [continuation, publication].some(
+        (field) => field.state !== "absent" && field.state !== "unsupported",
+      ),
+  );
   const adoption = skillDiscoveryAdoption(
     discoveryMetadataPresent,
     options.repositoryWideAdopted === true,

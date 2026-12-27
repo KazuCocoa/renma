@@ -636,146 +636,92 @@ function unsupportedCompatibilityMetadataDiagnostics(
   ];
 }
 
-/** Parse the explicit canonical Skill continuation field without selecting legacy fallbacks. */
-export function parseCanonicalSkillContinuationField(
-  document: ParsedDocument,
-): CanonicalSkillContinuationField {
-  const canonicalKey = CANONICAL_SKILL_METADATA_KEYS.continues_with;
-  if (
-    document.artifact.kind !== "skill" ||
-    document.artifact.path.replaceAll("\\", "/").split("/").at(-1) !==
-      "SKILL.md"
-  ) {
-    return {
-      state: "unsupported",
-      canonicalKey,
-      agentSkillValid: false,
-      items: [],
-    };
-  }
-
-  const inspection = inspectAgentSkill(document);
-  const fields = inspection.frontmatter.metadataFields.filter(
-    (field) => field.key === canonicalKey,
-  );
-  if (fields.length === 0) {
-    return {
-      state: "absent",
-      canonicalKey,
-      agentSkillValid: inspection.validation.valid,
-      items: [],
-    };
-  }
-
-  const first = fields[0]!;
-  const fieldEvidence = metadataEvidenceFromYamlField(document, first);
-  const duplicateMetadataMapping = inspection.frontmatter.duplicateFields.some(
+/** Inspect a canonical Skill once, keeping each discovery field's evidence independent. */
+export function parseCanonicalSkillDiscoveryFields(document: ParsedDocument): {
+  continuation: CanonicalSkillContinuationField;
+  publication: CanonicalSkillPublicationField;
+} {
+  const canonical =
+    document.artifact.kind === "skill" &&
+    document.artifact.path.replaceAll("\\", "/").split("/").at(-1) ===
+      "SKILL.md";
+  const inspection = canonical ? inspectAgentSkill(document) : undefined;
+  const duplicateMetadata = inspection?.frontmatter.duplicateFields.some(
     (field) => field.key === AGENT_SKILL_TOP_LEVEL_KEYS.metadata,
   );
-  if (duplicateMetadataMapping || fields.length !== 1) {
-    return {
-      state: "ambiguous",
+
+  function readField<K extends string>(canonicalKey: K) {
+    const base = {
       canonicalKey,
-      agentSkillValid: inspection.validation.valid,
-      items: [],
+      agentSkillValid: inspection?.validation.valid ?? false,
+    };
+    if (!inspection) return { ...base, state: "unsupported" } as const;
+    const fields = inspection.frontmatter.metadataFields.filter(
+      (field) => field.key === canonicalKey,
+    );
+    const first = fields[0];
+    if (!first) return { ...base, state: "absent" } as const;
+    const fieldEvidence = metadataEvidenceFromYamlField(document, first);
+    if (duplicateMetadata || fields.length > 1) {
+      return {
+        ...base,
+        state: "ambiguous",
+        fieldEvidence,
+        rawValue: first.value,
+        reason: duplicateMetadata
+          ? "the top-level metadata mapping is declared more than once"
+          : `metadata.${canonicalKey} is declared more than once`,
+      } as const;
+    }
+    return {
+      ...base,
+      state: "present",
       fieldEvidence,
-      reason: duplicateMetadataMapping
-        ? "the top-level metadata mapping is declared more than once"
-        : `metadata.${canonicalKey} is declared more than once`,
-    };
-  }
-
-  const parsed = parseContinuationValue(first.value);
-  if (!parsed.valid) {
-    return {
-      state: "invalid",
-      canonicalKey,
-      agentSkillValid: inspection.validation.valid,
-      items: [],
-      fieldEvidence,
-      reason: parsed.reason,
-    };
-  }
-
-  return {
-    state: "valid",
-    canonicalKey,
-    agentSkillValid: inspection.validation.valid,
-    fieldEvidence,
-    items: parsed.items.map((rawTarget, declarationIndex) => ({
-      declarationIndex,
-      rawTarget,
-      target: rawTarget.trim(),
-      evidence: { ...fieldEvidence },
-    })),
-  };
-}
-
-/** Parse the one-state canonical Skill publication marker without aliases or legacy fallback. */
-export function parseCanonicalSkillPublicationField(
-  document: ParsedDocument,
-): CanonicalSkillPublicationField {
-  const canonicalKey = CANONICAL_SKILL_PUBLICATION_METADATA_KEY;
-  if (
-    document.artifact.kind !== "skill" ||
-    document.artifact.path.replaceAll("\\", "/").split("/").at(-1) !==
-      "SKILL.md"
-  ) {
-    return {
-      state: "unsupported",
-      canonicalKey,
-      agentSkillValid: false,
-    };
-  }
-
-  const inspection = inspectAgentSkill(document);
-  const fields = inspection.frontmatter.metadataFields.filter(
-    (field) => field.key === canonicalKey,
-  );
-  if (fields.length === 0) {
-    return {
-      state: "absent",
-      canonicalKey,
-      agentSkillValid: inspection.validation.valid,
-    };
-  }
-
-  const first = fields[0]!;
-  const fieldEvidence = metadataEvidenceFromYamlField(document, first);
-  const duplicateMetadataMapping = inspection.frontmatter.duplicateFields.some(
-    (field) => field.key === AGENT_SKILL_TOP_LEVEL_KEYS.metadata,
-  );
-  if (duplicateMetadataMapping || fields.length !== 1) {
-    return {
-      state: "ambiguous",
-      canonicalKey,
-      agentSkillValid: inspection.validation.valid,
       rawValue: first.value,
-      fieldEvidence,
-      reason: duplicateMetadataMapping
-        ? "the top-level metadata mapping is declared more than once"
-        : `metadata.${canonicalKey} is declared more than once`,
-    };
+    } as const;
   }
 
-  if (first.value !== "true") {
+  function continuation(): CanonicalSkillContinuationField {
+    const field = readField(CANONICAL_SKILL_METADATA_KEYS.continues_with);
+    if (field.state === "unsupported" || field.state === "absent") {
+      return { ...field, items: [] };
+    }
+    const { rawValue, ...evidence } = field;
+    if (evidence.state === "ambiguous") return { ...evidence, items: [] };
+    const parsed = parseContinuationValue(rawValue);
+    if (!parsed.valid) {
+      return {
+        ...evidence,
+        state: "invalid",
+        items: [],
+        reason: parsed.reason,
+      };
+    }
     return {
-      state: "invalid",
-      canonicalKey,
-      agentSkillValid: inspection.validation.valid,
-      rawValue: first.value,
-      fieldEvidence,
-      reason: 'must be the exact YAML string "true"',
+      ...evidence,
+      state: "valid",
+      items: parsed.items.map((rawTarget, declarationIndex) => ({
+        declarationIndex,
+        rawTarget,
+        target: rawTarget.trim(),
+        evidence: { ...evidence.fieldEvidence },
+      })),
     };
   }
 
-  return {
-    state: "valid",
-    canonicalKey,
-    agentSkillValid: inspection.validation.valid,
-    rawValue: first.value,
-    fieldEvidence,
-  };
+  function publication(): CanonicalSkillPublicationField {
+    const field = readField(CANONICAL_SKILL_PUBLICATION_METADATA_KEY);
+    if (field.state !== "present") return field;
+    return field.rawValue === "true"
+      ? { ...field, state: "valid" }
+      : {
+          ...field,
+          state: "invalid",
+          reason: 'must be the exact YAML string "true"',
+        };
+  }
+
+  return { continuation: continuation(), publication: publication() };
 }
 
 type ContinuationValueParseResult =
