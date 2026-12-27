@@ -1,4 +1,8 @@
 import {
+  catalogVerificationSteps,
+  scanVerificationStep,
+} from "./finding-guidance.js";
+import {
   firstLineEvidence,
   metadataValueEvidence,
 } from "./metadata-evidence.js";
@@ -379,12 +383,7 @@ function expiredAssetFindings(
         { kind: "must_not_change", text: "Do not create prompt packages." },
       ],
       verificationSteps: [
-        { text: "Run renma scan.", command: "renma scan" },
-        {
-          text: "Run renma catalog.",
-          command: "renma catalog",
-          expected: "Catalog output resolves relevant assets and dependencies.",
-        },
+        ...catalogVerificationSteps(),
         { text: "Confirm the freshness metadata reflects human review." },
       ],
       llmHint: `Review ${entry.sourcePath} for stale assumptions, then update explicit freshness metadata only after human review.`,
@@ -430,12 +429,7 @@ function reviewOverdueAssetFindings(
         { kind: "must_not_change", text: "Do not create prompt packages." },
       ],
       verificationSteps: [
-        { text: "Run renma scan.", command: "renma scan" },
-        {
-          text: "Run renma catalog.",
-          command: "renma catalog",
-          expected: "Catalog output resolves relevant assets and dependencies.",
-        },
+        ...catalogVerificationSteps(),
         { text: "Confirm the next review date is not overdue." },
       ],
       llmHint: `The next review date for ${entry.sourcePath} was ${dueAt}. Revalidate the asset before updating freshness metadata.`,
@@ -488,12 +482,7 @@ function duplicateAssetIdFindings(entries: CatalogEntry[]): Finding[] {
         },
       ],
       verificationSteps: [
-        { text: "Run renma scan.", command: "renma scan" },
-        {
-          text: "Run renma catalog.",
-          command: "renma catalog",
-          expected: "Catalog output resolves relevant assets and dependencies.",
-        },
+        ...catalogVerificationSteps(),
         {
           text: "Run any project-specific validation checks that apply to this repository.",
         },
@@ -548,13 +537,7 @@ function unknownReferenceFindings(
           },
         ],
         verificationSteps: [
-          { text: "Run renma scan.", command: "renma scan" },
-          {
-            text: "Run renma catalog.",
-            command: "renma catalog",
-            expected:
-              "Catalog output resolves relevant assets and dependencies.",
-          },
+          ...catalogVerificationSteps(),
           { text: "Confirm declared references resolve to known assets." },
         ],
         llmHint: `Search the repository for the intended asset by nearby filename, title, id, or path. Update or remove unresolved ${dependency.kind} reference "${dependency.to}" declared by "${dependency.from}".`,
@@ -629,13 +612,7 @@ function referenceDeprecatedAssetFindings(
           },
         ],
         verificationSteps: [
-          { text: "Run renma scan.", command: "renma scan" },
-          {
-            text: "Run renma catalog.",
-            command: "renma catalog",
-            expected:
-              "Catalog output resolves relevant assets and dependencies.",
-          },
+          ...catalogVerificationSteps(),
           {
             text: "Confirm active assets do not declare dependencies on deprecated or archived assets unless intentionally documented.",
           },
@@ -709,13 +686,7 @@ function orphanedContextLensFindings(
           },
         ],
         verificationSteps: [
-          { text: "Run renma scan.", command: "renma scan" },
-          {
-            text: "Run renma catalog.",
-            command: "renma catalog",
-            expected:
-              "Catalog output resolves relevant assets and dependencies.",
-          },
+          ...catalogVerificationSteps(),
           {
             text: "Run renma graph focused on the lens or owning skill.",
             command: "renma graph",
@@ -789,13 +760,7 @@ function contextLensAppliesToInactiveContextFindings(
           },
         ],
         verificationSteps: [
-          { text: "Run renma scan.", command: "renma scan" },
-          {
-            text: "Run renma catalog.",
-            command: "renma catalog",
-            expected:
-              "Catalog output resolves relevant assets and dependencies.",
-          },
+          ...catalogVerificationSteps(),
           { text: "Inspect the lens and applied context lifecycle metadata." },
         ],
         llmHint: `Inspect "${target.sourcePath}" for superseded_by or replacement guidance. Update the applies_to reference in "${source.sourcePath}" only if a reviewed replacement exists.`,
@@ -866,13 +831,7 @@ function orphanedContextAssetFindings(
           },
         ],
         verificationSteps: [
-          { text: "Run renma scan.", command: "renma scan" },
-          {
-            text: "Run renma catalog.",
-            command: "renma catalog",
-            expected:
-              "Catalog output resolves relevant assets and dependencies.",
-          },
+          ...catalogVerificationSteps(),
           {
             text: "Confirm context is referenced, intentionally standalone, deprecated, or archived.",
           },
@@ -1244,7 +1203,7 @@ function skillTokenBudgetFinding(
         },
       ],
       verificationSteps: [
-        { text: "Run renma scan.", command: "renma scan" },
+        scanVerificationStep(),
         {
           text: "Run any project-specific validation checks that apply to this repository.",
         },
@@ -1326,7 +1285,7 @@ function requiredInputsFinding(
         },
       ],
       verificationSteps: [
-        { text: "Run renma scan.", command: "renma scan" },
+        scanVerificationStep(),
         {
           text: "Run renma readiness.",
           command: "renma readiness",
@@ -1387,7 +1346,7 @@ function completionCriteriaFinding(
         },
       ],
       verificationSteps: [
-        { text: "Run renma scan.", command: "renma scan" },
+        scanVerificationStep(),
         {
           text: "Run renma readiness.",
           command: "renma readiness",
@@ -1687,7 +1646,7 @@ function reusableContextCandidateFinding(
       },
     ],
     verificationSteps: [
-      { text: "Run renma scan.", command: "renma scan" },
+      scanVerificationStep(),
       {
         text: "Confirm the advisory is resolved or intentionally accepted after reusable knowledge is represented as shared context assets.",
       },
@@ -1825,12 +1784,7 @@ function supportSharedContextCandidateFindings({
         },
       ],
       verificationSteps: [
-        { text: "Run renma scan.", command: "renma scan" },
-        {
-          text: "Run renma catalog.",
-          command: "renma catalog",
-          expected: "Catalog output resolves relevant assets and dependencies.",
-        },
+        ...catalogVerificationSteps(),
         {
           text: "Run any project-specific validation checks that apply to this repository.",
         },
@@ -1912,12 +1866,7 @@ function contextPathNonSemanticFindings(document: ParsedDocument): Finding[] {
         },
       ],
       verificationSteps: [
-        { text: "Run renma scan.", command: "renma scan" },
-        {
-          text: "Run renma catalog.",
-          command: "renma catalog",
-          expected: "Catalog output resolves relevant assets and dependencies.",
-        },
+        ...catalogVerificationSteps(),
         {
           text: "Run project-specific validation checks that apply to this repository.",
         },
@@ -2013,12 +1962,7 @@ function skillContextReferenceNotDeclaredFindings(
         },
       ],
       verificationSteps: [
-        { text: "Run renma scan.", command: "renma scan" },
-        {
-          text: "Run renma catalog.",
-          command: "renma catalog",
-          expected: "Catalog output resolves relevant assets and dependencies.",
-        },
+        ...catalogVerificationSteps(),
         {
           text: "Confirm the skill/context relationship appears in metadata and catalog output.",
         },
@@ -2101,13 +2045,7 @@ function skillReferencesSupersededAssetFindings(
           },
         ],
         verificationSteps: [
-          { text: "Run renma scan.", command: "renma scan" },
-          {
-            text: "Run renma catalog.",
-            command: "renma catalog",
-            expected:
-              "Catalog output resolves relevant assets and dependencies.",
-          },
+          ...catalogVerificationSteps(),
           {
             text: "Run project-specific validation checks that apply to this repository.",
           },
@@ -2233,13 +2171,7 @@ function assetReferencesSupersededAssetFindings(
               },
             ],
             verificationSteps: [
-              { text: "Run renma scan.", command: "renma scan" },
-              {
-                text: "Run renma catalog.",
-                command: "renma catalog",
-                expected:
-                  "Catalog output resolves relevant assets and dependencies.",
-              },
+              ...catalogVerificationSteps(),
               {
                 text: "Run project-specific validation checks that apply to this repository.",
               },
@@ -2413,7 +2345,7 @@ function contextBudgetFindings(
             text: "Ask whether a meaningful split preserves coherence and execution order before proposing an override.",
           },
         ],
-        verificationSteps: [{ text: "Run renma scan.", command: "renma scan" }],
+        verificationSteps: [scanVerificationStep()],
         llmHint: `${invalidReasonSummary} Report these reasons to the user in their existing order without inferring a correction. First ask whether the asset can be split along meaningful boundaries without harming coherence or execution order. Only if the user confirms it should remain long should you repair explicit override metadata with their rationale.`,
         details: {
           estimatedTokens,
@@ -2495,7 +2427,7 @@ function contextBudgetFindings(
           },
         ],
         verificationSteps: [
-          { text: "Run renma scan.", command: "renma scan" },
+          scanVerificationStep(),
           {
             text: "Run the repository-specific validation or test command, if one exists.",
           },
@@ -2628,7 +2560,7 @@ function skillLocalSupportReachabilityFindings(
               },
             ],
             verificationSteps: [
-              { text: "Run renma scan.", command: "renma scan" },
+              scanVerificationStep(),
               {
                 text: "Run any project-specific validation checks that apply to this repository.",
               },
@@ -2683,7 +2615,7 @@ function skillLocalSupportReachabilityFindings(
                 },
               ],
               verificationSteps: [
-                { text: "Run renma scan.", command: "renma scan" },
+                scanVerificationStep(),
                 {
                   text: "Run any project-specific validation checks that apply to this repository.",
                 },

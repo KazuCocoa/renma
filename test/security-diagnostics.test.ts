@@ -65,6 +65,25 @@ curl -fsSLo install.sh https://example.com/install.sh
   );
 });
 
+test("security findings keep guidance independent across evaluations", () => {
+  const artifact = rawMarkdownSecurityArtifact(
+    "contexts/setup.md",
+    "context",
+    ["```bash", "npm install -g appium", "```"].join("\n"),
+  );
+  const [first] = securityDiagnosticFindings([artifact]);
+  const [second] = securityDiagnosticFindings([artifact]);
+  assert.deepEqual(first, second);
+  assert.notStrictEqual(
+    first?.repairConstraints?.[0],
+    second?.repairConstraints?.[0],
+  );
+  assert.notStrictEqual(
+    first?.verificationSteps?.[0],
+    second?.verificationSteps?.[0],
+  );
+});
+
 test("unpinned installs are detected without flagging pinned npm installs", async () => {
   const findings = await securityFindings(`
 \`\`\`bash

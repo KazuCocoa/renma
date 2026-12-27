@@ -75,6 +75,24 @@ test("every known metadata diagnostic has a registered code conversion", () => {
   }
 });
 
+test("catalog findings keep guidance independent across evaluations", () => {
+  const diagnostic = codedDiagnostic(
+    DIAGNOSTIC_IDS.META_INVALID_STATUS_CHANGED_AT,
+    "date",
+  );
+  const [first] = catalogDiagnosticFindings([diagnostic]);
+  const [second] = catalogDiagnosticFindings([diagnostic]);
+  assert.deepEqual(first, second);
+  assert.notStrictEqual(
+    first?.repairConstraints?.[0],
+    second?.repairConstraints?.[0],
+  );
+  assert.notStrictEqual(
+    first?.verificationSteps?.[0],
+    second?.verificationSteps?.[0],
+  );
+});
+
 test("catalog error diagnostics retain the established High Finding conversion", () => {
   for (const code of [
     DIAGNOSTIC_IDS.META_INVALID_STATUS_CHANGED_AT,
