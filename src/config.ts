@@ -1,3 +1,4 @@
+import { errorMessage } from "./error-details.js";
 import { isUtf8 } from "node:buffer";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
@@ -839,10 +840,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function label(configPath?: string): string {
   return configPath ? ` in ${configPath}` : "";
-}
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 function toPosix(value: string): string {

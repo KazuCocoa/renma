@@ -1,3 +1,8 @@
+import {
+  errorMessage,
+  isTargetReadErrorCode,
+  nodeErrorCode,
+} from "../error-details.js";
 import { lstat, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { CLI_EXIT, CliUserError } from "../cli-errors.js";
@@ -76,7 +81,10 @@ export async function runInitCommand(root: string): Promise<number> {
   try {
     result = await initializeRepository(root);
   } catch (error) {
-    if (error instanceof CliUserError || isUserTargetError(error)) {
+    if (
+      error instanceof CliUserError ||
+      isTargetReadErrorCode(nodeErrorCode(error))
+    ) {
       throw new CliUserError(
         `Could not initialize Renma at ${root}: ${errorMessage(error)}`,
         { cause: error },
@@ -179,27 +187,4 @@ async function configFileExists(targetPath: string): Promise<boolean> {
 
 function displayPath(value: string): string {
   return value.split(path.sep).join("/");
-}
-
-function nodeErrorCode(error: unknown): string | undefined {
-  return error instanceof Error &&
-    "code" in error &&
-    typeof error.code === "string"
-    ? error.code
-    : undefined;
-}
-
-function isUserTargetError(error: unknown): boolean {
-  const code = nodeErrorCode(error);
-  return (
-    code === "EACCES" ||
-    code === "EISDIR" ||
-    code === "ENOENT" ||
-    code === "ENOTDIR" ||
-    code === "EPERM"
-  );
-}
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }

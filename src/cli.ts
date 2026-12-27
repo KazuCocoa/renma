@@ -1,3 +1,8 @@
+import {
+  errorMessage,
+  isTargetReadErrorCode,
+  nodeErrorCode,
+} from "./error-details.js";
 import { opendirSync } from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
@@ -300,7 +305,7 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
         options: CLI_OPTIONS,
       });
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
+      const message = errorMessage(error);
       const requestedCommand = argv[0];
       return requestedCommand && isCommandName(requestedCommand)
         ? usageError(requestedCommand, message)
@@ -472,11 +477,9 @@ async function runScaffold(
   try {
     return await runScaffoldCommand(scaffoldOptions);
   } catch (error) {
-    if (isUserTargetFileError(error)) {
-      throw new CliUserError(
-        error instanceof Error ? error.message : String(error),
-        { cause: error },
-      );
+    const code = nodeErrorCode(error);
+    if (code === "EEXIST" || isTargetReadErrorCode(code)) {
+      throw new CliUserError(errorMessage(error), { cause: error });
     }
     throw error;
   }
@@ -804,10 +807,7 @@ function runSuggestSemanticSplit(
     );
   } catch (error) {
     return Promise.resolve(
-      usageError(
-        "suggest-semantic-split",
-        error instanceof Error ? error.message : String(error),
-      ),
+      usageError("suggest-semantic-split", errorMessage(error)),
     );
   }
 
@@ -994,26 +994,6 @@ function expectedReadableTargetError(
     }
     return undefined;
   };
-}
-
-function nodeErrorCode(error: unknown): string | undefined {
-  return error instanceof Error &&
-    "code" in error &&
-    typeof error.code === "string"
-    ? error.code
-    : undefined;
-}
-
-function isUserTargetFileError(error: unknown): boolean {
-  const code = nodeErrorCode(error);
-  return (
-    code === "EACCES" ||
-    code === "EEXIST" ||
-    code === "EISDIR" ||
-    code === "ENOENT" ||
-    code === "ENOTDIR" ||
-    code === "EPERM"
-  );
 }
 
 function stringValue(value: unknown): string | undefined {

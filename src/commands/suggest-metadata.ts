@@ -1,3 +1,4 @@
+import { errorMessage, isTargetReadErrorCode } from "../error-details.js";
 import { ensureYamlFrontmatterForDocument } from "../yaml-frontmatter.js";
 import { lstat, realpath, stat } from "node:fs/promises";
 import path from "node:path";
@@ -83,7 +84,7 @@ export async function buildMetadataSuggestion(
           }),
     });
   } catch (error) {
-    if (isTargetReadError(error)) {
+    if (isTargetReadErrorCode(errorCode(error))) {
       throw new SuggestMetadataTargetError(target, error);
     }
     throw error;
@@ -556,7 +557,7 @@ async function pathMigrationCollision(
   try {
     await lstat(targetAbsolutePath);
   } catch (error) {
-    if (isMissingFileError(error)) return undefined;
+    if (errorCode(error) === "ENOENT") return undefined;
     return {
       field: "targetPath",
       reason: `Could not safely inspect migration target ${entrypoint.targetPath}: ${readErrorReason(error)} Human review is required before migration.`,
@@ -587,29 +588,6 @@ async function pathMigrationCollision(
       reason: `Could not safely verify migration target ${entrypoint.targetPath}: ${readErrorReason(error)} Human review is required before migration.`,
     };
   }
-}
-
-function isMissingFileError(error: unknown): boolean {
-  return (
-    typeof error === "object" &&
-    error !== null &&
-    "code" in error &&
-    (error as { code?: unknown }).code === "ENOENT"
-  );
-}
-
-function isTargetReadError(error: unknown): boolean {
-  if (typeof error !== "object" || error === null || !("code" in error)) {
-    return false;
-  }
-  const code = (error as { code?: unknown }).code;
-  return (
-    code === "EACCES" ||
-    code === "EISDIR" ||
-    code === "ENOENT" ||
-    code === "ENOTDIR" ||
-    code === "EPERM"
-  );
 }
 
 function inferCandidateId(
@@ -669,13 +647,13 @@ function readErrorReason(error: unknown): string {
   if (code === "ENOENT") return "file does not exist";
   if (code === "EISDIR") return "target is a directory";
   if (code === "EACCES" || code === "EPERM") return "permission denied";
-  return error instanceof Error ? error.message : String(error);
+  return errorMessage(error);
 }
 
 function errorCode(error: unknown): string | undefined {
   if (typeof error !== "object" || error === null || !("code" in error)) {
     return undefined;
   }
-  const code = (error as { code?: unknown }).code;
+  const code = error.code;
   return typeof code === "string" ? code : undefined;
 }

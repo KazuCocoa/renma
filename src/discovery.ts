@@ -1,3 +1,4 @@
+import { errorMessage } from "./error-details.js";
 import { compareUtf16CodeUnits } from "./canonical-json.js";
 import { isGovernedRepositoryScriptPath } from "./executable-path-contract.js";
 import { createHash } from "node:crypto";
@@ -1311,8 +1312,4 @@ export function repositoryPathDepth(relativePath: string): number {
 
 function toPosix(value: string): string {
   return value.replaceAll("\\", path.posix.sep);
-}
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }

@@ -1,3 +1,4 @@
+import { errorMessage } from "../error-details.js";
 import packageJson from "../../package.json" with { type: "json" };
 
 import {
@@ -504,7 +505,7 @@ function executableProjection(
     );
   } catch (error) {
     if (error instanceof CliUserError) throw error;
-    const reason = error instanceof Error ? error.message : String(error);
+    const reason = errorMessage(error);
     throw new Error(
       `execution-contract could not build the canonical executable projection safely: ${reason}`,
     );

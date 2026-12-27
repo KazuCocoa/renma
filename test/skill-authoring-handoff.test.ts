@@ -717,7 +717,12 @@ test("handoff read error classification preserves PR #188 exit taxonomy", () => 
     );
   }
 
-  for (const code of ["EIO", "EMFILE"]) {
+  const plainObject = { code: "ENOENT" };
+  assert.equal(
+    classifySkillAuthoringHandoffReadError(plainObject, "/tmp/handoff.json"),
+    plainObject,
+  );
+  for (const code of ["EIO", "EMFILE", "EEXIST"]) {
     const error = errorWithCode(code);
     const classified = classifySkillAuthoringHandoffReadError(
       error,
