@@ -2401,6 +2401,53 @@ test("diff keeps distinct declarations for the same unresolved target", () => {
   assert.deepEqual(reordered.graph.removedEdges, []);
 });
 
+test("removing inline dependencies does not reintroduce the remaining findings", async (t) => {
+  const repo = await RepositoryFixture.create({ testContext: t });
+  await repo.initializeGit();
+  for (const status of ["revoked", "suspended", "deprecated"] as const) {
+    await repo.context(`contexts/${status}.md`, {
+      id: "context." + status,
+      owner: "docs",
+      status,
+      statusReason: "Incorrect instructions.",
+      statusChangedAt: "2026-01-01",
+    });
+  }
+  const retained = [
+    "context.revoked",
+    "context.suspended",
+    "context.deprecated",
+    "context.missing",
+  ];
+  for (const targets of [[...retained, "context.removed"], retained]) {
+    for (const kind of ["requires", "optional"]) {
+      await repo.skill(kind, {
+        owner: "docs",
+        status: "stable",
+        metadata: { [kind + "-context"]: JSON.stringify(targets) },
+      });
+    }
+    await repo.git(["add", "."]);
+    await repo.git(["commit", "-m", targets.join(",")]);
+  }
+  const ci = await ciReport(repo.root, { fromRef: "HEAD~1", toRef: "HEAD" });
+  assert.deepEqual(ci.diff.findings.added, []);
+  assert.deepEqual(
+    ci.diff.findings.removed.map((item) => [
+      item.id,
+      item.details?.referenceKind,
+      item.details?.target,
+    ]),
+    [
+      [DIAGNOSTIC_IDS.META_UNKNOWN_DEPENDENCY, "optional", "context.removed"],
+      [DIAGNOSTIC_IDS.META_UNKNOWN_DEPENDENCY, "requires", "context.removed"],
+      [DIAGNOSTIC_IDS.META_UNKNOWN_REFERENCE, "optional", "context.removed"],
+      [DIAGNOSTIC_IDS.META_UNKNOWN_REFERENCE, "requires", "context.removed"],
+    ],
+  );
+  assert.equal(ci.status, "pass");
+});
+
 test("CI counts additional revoked dependencies on the same metadata line", () => {
   const revoked = (targetId: string) =>
     finding(
