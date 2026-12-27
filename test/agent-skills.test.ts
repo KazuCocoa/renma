@@ -348,6 +348,41 @@ description: Reviews demo inputs.
   );
 });
 
+test("scoped tasks and task exclusions supply distinct published boundaries", () => {
+  const cases: [string, boolean, boolean][] = [
+    ["Inspect a package before installation.", true, false],
+    [
+      "Diagnose build failures in the release pipeline. Exclude setup.",
+      true,
+      true,
+    ],
+    ["Review logs. Exclude temporary files from the report.", false, false],
+    ["Diagnose failures. Exclude test authoring.", false, true],
+  ];
+  for (const [description, positive, negative] of cases) {
+    const { issues } = validateAgentSkill(
+      skill(
+        "skills/demo/SKILL.md",
+        `---\nname: demo\ndescription: ${description}\n---\n# Demo\nDo not use this skill for unrelated tasks.\n`,
+      ),
+    );
+    assert.equal(
+      issues.some(
+        (i) => i.code === "RN-SKILL-DESCRIPTION-MISSING-USAGE-BOUNDARY",
+      ),
+      !positive,
+      description,
+    );
+    assert.equal(
+      issues.some(
+        (i) => i.code === "RN-SKILL-DESCRIPTION-OMITS-SELECTION-BOUNDARY",
+      ),
+      !negative,
+      description,
+    );
+  }
+});
+
 test("separates clear short capability descriptions from generic selection prose", () => {
   const clear = validateAgentSkill(
     skill(
@@ -506,6 +541,65 @@ description: Review demo inputs. Use when a demo needs review.
     ),
     false,
   );
+});
+
+test("wrapped constraints preserve separate stop instructions and explicit safety headings", () => {
+  const cases: [string, string, boolean, boolean][] = [
+    [
+      "Safety and approval",
+      "Never repeat uncertain actions.\nEnd when progress requires user consent.",
+      false,
+      false,
+    ],
+    [
+      "Required inputs and safety",
+      "Never change the settings on a shared\nhost. Ask before proceeding.",
+      false,
+      false,
+    ],
+    ["Workflow", "Optional warnings do not block setup.", false, false],
+    [
+      "Workflow",
+      "Warnings do not block setup. Never change the settings.",
+      true,
+      true,
+    ],
+    ["Workflow", "Never end when the evidence is incomplete.", true, true],
+    [
+      "Workflow",
+      "Never change these settings.\n## Result\nEnd when finished.",
+      true,
+      true,
+    ],
+    [
+      "Safety report",
+      "Never modify files. Do not ask before proceeding.",
+      true,
+      true,
+    ],
+  ];
+  for (const [heading, body, buried, missing] of cases) {
+    const { issues } = validateAgentSkill(
+      skill(
+        "skills/demo/SKILL.md",
+        `---\nname: demo\ndescription: Review logs. Use when requested.\n---\n# Demo\n## ${heading}\n${body}\n`,
+      ),
+    );
+    assert.equal(
+      issues.some(
+        (i) => i.code === "RN-SKILL-EXECUTION-CONSTRAINT-NOT-PROMINENT",
+      ),
+      buried,
+      body,
+    );
+    assert.equal(
+      issues.some(
+        (i) => i.code === "RN-SKILL-EXECUTION-CONSTRAINT-MISSING-ALTERNATIVE",
+      ),
+      missing,
+      body,
+    );
+  }
 });
 
 test("does not treat verbs inside a prohibition as execution alternatives", () => {
