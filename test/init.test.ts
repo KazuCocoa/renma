@@ -6,6 +6,7 @@ import {
   mkdtemp,
   readFile,
   stat,
+  symlink,
   writeFile,
 } from "node:fs/promises";
 import os from "node:os";
@@ -273,3 +274,37 @@ async function fixture(): Promise<string> {
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
+
+test("init rejects directories at config paths without creating or replacing files", async () => {
+  for (const name of [
+    "renma.config.jsonc",
+    "renma.config.json",
+    ".renma.json",
+  ]) {
+    const root = await fixture();
+    const target = path.join(root, name);
+    await mkdir(target);
+    const result = await withCapturedConsole(() => main(["init", root]));
+    assert.equal(result.code, 2);
+    assert.equal(result.stdout, "");
+    assert.match(result.stderr, /must be a regular file/);
+    assert.ok((await stat(target)).isDirectory());
+    if (name !== "renma.config.jsonc")
+      await assert.rejects(access(path.join(root, "renma.config.jsonc")));
+  }
+});
+
+test(
+  "init does not report success for a linked config",
+  { skip: process.platform === "win32" },
+  async () => {
+    const root = await fixture();
+    await writeFile(path.join(root, "other.json"), "{}");
+    await symlink("other.json", path.join(root, "renma.config.json"));
+    const result = await withCapturedConsole(() => main(["init", root]));
+    assert.equal(result.code, 2);
+    assert.match(result.stderr, /must be a regular file/);
+    await assert.rejects(access(path.join(root, "renma.config.jsonc")));
+    assert.equal(await readFile(path.join(root, "other.json"), "utf8"), "{}");
+  },
+);

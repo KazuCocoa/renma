@@ -39,7 +39,7 @@ export async function initializeRepository(root: string): Promise<InitResult> {
   const existing = await existingState(conventionalPaths);
   if (existing?.state === "conflicting") return { ...existing, primaryPath };
   const legacyPath = path.join(root, LEGACY_CONFIG_FILENAME);
-  if (await pathExists(legacyPath)) {
+  if (await configFileExists(legacyPath)) {
     return {
       state: "legacy-existing",
       primaryPath,
@@ -138,7 +138,7 @@ async function existingState(conventionalPaths: readonly string[]): Promise<
   const existingPaths = (
     await Promise.all(
       conventionalPaths.map(async (candidate) =>
-        (await pathExists(candidate)) ? candidate : undefined,
+        (await configFileExists(candidate)) ? candidate : undefined,
       ),
     )
   ).filter((candidate) => candidate !== undefined);
@@ -153,9 +153,13 @@ async function existingState(conventionalPaths: readonly string[]): Promise<
   return undefined;
 }
 
-async function pathExists(targetPath: string): Promise<boolean> {
+async function configFileExists(targetPath: string): Promise<boolean> {
   try {
-    await lstat(targetPath);
+    if (!(await lstat(targetPath)).isFile()) {
+      throw new CliUserError(
+        `Config path ${targetPath} must be a regular file. No files were changed.`,
+      );
+    }
     return true;
   } catch (error) {
     if (nodeErrorCode(error) === "ENOENT") return false;
