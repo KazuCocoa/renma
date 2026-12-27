@@ -207,18 +207,22 @@ const NON_SEMANTIC_CONTEXT_PATH_SEGMENTS = new Set([
   "candidates",
 ]);
 
-interface RuleContext {
-  documents: ParsedDocument[];
-  scaffoldResidues: ReadonlyMap<
-    ParsedDocument,
-    readonly RenmaScaffoldPlaceholderResidue[]
-  >;
-  resolver: CatalogReferenceResolver;
-  catalog?: Catalog;
-  config: ScanConfig;
+function prepareRuleDocument(
+  document: ParsedDocument,
+  resolver: CatalogReferenceResolver,
+) {
+  const { metadata, tokenBudgetDecision } = parseAssetMetadata(document);
+  return {
+    document,
+    metadata,
+    tokenBudgetDecision,
+    scaffoldResidue: renmaScaffoldPlaceholderResidue(document),
+    parentSkillPath: localReferenceParentPath(document),
+    canonicalTargets: sharedContextTargets(metadata.supersededBy, resolver),
+  };
 }
 
-type Rule = (context: RuleContext) => Finding[];
+type RuleDocument = ReturnType<typeof prepareRuleDocument>;
 
 /** Run all deterministic rules and return findings in stable source order. */
 export function runRules(
@@ -227,100 +231,55 @@ export function runRules(
   catalog?: Catalog,
   options: RuleOptions = {},
 ): Finding[] {
-  const context: RuleContext = {
-    resolver: createCatalogReferenceResolver(catalog?.entries ?? []),
-    documents,
-    config,
-    ...(catalog === undefined ? {} : { catalog }),
-    scaffoldResidues: new Map(
-      documents.map((document) => [
-        document,
-        renmaScaffoldPlaceholderResidue(document),
+  const resolver = createCatalogReferenceResolver(catalog?.entries ?? []);
+  const today = evaluationDay(options.evaluationDate);
+  const assets = documents.map((document) =>
+    prepareRuleDocument(document, resolver),
+  );
+  const superseded = assets.filter(
+    ({ canonicalTargets }) => canonicalTargets.length > 0,
+  );
+
+  // Keep rule groups in order for findings that share a path and line.
+  const findings = [
+    ...strictLayoutPolicyFindings(documents, catalog, options.repositoryPaths),
+    ...documents
+      .filter(
+        ({ artifact }) =>
+          artifact.kind !== "script" && artifact.markdownParserEligible,
+      )
+      .flatMap((document) => [
+        ...secretFindings(document),
+        ...commandFindings(document),
       ]),
+    ...assets.flatMap(({ document, scaffoldResidue, tokenBudgetDecision }) => [
+      ...shapeFindings(document, config, scaffoldResidue),
+      ...contextBudgetFindings(document, config, tokenBudgetDecision),
+      ...profileFindings(document),
+    ]),
+    ...assets.flatMap(({ document, scaffoldResidue }) =>
+      renmaScaffoldPlaceholderFindings(document, scaffoldResidue),
     ),
-  };
-  const findings = rulesForEvaluationDate(
-    evaluationDay(options.evaluationDate),
-    options.repositoryPaths,
-    options.repositoryPathStates,
-    options.incompleteSupportDirectories,
-  ).flatMap((rule) => rule(context));
+    ...skillLocalSupportReachabilityFindings(
+      documents,
+      options.repositoryPaths,
+      options.repositoryPathStates,
+      options.incompleteSupportDirectories,
+    ),
+    ...assets.flatMap(supportSharedContextCandidateFindings),
+    ...documents.flatMap(contextPathNonSemanticFindings),
+    ...assets.flatMap((asset) =>
+      skillContextReferenceNotDeclaredFindings(asset, resolver),
+    ),
+    ...skillReferencesSupersededAssetFindings(assets, superseded),
+    ...assetReferencesSupersededAssetFindings(assets, superseded),
+    ...catalogDeclaredReferenceGovernanceFindings(catalog, today, resolver),
+  ];
   return findings.sort((a, b) => {
     const byPath = compareUtf16CodeUnits(a.evidence.path, b.evidence.path);
     if (byPath !== 0) return byPath;
     return a.evidence.startLine - b.evidence.startLine;
   });
-}
-
-function rulesForEvaluationDate(
-  evaluationDate: string,
-  repositoryPaths?: ReadonlySet<string>,
-  repositoryPathStates?: ReadonlyMap<string, RepositoryPathState>,
-  incompleteSupportDirectories?: ReadonlySet<string>,
-): Rule[] {
-  return [
-    (context) =>
-      strictLayoutPolicyFindings(
-        context.documents,
-        context.catalog,
-        repositoryPaths,
-      ),
-    ({ documents }) =>
-      documents
-        .filter(
-          (document) =>
-            document.artifact.kind !== "script" &&
-            document.artifact.markdownParserEligible,
-        )
-        .flatMap((document) => [
-          ...secretFindings(document),
-          ...commandFindings(document),
-        ]),
-    ({ documents, config, scaffoldResidues }) =>
-      documents.flatMap((document) => [
-        ...shapeFindings(
-          document,
-          config,
-          scaffoldResidues.get(document) ?? [],
-        ),
-        ...contextBudgetFindings(document, config),
-        ...profileFindings(document),
-      ]),
-    ({ documents, scaffoldResidues }) =>
-      documents.flatMap((document) =>
-        renmaScaffoldPlaceholderFindings(
-          document,
-          scaffoldResidues.get(document) ?? [],
-        ),
-      ),
-    ({ documents }) =>
-      skillLocalSupportReachabilityFindings(
-        documents,
-        repositoryPaths,
-        repositoryPathStates,
-        incompleteSupportDirectories,
-      ),
-    ({ documents }) =>
-      documents.flatMap((document) =>
-        supportSharedContextCandidateFindings(document),
-      ),
-    ({ documents }) =>
-      documents.flatMap((document) => contextPathNonSemanticFindings(document)),
-    ({ documents, resolver }) =>
-      documents.flatMap((document) =>
-        skillContextReferenceNotDeclaredFindings(document, resolver),
-      ),
-    ({ documents, resolver }) =>
-      skillReferencesSupersededAssetFindings(documents, resolver),
-    ({ documents, resolver }) =>
-      assetReferencesSupersededAssetFindings(documents, resolver),
-    ({ catalog, resolver }) =>
-      catalogDeclaredReferenceGovernanceFindings(
-        catalog,
-        evaluationDate,
-        resolver,
-      ),
-  ];
 }
 
 function evaluationDay(value: Date | string | undefined): string {
@@ -1749,18 +1708,11 @@ function reusableContextCandidateFinding(
   };
 }
 
-function supportSharedContextCandidateFindings(
-  document: ParsedDocument,
-): Finding[] {
-  if (document.artifact.kind !== "reference") return [];
-  const skillPath = classifyRepositorySkillPath(document.artifact.path);
-  if (
-    skillPath?.kind !== "support" ||
-    skillPath.supportDirectory !== "references" ||
-    !document.artifact.path.endsWith(".md")
-  ) {
-    return [];
-  }
+function supportSharedContextCandidateFindings({
+  document,
+  parentSkillPath,
+}: RuleDocument): Finding[] {
+  if (!parentSkillPath) return [];
 
   const estimatedTokens = estimateTokens(markdownBodyForDocument(document));
   if (
@@ -1980,17 +1932,13 @@ function contextPathNonSemanticFindings(document: ParsedDocument): Finding[] {
 }
 
 function skillContextReferenceNotDeclaredFindings(
-  document: ParsedDocument,
+  { document, metadata }: RuleDocument,
   resolver: CatalogReferenceResolver,
 ): Finding[] {
   if (document.artifact.kind !== "skill") return [];
 
-  const operationalMetadata = parseAssetMetadata(document).metadata;
   const declaredContexts = new Set(
-    [
-      ...operationalMetadata.requiresContext,
-      ...operationalMetadata.optionalContext,
-    ].map(
+    [...metadata.requiresContext, ...metadata.optionalContext].map(
       (reference) =>
         resolver(reference)?.sourcePath ??
         normalizeDependencyReference(reference),
@@ -2077,7 +2025,7 @@ function skillContextReferenceNotDeclaredFindings(
       ],
       llmHint: `Check when the Skill uses the context. Declare it in metadata.renma.requires-context or metadata.renma.optional-context as a JSON-array string, preserving optionality. Pre-0.16 requires_context is accepted only by suggest-metadata and is not operational. Missing declaration: ${referencedPath}`,
       details: {
-        source: operationalMetadata.id ?? document.artifact.path,
+        source: metadata.id ?? document.artifact.path,
         target: referencedPath,
         referenceKind: "body_reference",
         sourcePath: document.artifact.path,
@@ -2086,31 +2034,22 @@ function skillContextReferenceNotDeclaredFindings(
 }
 
 function skillReferencesSupersededAssetFindings(
-  documents: ParsedDocument[],
-  resolver: CatalogReferenceResolver,
+  assets: RuleDocument[],
+  superseded: RuleDocument[],
 ): Finding[] {
+  if (!superseded.length) return [];
   const skillsByPath = new Map(
-    documents
-      .filter((document) => document.artifact.kind === "skill")
-      .map((document) => [document.artifact.path, document]),
+    assets
+      .filter(({ document }) => document.artifact.kind === "skill")
+      .map((asset) => [asset.document.artifact.path, asset]),
   );
 
-  return documents.flatMap((document) => {
-    if (!isSkillLocalReference(document)) return [];
-
-    const canonicalTargets = sharedContextTargets(
-      parseAssetMetadata(document).metadata.supersededBy,
-      resolver,
-    );
-    if (canonicalTargets.length === 0) return [];
-
-    const skillPath = parentSkillPath(document.artifact.path);
-    if (!skillPath) return [];
-
-    const skill = skillsByPath.get(skillPath);
-    if (!skill) return [];
-    const skillMetadata = parseAssetMetadata(skill).metadata;
-
+  return superseded.flatMap((asset) => {
+    const { document, canonicalTargets, parentSkillPath } = asset;
+    if (!parentSkillPath) return [];
+    const parent = skillsByPath.get(parentSkillPath);
+    if (!parent) return [];
+    const { document: skill, metadata: skillMetadata } = parent;
     const referencedFrom = assetReferenceLine(skill, document.artifact.path);
     if (!referencedFrom) return [];
 
@@ -2192,53 +2131,42 @@ function skillReferencesSupersededAssetFindings(
   });
 }
 
-function isSkillLocalReference(document: ParsedDocument): boolean {
+function localReferenceParentPath(
+  document: ParsedDocument,
+): string | undefined {
+  if (
+    document.artifact.kind !== "reference" ||
+    !document.artifact.path.endsWith(".md")
+  )
+    return undefined;
   const skillPath = classifyRepositorySkillPath(document.artifact.path);
-  return (
-    document.artifact.kind === "reference" &&
-    skillPath?.kind === "support" &&
-    skillPath.supportDirectory === "references" &&
-    document.artifact.path.endsWith(".md")
-  );
+  return skillPath?.kind === "support" &&
+    skillPath.supportDirectory === "references"
+    ? `${skillPath.skillDirectory}/SKILL.md`
+    : undefined;
 }
 
 function sharedContextTargets(
   references: readonly string[],
   resolver: CatalogReferenceResolver,
 ): string[] {
+  if (!references.length) return [];
   const paths = references.map(
     (ref) => resolver(ref)?.sourcePath ?? normalizeDependencyReference(ref),
   );
   return [...new Set(paths.filter((target) => target.startsWith("contexts/")))];
 }
 
-function parentSkillPath(referencePath: string): string | undefined {
-  const skillPath = classifyRepositorySkillPath(referencePath);
-  return skillPath?.kind === "support"
-    ? `${skillPath.skillDirectory}/SKILL.md`
-    : undefined;
-}
-
 function assetReferencesSupersededAssetFindings(
-  documents: ParsedDocument[],
-  resolver: CatalogReferenceResolver,
+  assets: RuleDocument[],
+  supersededAssets: RuleDocument[],
 ): Finding[] {
-  const supersededAssets = documents
-    .map((document) => {
-      const metadata = parseAssetMetadata(document).metadata;
-      return {
-        document,
-        metadata,
-        canonicalTargets: sharedContextTargets(metadata.supersededBy, resolver),
-      };
-    })
-    .filter(({ canonicalTargets }) => canonicalTargets.length > 0);
-
-  return documents.flatMap((referencingDocument) => {
+  if (!supersededAssets.length) return [];
+  return assets.flatMap((asset) => {
+    const { document: referencingDocument, metadata: referencingMetadata } =
+      asset;
     if (referencingDocument.artifact.kind === "skill") return [];
 
-    const referencingMetadata =
-      parseAssetMetadata(referencingDocument).metadata;
     return supersededAssets.flatMap(
       ({ document, metadata, canonicalTargets }) => {
         if (document.artifact.path === referencingDocument.artifact.path) {
@@ -2351,7 +2279,11 @@ function assetReferenceLine(
   if (skillDir && logicalSkillDirectory(targetPath) === skillDir) {
     tokens.add(path.posix.relative(skillDir, targetPath));
   }
-  for (const index of markdownBodyLineIndexes(referencingDocument)) {
+  for (
+    let index = markdownBodyStartIndex(referencingDocument);
+    index < referencingDocument.lines.length;
+    index += 1
+  ) {
     const line = referencingDocument.lines[index] ?? "";
     for (const token of tokens) {
       if (mentionsPath(line, token))
@@ -2387,6 +2319,7 @@ function pathBoundaries(line: string, start: number, length: number): boolean {
 function contextBudgetFindings(
   document: ParsedDocument,
   config: ScanConfig,
+  tokenBudget: RuleDocument["tokenBudgetDecision"],
 ): Finding[] {
   if (
     document.artifact.kind !== "context" &&
@@ -2397,7 +2330,6 @@ function contextBudgetFindings(
     return [];
   }
 
-  const tokenBudget = parseAssetMetadata(document).tokenBudgetDecision;
   const policy = config.quality.contentTokenBudgets[document.artifact.kind];
   const defaultLimit =
     tokenBudget.defaultLimit ??
@@ -2419,7 +2351,35 @@ function contextBudgetFindings(
     effectiveWarningThreshold,
   );
   const effectiveLimit = effectiveWarningThreshold;
-  const sectionCandidates = tokenBudgetSectionCandidates(document);
+  if (tokenBudget.status !== "invalid" && estimatedTokens <= effectiveLimit)
+    return [];
+
+  const {
+    overrideValidationBaseline,
+    overrideLimit: declaredOverrideLimit,
+    tokenBudgetRationale,
+  } = tokenBudget;
+  const limits = {
+    defaultLimit,
+    ...(overrideValidationBaseline !== undefined
+      ? { overrideValidationBaseline }
+      : {}),
+    ...(declaredOverrideLimit !== undefined
+      ? { overrideLimit: declaredOverrideLimit, declaredOverrideLimit }
+      : {}),
+    effectiveLimit,
+  };
+  const decision = {
+    overrideActive,
+    overrideAffectsEffectiveWarning,
+    ...(tokenBudgetRationale ? { tokenBudgetRationale } : {}),
+  };
+  const thresholds = {
+    repositoryWarningThreshold: policy.warning,
+    repositoryHighThreshold: policy.high,
+    effectiveWarningThreshold,
+    effectiveHighThreshold,
+  };
   const findings: Finding[] = [];
 
   if (tokenBudget.status === "invalid") {
@@ -2436,6 +2396,7 @@ function contextBudgetFindings(
       "low",
       `${invalidReasonSummary} Correct or remove the malformed token-budget decision metadata without inferring the intended values. An override is valid only after a human decides the asset should remain intentionally coherent or ordered; do not add or increase an override merely to make diagnostics pass.`,
       {
+        ...(tokenBudget.evidence ? { evidence: tokenBudget.evidence } : {}),
         whyItMatters:
           "Token-budget overrides record a declared human decision. Malformed, ambiguous, incomplete, orphaned, or unnecessary metadata cannot safely raise the effective repository warning floor.",
         repairConstraints: [
@@ -2457,35 +2418,15 @@ function contextBudgetFindings(
         details: {
           estimatedTokens,
           measured: estimatedTokens,
-          defaultLimit,
-          ...(tokenBudget.overrideValidationBaseline !== undefined
-            ? {
-                overrideValidationBaseline:
-                  tokenBudget.overrideValidationBaseline,
-              }
-            : {}),
-          ...(tokenBudget.overrideLimit !== undefined
-            ? {
-                overrideLimit: tokenBudget.overrideLimit,
-                declaredOverrideLimit: tokenBudget.overrideLimit,
-              }
-            : {}),
-          effectiveLimit,
+          ...limits,
           limit: effectiveLimit,
           ...(invalidOverage ?? {}),
           unit: "estimated_tokens",
-          overrideActive,
-          overrideAffectsEffectiveWarning,
-          ...(tokenBudget.tokenBudgetRationale
-            ? { tokenBudgetRationale: tokenBudget.tokenBudgetRationale }
-            : {}),
+          ...decision,
           invalidReasons: tokenBudget.invalidReasons,
           profile: QUALITY.profile,
           measurement: "full_file",
-          repositoryWarningThreshold: policy.warning,
-          repositoryHighThreshold: policy.high,
-          effectiveWarningThreshold,
-          effectiveHighThreshold,
+          ...thresholds,
           policySource: contentTokenPolicySource(policy),
           thresholdSources: {
             warning: policy.warningSource,
@@ -2494,10 +2435,7 @@ function contextBudgetFindings(
         },
       },
     );
-    findings.push({
-      ...invalidFinding,
-      ...(tokenBudget.evidence ? { evidence: tokenBudget.evidence } : {}),
-    });
+    findings.push(invalidFinding);
   }
 
   if (estimatedTokens <= effectiveWarningThreshold) return findings;
@@ -2506,6 +2444,7 @@ function contextBudgetFindings(
     estimatedTokens > effectiveHighThreshold ? "high" : "medium";
   const triggeredThreshold =
     severity === "high" ? effectiveHighThreshold : effectiveWarningThreshold;
+  const sectionCandidates = tokenBudgetSectionCandidates(document);
   const overage = tokenBudgetOverage(estimatedTokens, triggeredThreshold);
   const measurementSummary = overrideActive
     ? `The ${document.artifact.kind} is approximately ${estimatedTokens} estimated tokens. The Renma default warning threshold is ${defaultLimit} tokens, the repository warning and high thresholds are ${policy.warning} and ${policy.high} tokens, and the active declared override is ${overrideLimit} tokens${overrideAffectsEffectiveWarning ? " and raises the effective warning" : " but does not raise the effective warning"}. It exceeds the effective ${triggeredThreshold}-token ${severity} threshold by ${overage.overBy} tokens (~${overage.overPercent}%).`
@@ -2567,30 +2506,10 @@ function contextBudgetFindings(
         llmHint: `${measurementSummary} ${sectionReview} ${decisionGuidance} Treat headings only as review candidates; choose destinations by semantic ownership, not heading names.`,
         details: {
           estimatedTokens,
-          defaultLimit,
-          ...(tokenBudget.overrideValidationBaseline !== undefined
-            ? {
-                overrideValidationBaseline:
-                  tokenBudget.overrideValidationBaseline,
-              }
-            : {}),
-          ...(tokenBudget.overrideLimit !== undefined
-            ? {
-                overrideLimit: tokenBudget.overrideLimit,
-                declaredOverrideLimit: tokenBudget.overrideLimit,
-              }
-            : {}),
-          effectiveLimit,
-          overrideActive,
-          overrideAffectsEffectiveWarning,
-          ...(tokenBudget.tokenBudgetRationale
-            ? { tokenBudgetRationale: tokenBudget.tokenBudgetRationale }
-            : {}),
+          ...limits,
+          ...decision,
           measured: estimatedTokens,
-          repositoryWarningThreshold: policy.warning,
-          repositoryHighThreshold: policy.high,
-          effectiveWarningThreshold,
-          effectiveHighThreshold,
+          ...thresholds,
           triggeredThreshold,
           effectiveSeverity: severity,
           limit: triggeredThreshold,
@@ -2943,12 +2862,17 @@ function localSupportPathReferences(
   }));
 }
 
-function markdownBodyLineIndexes(document: ParsedDocument): number[] {
+function markdownBodyStartIndex(document: ParsedDocument): number {
   const frontmatter = ensureYamlFrontmatterForDocument(document);
-  const bodyStart = frontmatter.closed ? frontmatter.bodyStartLine - 1 : 0;
-  return document.lines
-    .map((_, index) => index)
-    .filter((index) => index >= bodyStart);
+  return frontmatter.closed ? frontmatter.bodyStartLine - 1 : 0;
+}
+
+function markdownBodyLineIndexes(document: ParsedDocument): number[] {
+  const start = markdownBodyStartIndex(document);
+  return Array.from(
+    { length: document.lines.length - start },
+    (_, index) => start + index,
+  );
 }
 
 function markdownBodyForDocument(document: ParsedDocument): string {
@@ -3424,7 +3348,8 @@ function earliestMetadataScopeEvidence(
 ): Evidence | undefined {
   const entry = Object.entries(fields).sort(
     ([leftKey, left], [rightKey, right]) =>
-      left.startLine - right.startLine || compareStableText(leftKey, rightKey),
+      left.startLine - right.startLine ||
+      compareUtf16CodeUnits(leftKey, rightKey),
   )[0];
   if (!entry) return undefined;
   const [, field] = entry;
@@ -3434,11 +3359,6 @@ function earliestMetadataScopeEvidence(
     endLine: field.endLine,
     snippet: field.raw.trim().slice(0, 240),
   };
-}
-
-function compareStableText(left: string, right: string): number {
-  if (left === right) return 0;
-  return left < right ? -1 : 1;
 }
 
 function isMeaningfulScopeLine(line: string): boolean {
