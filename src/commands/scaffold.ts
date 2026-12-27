@@ -19,6 +19,7 @@ import {
   RENMA_FIRST_AUTHORING_BOUNDARY,
   SKILL_AUTHORING_PRINCIPLE,
 } from "../guidance/skill-authoring.js";
+import { singleLine } from "../renderers/graph-format.js";
 import {
   formatMarkdownCodeBlock,
   formatMarkdownInlineCode,
@@ -293,7 +294,7 @@ ${
 }  renma.conflicts: '[]'
 ---
 
-# ${metadata.title}
+# ${singleLine(metadata.title)}
 
 ## Purpose
 
@@ -344,7 +345,7 @@ status: experimental
 ${renderTagBlock(metadata.tags)}
 ---
 
-# ${metadata.title}
+# ${singleLine(metadata.title)}
 
 ## Summary
 
@@ -404,7 +405,7 @@ expected_outputs:
   - replace with a concrete expected output
 ---
 
-# ${metadata.title}
+# ${singleLine(metadata.title)}
 
 ## Purpose
 
