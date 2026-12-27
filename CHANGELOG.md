@@ -6,6 +6,22 @@ This project follows the spirit of [Keep a Changelog](https://keepachangelog.com
 
 ## [Unreleased]
 
+## [0.45.1] - 2026-12-27
+
+### Fixed
+
+- Reduce false positives in Skill authoring checks for explicit scope, handoffs, examples in required Contexts and safe alternatives to prohibited actions.
+- Resolve references in Markdown, JSON and CSV relative to the correct source file, including nested Skill resources and paths with punctuation.
+- Keep distinct dependency changes visible in diffs and CI reports when assets share an ID or several references appear on the same line.
+- Preserve Unicode identifiers, literal paths and authoring metadata when scaffolding or migrating Skills. Protect existing files when splitting references.
+- Handle Windows paths and line endings consistently and reject malformed UTF-8 or invalid paths before writing files.
+- Keep ownership changes, multiline metadata and diagnostic evidence readable in Markdown reports and escape quoted Mermaid labels.
+
+### Changed
+
+- Share configuration, graph traversal and reporting logic across commands while keeping mutable defaults isolated.
+- Expand the Agent Engineering guide and update the `tldts` dependency.
+
 ## [0.45.0] - 2026-12-21
 
 ### Added
@@ -3000,7 +3016,8 @@ Tag-only release. No GitHub Release entry was published for this version.
 - Added metadata governance, advisory diagnostics, local path checks, and semantic split suggestions.
 - Added the initial project documentation, architecture notes, package metadata, tests, and license.
 
-[Unreleased]: https://github.com/KazuCocoa/renma/compare/v0.45.0...HEAD
+[Unreleased]: https://github.com/KazuCocoa/renma/compare/v0.45.1...HEAD
+[0.45.1]: https://github.com/KazuCocoa/renma/compare/v0.45.0...v0.45.1
 [0.45.0]: https://github.com/KazuCocoa/renma/compare/v0.44.2...v0.45.0
 [0.44.2]: https://github.com/KazuCocoa/renma/compare/v0.44.1...v0.44.2
 [0.44.1]: https://github.com/KazuCocoa/renma/compare/v0.44.0...v0.44.1

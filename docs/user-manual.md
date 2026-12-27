@@ -3376,7 +3376,7 @@ In an ordinary repository, install and commit Renma once as an exact development
 dependency:
 
 ```bash
-npm install --save-dev --save-exact renma@0.45.0
+npm install --save-dev --save-exact renma@0.45.1
 ```
 
 Renma release preparation verifies this complete maintained command and the
