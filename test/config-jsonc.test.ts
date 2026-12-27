@@ -50,6 +50,28 @@ test("quality token thresholds use Renma defaults when configuration is absent",
   });
 });
 
+test("configuration loads isolate mutable defaults even with a partial security section", async (t) => {
+  const root = await fixture(t);
+  const expected = structuredClone(DEFAULT_CONFIG);
+  for (const source of [undefined, '{"security":{"ci_policy":"fail"}}']) {
+    if (source) await writeFile(path.join(root, "renma.config.json"), source);
+    const { config } = await loadConfig(root, {});
+    assert.notEqual(config.globs, DEFAULT_CONFIG.globs);
+    assert.notEqual(
+      config.security.approvedDomains,
+      DEFAULT_CONFIG.security.approvedDomains,
+    );
+    config.globs.push("custom/**/*.md");
+    config.exclude.push("drafts");
+    config.security.approvedDomains.push("docs.example.com");
+    config.agentSkills.nameUniqueness = "required";
+    config.skillDiscovery.adopted = true;
+    config.scanBoundary.ciPolicy = "warn";
+    assert.deepEqual((await loadConfig(root, {})).config, expected);
+    assert.deepEqual(DEFAULT_CONFIG, expected);
+  }
+});
+
 test("loaded default quality policy is request-local", async (t) => {
   const root = await fixture(t);
   const loaded = await loadConfig(root, {});

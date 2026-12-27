@@ -43,16 +43,10 @@ import {
   type ExecutableSurfaceInventory,
 } from "../executable-surface-inventory.js";
 import { DEFAULT_CONFIG, loadConfig, type ConfigOverrides } from "../config.js";
-import type { SkillDiscoveryCiPolicyMode } from "../types/configuration.js";
-import type { SecurityCiPolicyMode } from "../types/configuration.js";
-import type { ScanBoundaryCiPolicyMode } from "../types/configuration.js";
-import type { ExecutableSurfaceCiPolicyMode } from "../types/configuration.js";
 import type {
-  DiagnosticsCiPolicyMode,
+  ScanConfig,
   DiagnosticsConfig,
-  MetadataCiPolicyMode,
   MetadataConfig,
-  QualityCiPolicyMode,
   QualityConfig,
   SecurityConfig,
 } from "../types/configuration.js";
@@ -306,38 +300,40 @@ export interface DiffCollectionInstrumentation {
   to?: RepositoryCollectionInstrumentation;
 }
 
-interface DiffExecutionContext {
-  report: DiffReport;
-  skillDiscoveryCiPolicy: {
-    from: SkillDiscoveryCiPolicyMode;
-    to: SkillDiscoveryCiPolicyMode;
+function comparisonPolicies(from: ScanConfig, to: ScanConfig) {
+  function modes<T extends string>(left: T, right: T) {
+    return { from: left, to: right };
+  }
+  return {
+    skillDiscoveryCiPolicy: modes(
+      from.skillDiscovery.ciPolicy,
+      to.skillDiscovery.ciPolicy,
+    ),
+    securityPolicyCiPolicy: modes(
+      from.security.ciPolicy ?? "fail",
+      to.security.ciPolicy ?? "fail",
+    ),
+    scanBoundaryCiPolicy: modes(
+      from.scanBoundary.ciPolicy,
+      to.scanBoundary.ciPolicy,
+    ),
+    executableSurfaceCiPolicy: modes(
+      from.executableSurface.ciPolicy,
+      to.executableSurface.ciPolicy,
+    ),
+    qualityCiPolicy: modes(from.quality.ciPolicy, to.quality.ciPolicy),
+    metadataCiPolicy: modes(from.metadata.ciPolicy, to.metadata.ciPolicy),
+    diagnosticSeverityCiPolicy: modes(
+      from.diagnostics.ciPolicy,
+      to.diagnostics.ciPolicy,
+    ),
   };
-  securityPolicyCiPolicy: {
-    from: SecurityCiPolicyMode;
-    to: SecurityCiPolicyMode;
-  };
-  scanBoundaryCiPolicy: {
-    from: ScanBoundaryCiPolicyMode;
-    to: ScanBoundaryCiPolicyMode;
-  };
-  executableSurfaceCiPolicy: {
-    from: ExecutableSurfaceCiPolicyMode;
-    to: ExecutableSurfaceCiPolicyMode;
-  };
-  qualityCiPolicy: {
-    from: QualityCiPolicyMode;
-    to: QualityCiPolicyMode;
-  };
-  metadataCiPolicy: {
-    from: MetadataCiPolicyMode;
-    to: MetadataCiPolicyMode;
-  };
-  diagnosticSeverityCiPolicy: {
-    from: DiagnosticsCiPolicyMode;
-    to: DiagnosticsCiPolicyMode;
-  };
-  effectiveCiScanBoundary?: EffectiveCiScanBoundaryEvidence;
 }
+
+type DiffExecutionContext = ReturnType<typeof comparisonPolicies> & {
+  report: DiffReport;
+  effectiveCiScanBoundary?: EffectiveCiScanBoundaryEvidence;
+};
 
 interface DiffOptions {
   fromRef: string;
@@ -518,34 +514,10 @@ async function executeDiffWithProjection(
       }
       result = {
         report,
-        skillDiscoveryCiPolicy: {
-          from: fromCollected.skillDiscoveryCiPolicy,
-          to: toCollected.skillDiscoveryCiPolicy,
-        },
-        securityPolicyCiPolicy: {
-          from: fromCollected.securityPolicyCiPolicy,
-          to: toCollected.securityPolicyCiPolicy,
-        },
-        scanBoundaryCiPolicy: {
-          from: fromCollected.scanBoundaryCiPolicy,
-          to: toCollected.scanBoundaryCiPolicy,
-        },
-        executableSurfaceCiPolicy: {
-          from: fromCollected.executableSurfaceCiPolicy,
-          to: toCollected.executableSurfaceCiPolicy,
-        },
-        qualityCiPolicy: {
-          from: fromCollected.qualityCiPolicy,
-          to: toCollected.qualityCiPolicy,
-        },
-        metadataCiPolicy: {
-          from: fromCollected.metadataCiPolicy,
-          to: toCollected.metadataCiPolicy,
-        },
-        diagnosticSeverityCiPolicy: {
-          from: fromCollected.diagnosticSeverityCiPolicy,
-          to: toCollected.diagnosticSeverityCiPolicy,
-        },
+        ...comparisonPolicies(
+          fromCollected.repositorySnapshot.config,
+          toCollected.repositorySnapshot.config,
+        ),
         ...(effectiveCiBoundary
           ? { effectiveCiScanBoundary: effectiveCiBoundary }
           : {}),
@@ -1123,13 +1095,6 @@ async function snapshot(
 ): Promise<{
   snapshot: DiffSnapshot;
   repositorySnapshot: RepositorySnapshot;
-  skillDiscoveryCiPolicy: SkillDiscoveryCiPolicyMode;
-  securityPolicyCiPolicy: SecurityCiPolicyMode;
-  scanBoundaryCiPolicy: ScanBoundaryCiPolicyMode;
-  executableSurfaceCiPolicy: ExecutableSurfaceCiPolicyMode;
-  qualityCiPolicy: QualityCiPolicyMode;
-  metadataCiPolicy: MetadataCiPolicyMode;
-  diagnosticSeverityCiPolicy: DiagnosticsCiPolicyMode;
 }> {
   const repositorySnapshot = await collectRepositorySnapshot(
     prepared.target,
@@ -1145,15 +1110,6 @@ async function snapshot(
   return {
     snapshot: projected.snapshot,
     repositorySnapshot,
-    skillDiscoveryCiPolicy: repositorySnapshot.config.skillDiscovery.ciPolicy,
-    securityPolicyCiPolicy:
-      repositorySnapshot.config.security.ciPolicy ?? "fail",
-    scanBoundaryCiPolicy: repositorySnapshot.config.scanBoundary.ciPolicy,
-    executableSurfaceCiPolicy:
-      repositorySnapshot.config.executableSurface.ciPolicy,
-    qualityCiPolicy: repositorySnapshot.config.quality.ciPolicy,
-    metadataCiPolicy: repositorySnapshot.config.metadata.ciPolicy,
-    diagnosticSeverityCiPolicy: repositorySnapshot.config.diagnostics.ciPolicy,
   };
 }
 

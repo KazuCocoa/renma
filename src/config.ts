@@ -25,6 +25,7 @@ import {
 } from "./skill-path-contract.js";
 import type {
   ContentTokenBudgetKind,
+  ContentTokenBudgetConfig,
   LoadedConfig,
   ScanConfig,
 } from "./types/configuration.js";
@@ -38,12 +39,7 @@ const SEVERITIES = ["low", "medium", "high", "critical"] as const;
 const FORMATS = ["text", "json"] as const;
 const SKILL_DISCOVERY_CI_POLICY_MODES = ["off", "warn"] as const;
 const AGENT_SKILL_NAME_UNIQUENESS_POLICIES = ["optional", "required"] as const;
-const SECURITY_CI_POLICY_MODES = ["off", "warn", "fail"] as const;
-const SCAN_BOUNDARY_CI_POLICY_MODES = ["off", "warn", "fail"] as const;
-const EXECUTABLE_SURFACE_CI_POLICY_MODES = ["off", "warn", "fail"] as const;
-const QUALITY_CI_POLICY_MODES = ["off", "warn", "fail"] as const;
-const METADATA_CI_POLICY_MODES = ["off", "warn", "fail"] as const;
-const DIAGNOSTICS_CI_POLICY_MODES = ["off", "warn", "fail"] as const;
+const CI_POLICY_MODES = ["off", "warn", "fail"] as const;
 const CONTENT_TOKEN_BUDGET_KINDS = [
   "context",
   "reference",
@@ -180,19 +176,7 @@ export const DEFAULT_CONFIG: ScanConfig = {
   executableSurface: {
     ciPolicy: "off",
   },
-  quality: {
-    ciPolicy: "fail",
-    skillTokenWarning: DEFAULT_QUALITY_PROFILE.skillTokenWarning,
-    skillTokenHigh: DEFAULT_QUALITY_PROFILE.skillTokenHigh,
-    skillTokenWarningSource: "renma_default",
-    skillTokenHighSource: "renma_default",
-    contentTokenBudgets: {
-      context: defaultContentTokenBudget("context"),
-      reference: defaultContentTokenBudget("reference"),
-      profile: defaultContentTokenBudget("profile"),
-      example: defaultContentTokenBudget("example"),
-    },
-  },
+  quality: qualityPolicy({}),
   metadata: {
     ciPolicy: "fail",
     required: [],
@@ -245,17 +229,10 @@ export async function loadConfig(
     : await findDefaultConfig(root);
   const fileConfig = discoveredPath ? await readConfigFile(discoveredPath) : {};
   const config = normalizeConfig(fileConfig, discoveredPath);
-
+  config.failOn = overrides.failOn ?? config.failOn;
+  config.format = overrides.format ?? config.format;
   return {
-    config: {
-      ...DEFAULT_CONFIG,
-      ...config,
-      quality: config.quality ?? cloneDefaultQualityConfig(),
-      metadata: config.metadata ?? cloneDefaultMetadataConfig(),
-      diagnostics: config.diagnostics ?? cloneDefaultDiagnosticsConfig(),
-      failOn: overrides.failOn ?? config.failOn ?? DEFAULT_CONFIG.failOn,
-      format: overrides.format ?? config.format ?? DEFAULT_CONFIG.format,
-    },
+    config,
     ...(discoveredPath
       ? { configPath: toPosix(path.relative(root, discoveredPath)) }
       : {}),
@@ -468,18 +445,15 @@ function sourceLocation(
   return { line: lines.length, column: lines.at(-1)!.length + 1 };
 }
 
-function normalizeConfig(
-  value: unknown,
-  configPath?: string,
-): Partial<ScanConfig> {
-  if (value === undefined || value === null) return {};
+function normalizeConfig(value: unknown, configPath?: string): ScanConfig {
+  const config = structuredClone(DEFAULT_CONFIG);
+  if (value === undefined || value === null) return config;
   if (!isRecord(value)) {
     throw new ConfigError(`Config${label(configPath)} must be a JSON object.`);
   }
   validateConfigurationStructure(value);
   validateConfigurationKeys(value, configPath);
 
-  const config: Partial<ScanConfig> = {};
   if (value.fail_on !== undefined)
     config.failOn = enumValue("fail_on", value.fail_on, SEVERITIES);
   if (value.format !== undefined)
@@ -501,10 +475,15 @@ function normalizeConfig(
   if (value.suppressions !== undefined)
     config.suppressions = suppressionArray(value.suppressions);
   if (value.scan_boundary !== undefined)
-    config.scanBoundary = scanBoundaryPolicy(value.scan_boundary);
+    config.scanBoundary.ciPolicy = ciPolicy(
+      "scan_boundary",
+      value.scan_boundary,
+    );
   if (value.executable_surface !== undefined)
-    config.executableSurface = executableSurfacePolicy(
+    config.executableSurface.ciPolicy = ciPolicy(
+      "executable_surface",
       value.executable_surface,
+      "off",
     );
   if (value.quality !== undefined)
     config.quality = qualityPolicy(value.quality);
@@ -514,7 +493,7 @@ function normalizeConfig(
     config.diagnostics = diagnosticsPolicy(value.diagnostics);
 
   if (value.security !== undefined)
-    config.security = securityPolicy(value.security);
+    configureSecurity(config.security, value.security);
   if (value.agent_skills !== undefined)
     config.agentSkills = agentSkillsPolicy(value.agent_skills);
   if (value.skill_discovery !== undefined)
@@ -522,10 +501,7 @@ function normalizeConfig(
   return config;
 }
 
-function agentSkillsPolicy(value: unknown): ScanConfig["agentSkills"] {
-  if (!isRecord(value)) {
-    throw new ConfigError("agent_skills must be an object.");
-  }
+function agentSkillsPolicy(value: ConfigSection): ScanConfig["agentSkills"] {
   return {
     nameUniqueness:
       value.name_uniqueness === undefined
@@ -538,15 +514,10 @@ function agentSkillsPolicy(value: unknown): ScanConfig["agentSkills"] {
   };
 }
 
-function diagnosticsPolicy(value: unknown): ScanConfig["diagnostics"] {
-  if (!isRecord(value)) {
-    throw new ConfigError("diagnostics must be an object.");
-  }
-
-  const severitySource =
-    value.severity === undefined
-      ? {}
-      : objectRecord("diagnostics.severity", value.severity);
+function diagnosticsPolicy(
+  value: NonNullable<StructuredConfig["diagnostics"]>,
+): ScanConfig["diagnostics"] {
+  const severitySource = value.severity ?? {};
   const knownIds = new Set<string>(Object.values(DIAGNOSTIC_IDS));
   const severity = Object.create(null) as Record<string, Severity>;
   for (const id of Object.keys(severitySource).sort(compareUtf16CodeUnits)) {
@@ -568,34 +539,16 @@ function diagnosticsPolicy(value: unknown): ScanConfig["diagnostics"] {
   }
 
   return {
-    ciPolicy:
-      value.ci_policy === undefined
-        ? "fail"
-        : enumValue(
-            "diagnostics.ci_policy",
-            value.ci_policy,
-            DIAGNOSTICS_CI_POLICY_MODES,
-          ),
+    ciPolicy: ciPolicy("diagnostics", value),
     severity,
   };
 }
 
-function metadataPolicy(value: unknown): ScanConfig["metadata"] {
-  if (!isRecord(value)) {
-    throw new ConfigError("metadata must be an object.");
-  }
-
+function metadataPolicy(value: ConfigSection): ScanConfig["metadata"] {
   const required =
     value.required === undefined ? [] : requiredMetadataFields(value.required);
   return {
-    ciPolicy:
-      value.ci_policy === undefined
-        ? "fail"
-        : enumValue(
-            "metadata.ci_policy",
-            value.ci_policy,
-            METADATA_CI_POLICY_MODES,
-          ),
+    ciPolicy: ciPolicy("metadata", value),
     required,
     requiredSource:
       value.required === undefined
@@ -631,68 +584,41 @@ function requiredMetadataFields(value: unknown): RequiredMetadataPolicyField[] {
   return REQUIRED_METADATA_POLICY_FIELDS.filter((field) => seen.has(field));
 }
 
-function qualityPolicy(value: unknown): ScanConfig["quality"] {
-  if (!isRecord(value)) {
-    throw new ConfigError("quality must be an object.");
-  }
-
-  const hasWarning = value.skill_token_warning !== undefined;
-  const hasHigh = value.skill_token_high !== undefined;
-  const skillTokenWarning = hasWarning
-    ? positiveSafeInteger(
-        "quality.skill_token_warning",
-        value.skill_token_warning,
-      )
-    : DEFAULT_QUALITY_PROFILE.skillTokenWarning;
-  const skillTokenHigh = hasHigh
-    ? positiveSafeInteger("quality.skill_token_high", value.skill_token_high)
-    : DEFAULT_QUALITY_PROFILE.skillTokenHigh;
-  if (skillTokenWarning >= skillTokenHigh) {
-    throw new ConfigError(
-      `quality.skill_token_warning (${skillTokenWarning}) must be strictly lower than quality.skill_token_high (${skillTokenHigh}).`,
-    );
-  }
-
+function qualityPolicy(value: ConfigSection): ScanConfig["quality"] {
+  const skill = configuredTokenBudget(value, "skill");
   return {
-    ciPolicy:
-      value.ci_policy === undefined
-        ? "fail"
-        : enumValue(
-            "quality.ci_policy",
-            value.ci_policy,
-            QUALITY_CI_POLICY_MODES,
-          ),
-    skillTokenWarning,
-    skillTokenHigh,
-    skillTokenWarningSource: hasWarning
-      ? "repository_configuration"
-      : "renma_default",
-    skillTokenHighSource: hasHigh
-      ? "repository_configuration"
-      : "renma_default",
+    ciPolicy: ciPolicy("quality", value),
+    skillTokenWarning: skill.warning,
+    skillTokenHigh: skill.high,
+    skillTokenWarningSource: skill.warningSource,
+    skillTokenHighSource: skill.highSource,
     contentTokenBudgets: {
-      context: configuredContentTokenBudget(value, "context"),
-      reference: configuredContentTokenBudget(value, "reference"),
-      profile: configuredContentTokenBudget(value, "profile"),
-      example: configuredContentTokenBudget(value, "example"),
+      context: configuredTokenBudget(value, "context"),
+      reference: configuredTokenBudget(value, "reference"),
+      profile: configuredTokenBudget(value, "profile"),
+      example: configuredTokenBudget(value, "example"),
     },
   };
 }
 
-function configuredContentTokenBudget(
+function configuredTokenBudget(
   value: Record<string, unknown>,
-  kind: ContentTokenBudgetKind,
-): ScanConfig["quality"]["contentTokenBudgets"][ContentTokenBudgetKind] {
+  kind: ContentTokenBudgetKind | "skill",
+): ContentTokenBudgetConfig {
   const warningKey = `${kind}_token_warning`;
   const highKey = `${kind}_token_high`;
   const hasWarning = value[warningKey] !== undefined;
   const hasHigh = value[highKey] !== undefined;
   const warning = hasWarning
     ? positiveSafeInteger(`quality.${warningKey}`, value[warningKey])
-    : DEFAULT_QUALITY_PROFILE.contentTokenWarning[kind];
+    : kind === "skill"
+      ? DEFAULT_QUALITY_PROFILE.skillTokenWarning
+      : DEFAULT_QUALITY_PROFILE.contentTokenWarning[kind];
   const high = hasHigh
     ? positiveSafeInteger(`quality.${highKey}`, value[highKey])
-    : DEFAULT_QUALITY_PROFILE.contentTokenHigh[kind];
+    : kind === "skill"
+      ? DEFAULT_QUALITY_PROFILE.skillTokenHigh
+      : DEFAULT_QUALITY_PROFILE.contentTokenHigh[kind];
   if (warning >= high) {
     throw new ConfigError(
       `quality.${warningKey} (${warning}) must be strictly lower than quality.${highKey} (${high}).`,
@@ -706,81 +632,19 @@ function configuredContentTokenBudget(
   };
 }
 
-function defaultContentTokenBudget(
-  kind: ContentTokenBudgetKind,
-): ScanConfig["quality"]["contentTokenBudgets"][ContentTokenBudgetKind] {
-  return {
-    warning: DEFAULT_QUALITY_PROFILE.contentTokenWarning[kind],
-    high: DEFAULT_QUALITY_PROFILE.contentTokenHigh[kind],
-    warningSource: "renma_default",
-    highSource: "renma_default",
-  };
+function ciPolicy(
+  section: string,
+  value: ConfigSection,
+  fallback: "off" | "fail" = "fail",
+) {
+  return value.ci_policy === undefined
+    ? fallback
+    : enumValue(section + ".ci_policy", value.ci_policy, CI_POLICY_MODES);
 }
 
-function cloneDefaultQualityConfig(): ScanConfig["quality"] {
-  return {
-    ...DEFAULT_CONFIG.quality,
-    contentTokenBudgets: {
-      context: { ...DEFAULT_CONFIG.quality.contentTokenBudgets.context },
-      reference: { ...DEFAULT_CONFIG.quality.contentTokenBudgets.reference },
-      profile: { ...DEFAULT_CONFIG.quality.contentTokenBudgets.profile },
-      example: { ...DEFAULT_CONFIG.quality.contentTokenBudgets.example },
-    },
-  };
-}
-
-function cloneDefaultMetadataConfig(): ScanConfig["metadata"] {
-  return {
-    ...DEFAULT_CONFIG.metadata,
-    required: [...DEFAULT_CONFIG.metadata.required],
-  };
-}
-
-function cloneDefaultDiagnosticsConfig(): ScanConfig["diagnostics"] {
-  return {
-    ...DEFAULT_CONFIG.diagnostics,
-    severity: { ...DEFAULT_CONFIG.diagnostics.severity },
-  };
-}
-
-function executableSurfacePolicy(
-  value: unknown,
-): ScanConfig["executableSurface"] {
-  if (!isRecord(value)) {
-    throw new ConfigError("executable_surface must be an object.");
-  }
-  return {
-    ciPolicy:
-      value.ci_policy === undefined
-        ? "off"
-        : enumValue(
-            "executable_surface.ci_policy",
-            value.ci_policy,
-            EXECUTABLE_SURFACE_CI_POLICY_MODES,
-          ),
-  };
-}
-
-function scanBoundaryPolicy(value: unknown): ScanConfig["scanBoundary"] {
-  if (!isRecord(value)) {
-    throw new ConfigError("scan_boundary must be an object.");
-  }
-  return {
-    ciPolicy:
-      value.ci_policy === undefined
-        ? "fail"
-        : enumValue(
-            "scan_boundary.ci_policy",
-            value.ci_policy,
-            SCAN_BOUNDARY_CI_POLICY_MODES,
-          ),
-  };
-}
-
-function skillDiscoveryPolicy(value: unknown): ScanConfig["skillDiscovery"] {
-  if (!isRecord(value)) {
-    throw new ConfigError("skill_discovery must be an object.");
-  }
+function skillDiscoveryPolicy(
+  value: ConfigSection,
+): ScanConfig["skillDiscovery"] {
   if (value.adopted !== undefined && typeof value.adopted !== "boolean") {
     throw new ConfigError("skill_discovery.adopted must be a boolean.");
   }
@@ -845,107 +709,51 @@ function label(configPath?: string): string {
 function toPosix(value: string): string {
   return value.split(path.sep).join(path.posix.sep);
 }
-function securityPolicy(value: unknown): ScanConfig["security"] {
-  if (!isRecord(value)) {
-    throw new ConfigError("security must be an object.");
-  }
-  const security = value;
 
-  return {
-    approvedDomains:
-      security.approvedDomains === undefined
-        ? DEFAULT_CONFIG.security.approvedDomains
-        : stringArray("security.approvedDomains", security.approvedDomains),
-    approvedUploadDomains:
-      security.approvedUploadDomains === undefined
-        ? DEFAULT_CONFIG.security.approvedUploadDomains
-        : stringArray(
-            "security.approvedUploadDomains",
-            security.approvedUploadDomains,
-          ),
-    disallowedCommands:
-      security.disallowedCommands === undefined
-        ? DEFAULT_CONFIG.security.disallowedCommands
-        : stringArray(
-            "security.disallowedCommands",
-            security.disallowedCommands,
-          ),
-    profiles:
-      security.profiles === undefined
-        ? DEFAULT_CONFIG.security.profiles
-        : securityProfiles(security.profiles),
-    ciPolicy:
-      security.ci_policy === undefined
-        ? "fail"
-        : enumValue(
-            "security.ci_policy",
-            security.ci_policy,
-            SECURITY_CI_POLICY_MODES,
-          ),
-  };
+function configureSecurity(
+  target: ScanConfig["security"],
+  security: SecuritySection,
+): void {
+  for (const key of [
+    "approvedDomains",
+    "approvedUploadDomains",
+    "disallowedCommands",
+  ] as const) {
+    if (security[key] !== undefined)
+      target[key] = stringArray("security." + key, security[key]);
+  }
+  if (security.profiles !== undefined)
+    target.profiles = securityProfiles(security.profiles);
+  target.ciPolicy = ciPolicy("security", security);
 }
 
 function securityProfiles(
-  value: unknown,
+  profiles: Record<string, ConfigSection>,
 ): NonNullable<ScanConfig["security"]["profiles"]> {
-  const profiles = objectRecord("security.profiles", value);
   const normalized = Object.create(null) as NonNullable<
     ScanConfig["security"]["profiles"]
   >;
-  for (const [name, profile] of Object.entries(profiles)) {
-    if (!isRecord(profile)) {
-      throw new ConfigError(`security.profiles.${name} must be an object.`);
-    }
-  }
-
-  for (const [name, profile] of Object.entries(profiles)) {
-    const source = profile as Record<string, unknown>;
+  for (const [name, source] of Object.entries(profiles)) {
     const profilePath = `security.profiles.${name}`;
+    const keys = SECURITY_PROFILE_KEYS;
+    const text = (key: string) =>
+      optionalString(profilePath + "." + key, source[key]);
+    const flag = (key: string) =>
+      optionalBoolean(profilePath + "." + key, source[key]);
+    const list = (key: string) =>
+      stringList(profilePath + "." + key, source[key] ?? []);
     normalized[name] = {
-      allowedDataClass: optionalString(
-        `${profilePath}.${SECURITY_PROFILE_KEYS.allowedDataClass}`,
-        source[SECURITY_PROFILE_KEYS.allowedDataClass],
-      ),
-      networkAllowed: optionalBoolean(
-        `${profilePath}.${SECURITY_PROFILE_KEYS.networkAllowed}`,
-        source[SECURITY_PROFILE_KEYS.networkAllowed],
-      ),
-      externalUploadAllowed: optionalBoolean(
-        `${profilePath}.${SECURITY_PROFILE_KEYS.externalUploadAllowed}`,
-        source[SECURITY_PROFILE_KEYS.externalUploadAllowed],
-      ),
-      secretsAllowed: optionalBoolean(
-        `${profilePath}.${SECURITY_PROFILE_KEYS.secretsAllowed}`,
-        source[SECURITY_PROFILE_KEYS.secretsAllowed],
-      ),
-      humanApprovalRequired: optionalBoolean(
-        `${profilePath}.${SECURITY_PROFILE_KEYS.humanApprovalRequired}`,
-        source[SECURITY_PROFILE_KEYS.humanApprovalRequired],
-      ),
-      securityProfile: optionalString(
-        `${profilePath}.${SECURITY_PROFILE_KEYS.securityProfile}`,
-        source[SECURITY_PROFILE_KEYS.securityProfile],
-      ),
-      allowedData: stringList(
-        `${profilePath}.${SECURITY_PROFILE_KEYS.allowedData}`,
-        source[SECURITY_PROFILE_KEYS.allowedData] ?? [],
-      ),
-      forbiddenInputs: stringList(
-        `${profilePath}.${SECURITY_PROFILE_KEYS.forbiddenInputs}`,
-        source[SECURITY_PROFILE_KEYS.forbiddenInputs] ?? [],
-      ),
-      approvedDomains: stringList(
-        `${profilePath}.${SECURITY_PROFILE_KEYS.approvedDomains}`,
-        source[SECURITY_PROFILE_KEYS.approvedDomains] ?? [],
-      ),
-      approvedUploadDomains: stringList(
-        `${profilePath}.${SECURITY_PROFILE_KEYS.approvedUploadDomains}`,
-        source[SECURITY_PROFILE_KEYS.approvedUploadDomains] ?? [],
-      ),
-      disallowedCommands: stringList(
-        `${profilePath}.${SECURITY_PROFILE_KEYS.disallowedCommands}`,
-        source[SECURITY_PROFILE_KEYS.disallowedCommands] ?? [],
-      ),
+      allowedDataClass: text(keys.allowedDataClass),
+      networkAllowed: flag(keys.networkAllowed),
+      externalUploadAllowed: flag(keys.externalUploadAllowed),
+      secretsAllowed: flag(keys.secretsAllowed),
+      humanApprovalRequired: flag(keys.humanApprovalRequired),
+      securityProfile: text(keys.securityProfile),
+      allowedData: list(keys.allowedData),
+      forbiddenInputs: list(keys.forbiddenInputs),
+      approvedDomains: list(keys.approvedDomains),
+      approvedUploadDomains: list(keys.approvedUploadDomains),
+      disallowedCommands: list(keys.disallowedCommands),
     };
   }
   return normalized;
@@ -988,72 +796,56 @@ const CONFIGURATION_KEY_SCOPES_IN_ORDER = Object.keys(
   CONFIGURATION_KEYS,
 ) as ConfigurationKeyScope[];
 
-function validateConfigurationStructure(config: Record<string, unknown>): void {
-  if (config.quality !== undefined && !isRecord(config.quality)) {
-    throw new ConfigError("quality must be an object.");
+type ConfigSection = Record<string, unknown>;
+type SecuritySection = ConfigSection & {
+  profiles?: Record<string, ConfigSection>;
+};
+type StructuredConfig = ConfigSection & {
+  quality?: ConfigSection;
+  metadata?: ConfigSection;
+  diagnostics?: ConfigSection & { severity?: ConfigSection };
+  suppressions?: ConfigSection[];
+  scan_boundary?: ConfigSection;
+  executable_surface?: ConfigSection;
+  security?: SecuritySection;
+  agent_skills?: ConfigSection;
+  skill_discovery?: ConfigSection;
+};
+
+// Preserve structural error precedence before reporting unknown keys or invalid values.
+function validateConfigurationStructure(
+  config: ConfigSection,
+): asserts config is StructuredConfig {
+  function section(key: string) {
+    if (config[key] !== undefined) return objectRecord(key, config[key]);
   }
-  if (config.metadata !== undefined && !isRecord(config.metadata)) {
-    throw new ConfigError("metadata must be an object.");
-  }
-  if (config.diagnostics !== undefined && !isRecord(config.diagnostics)) {
-    throw new ConfigError("diagnostics must be an object.");
-  }
-  if (
-    isRecord(config.diagnostics) &&
-    config.diagnostics.severity !== undefined &&
-    !isRecord(config.diagnostics.severity)
-  ) {
-    throw new ConfigError("diagnostics.severity must be an object.");
-  }
+  section("quality");
+  section("metadata");
+  const diagnostics = section("diagnostics");
+  if (diagnostics?.severity !== undefined)
+    objectRecord("diagnostics.severity", diagnostics.severity);
   if (config.suppressions !== undefined) {
-    if (!Array.isArray(config.suppressions)) {
+    if (!Array.isArray(config.suppressions))
       throw new ConfigError("suppressions must be an array.");
-    }
-    for (const [index, suppression] of config.suppressions.entries()) {
-      if (!isRecord(suppression)) {
-        throw new ConfigError(`suppressions[${index}] must be an object.`);
-      }
+    for (const [index, item] of config.suppressions.entries()) {
+      objectRecord(`suppressions[${index}]`, item);
     }
   }
-  if (config.scan_boundary !== undefined && !isRecord(config.scan_boundary)) {
-    throw new ConfigError("scan_boundary must be an object.");
-  }
-  if (
-    config.executable_surface !== undefined &&
-    !isRecord(config.executable_surface)
-  ) {
-    throw new ConfigError("executable_surface must be an object.");
-  }
-  if (config.security !== undefined && !isRecord(config.security)) {
-    throw new ConfigError("security must be an object.");
-  }
-  if (isRecord(config.security) && config.security.profiles !== undefined) {
-    if (!isRecord(config.security.profiles)) {
-      throw new ConfigError("security.profiles must be an object.");
-    }
-    for (const profileName of Object.keys(config.security.profiles).sort(
-      compareUtf16CodeUnits,
-    )) {
-      if (!isRecord(config.security.profiles[profileName])) {
-        throw new ConfigError(
-          `security.profiles.${profileName} must be an object.`,
-        );
-      }
+  section("scan_boundary");
+  section("executable_surface");
+  const security = section("security");
+  if (security?.profiles !== undefined) {
+    const profiles = objectRecord("security.profiles", security.profiles);
+    for (const name of Object.keys(profiles).sort(compareUtf16CodeUnits)) {
+      objectRecord("security.profiles." + name, profiles[name]);
     }
   }
-  if (config.agent_skills !== undefined && !isRecord(config.agent_skills)) {
-    throw new ConfigError("agent_skills must be an object.");
-  }
-  if (
-    config.skill_discovery !== undefined &&
-    !isRecord(config.skill_discovery)
-  ) {
-    throw new ConfigError("skill_discovery must be an object.");
-  }
+  section("agent_skills");
+  section("skill_discovery");
 }
 
 function validateConfigurationKeys(
-  config: Record<string, unknown>,
+  config: StructuredConfig,
   configPath?: string,
 ): void {
   const issues: ConfigurationKeyIssue[] = [];
@@ -1079,12 +871,11 @@ function validateConfigurationKeys(
       collectUnknownConfigurationKeys(scope, section, registry, issues);
     }
   }
-  if (Array.isArray(config.suppressions)) {
+  if (config.suppressions) {
     for (const [
       suppressionIndex,
       suppression,
     ] of config.suppressions.entries()) {
-      if (!isRecord(suppression)) continue;
       collectUnknownConfigurationKeys(
         "suppression",
         suppression,
@@ -1094,7 +885,7 @@ function validateConfigurationKeys(
       );
     }
   }
-  if (isRecord(config.security) && isRecord(config.security.profiles)) {
+  if (config.security?.profiles) {
     collectSecurityProfileKeyIssues(config.security.profiles, issues);
   }
   if (issues.length === 0) return;
@@ -1120,11 +911,10 @@ function collectUnknownConfigurationKeys(
 }
 
 function collectSecurityProfileKeyIssues(
-  profiles: Record<string, unknown>,
+  profiles: Record<string, ConfigSection>,
   issues: ConfigurationKeyIssue[],
 ): void {
   for (const [profileName, profile] of Object.entries(profiles)) {
-    if (!isRecord(profile)) continue;
     for (const key of Object.keys(profile)) {
       if (CONFIGURATION_KEYS["security-profile"].acceptedKeys.has(key))
         continue;
@@ -1256,11 +1046,9 @@ function optionalBoolean(name: string, value: unknown): boolean | undefined {
   return value;
 }
 
-function objectRecord(name: string, value: unknown): Record<string, unknown> {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    throw new ConfigError(`${name} must be an object.`);
-  }
-  return value as Record<string, unknown>;
+function objectRecord(name: string, value: unknown): ConfigSection {
+  if (!isRecord(value)) throw new ConfigError(name + " must be an object.");
+  return value;
 }
 
 function stringValue(name: string, value: unknown): string {
@@ -1269,18 +1057,9 @@ function stringValue(name: string, value: unknown): string {
   return value;
 }
 
-function suppressionArray(value: unknown): SuppressionConfig[] {
-  if (!Array.isArray(value)) {
-    throw new ConfigError("suppressions must be an array.");
-  }
-
-  return value.map((item, index) => {
+function suppressionArray(value: ConfigSection[]): SuppressionConfig[] {
+  return value.map((source, index) => {
     const name = `suppressions[${index}]`;
-    if (!item || typeof item !== "object" || Array.isArray(item)) {
-      throw new ConfigError(`${name} must be an object.`);
-    }
-    const source = item as Record<string, unknown>;
-
     const id = stringValue(`${name}.id`, source.id);
     const paths = stringArray(`${name}.paths`, source.paths);
     if (paths.length === 0) {

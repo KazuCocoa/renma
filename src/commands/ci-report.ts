@@ -69,7 +69,6 @@ import {
   zeroInspectionCoverageDiff,
   type InspectionCoverageDiff,
 } from "../inspection-coverage.js";
-import { QUALITY_POLICY_DIFF_SCHEMA_VERSION } from "../quality-policy-diff.js";
 import {
   evaluateQualityPolicyCiPolicy,
   type QualityPolicyCiConfiguration,
@@ -122,35 +121,27 @@ export interface CiReport {
   diff: CiCompatibleDiffReport;
 }
 
-export type CiReportFormatInput =
-  | CiReport
-  | (Omit<
-      CiReport,
-      | "diff"
-      | "skillDiscoveryPolicy"
-      | "securityPolicy"
-      | "scanBoundaryPolicy"
-      | "executableSurfacePolicy"
-      | "qualityPolicy"
-      | "metadataPolicy"
-      | "diagnosticSeverityPolicy"
-    > & {
-      diff: CiFormatCompatibleDiffReport;
-    })
-  | (Omit<
-      CiReport,
-      | "diff"
-      | "skillDiscovery"
-      | "skillDiscoveryPolicy"
-      | "securityPolicy"
-      | "scanBoundaryPolicy"
-      | "executableSurfacePolicy"
-      | "qualityPolicy"
-      | "metadataPolicy"
-      | "diagnosticSeverityPolicy"
-    > & {
-      diff: CiFormatCompatibleDiffReport;
-    });
+const POLICY_LABELS = [
+  ["skillDiscoveryPolicy", "Skill Discovery"],
+  ["securityPolicy", "Security Policy Relaxation"],
+  ["scanBoundaryPolicy", "Scan Boundary Weakening"],
+  ["executableSurfacePolicy", "Executable Surface CI Policy"],
+  ["qualityPolicy", "Quality Policy"],
+  ["metadataPolicy", "Required Metadata Policy"],
+  ["diagnosticSeverityPolicy", "Diagnostic Severity Policy"],
+] as const;
+
+type OptionalReportFields =
+  "skillDiscovery" | (typeof POLICY_LABELS)[number][0];
+
+// Older reports can predate discovery and policy evaluations.
+export type CiReportFormatInput = Omit<
+  CiReport,
+  "diff" | OptionalReportFields
+> &
+  Partial<Pick<CiReport, OptionalReportFields>> & {
+    diff: CiFormatCompatibleDiffReport;
+  };
 
 interface CiReportOptions {
   fromRef: string;
@@ -276,10 +267,7 @@ export function buildCiReportFromDiff(
     configuredExecutableSurfacePolicy,
   );
   const qualityPolicy = evaluateQualityPolicyCiPolicy(
-    ciCompatibleDiff.qualityPolicy ?? {
-      schemaVersion: QUALITY_POLICY_DIFF_SCHEMA_VERSION,
-      changes: [],
-    },
+    ciCompatibleDiff.qualityPolicy ?? { changes: [] },
     configuredQualityPolicy,
   );
   const metadataPolicy = evaluateMetadataPolicyCiPolicy(
@@ -513,25 +501,12 @@ function inspectionCoverageDiff(
 export function composeCiReportStatus(
   existingStatus: CiReportStatus,
   discoveryPolicyOutcome: SkillDiscoveryCiPolicyEvaluation["outcome"],
-  securityPolicyOutcome: SecurityPolicyCiEvaluation["outcome"] = "pass",
-  scanBoundaryPolicyOutcome: ScanBoundaryCiEvaluation["outcome"] = "pass",
-  executableSurfacePolicyOutcome: ExecutableSurfaceCiEvaluation["outcome"] = "pass",
-  qualityPolicyOutcome: QualityPolicyCiEvaluation["outcome"] = "pass",
-  metadataPolicyOutcome: MetadataPolicyCiEvaluation["outcome"] = "pass",
-  diagnosticSeverityPolicyOutcome: DiagnosticSeverityCiEvaluation["outcome"] = "pass",
+  ...policyOutcomes: CiReportStatus[]
 ): CiReportStatus {
-  const blockingOutcomes = [
-    existingStatus,
-    securityPolicyOutcome,
-    scanBoundaryPolicyOutcome,
-    executableSurfacePolicyOutcome,
-    qualityPolicyOutcome,
-    metadataPolicyOutcome,
-    diagnosticSeverityPolicyOutcome,
-  ];
   // Discovery can request review, but it cannot make the report fail.
   return strongestCiStatus([
-    ...blockingOutcomes,
+    existingStatus,
+    ...policyOutcomes,
     discoveryPolicyOutcome === "warn" ? "warn" : "pass",
   ]);
 }
@@ -575,6 +550,25 @@ function reviewNotes(
   diagnosticSeverityPolicy: DiagnosticSeverityCiEvaluation,
 ): string[] {
   const notes: string[] = [];
+  function addModeNote(
+    label: string,
+    policy:
+      | QualityPolicyCiEvaluation
+      | MetadataPolicyCiEvaluation
+      | DiagnosticSeverityCiEvaluation,
+  ) {
+    const { from, to, direction } = policy.modeTransition;
+    if (direction === "weakening") {
+      const { effective } = policy.configured;
+      notes.push(
+        `${label} CI mode was relaxed from ${from} to ${to}; the stricter ${effective} endpoint mode governs this comparison.`,
+      );
+    } else if (direction === "tightening") {
+      notes.push(
+        `${label} CI mode was tightened from ${from} to ${to}; the transition is non-blocking.`,
+      );
+    }
+  }
 
   if (hasNewUnresolvedRequiredEdge(report)) {
     notes.push("Review new unresolved required edges before merge.");
@@ -660,21 +654,7 @@ function reviewNotes(
       );
     }
   }
-  if (qualityPolicy.modeTransition.direction === "weakening") {
-    if (qualityPolicy.configured.effective === "off") {
-      notes.push(
-        `Quality CI mode was relaxed from ${qualityPolicy.modeTransition.from} to ${qualityPolicy.modeTransition.to}; the gate is disabled.`,
-      );
-    } else {
-      notes.push(
-        `Quality CI mode was relaxed from ${qualityPolicy.modeTransition.from} to ${qualityPolicy.modeTransition.to}; the stricter ${qualityPolicy.configured.effective} endpoint mode governs this comparison.`,
-      );
-    }
-  } else if (qualityPolicy.modeTransition.direction === "tightening") {
-    notes.push(
-      `Quality CI mode was tightened from ${qualityPolicy.modeTransition.from} to ${qualityPolicy.modeTransition.to}; the transition is non-blocking.`,
-    );
-  }
+  addModeNote("Quality", qualityPolicy);
   const removedRequiredFields = metadataPolicy.matches.flatMap((match) =>
     "change" in match ? [match.change.field] : [],
   );
@@ -688,15 +668,7 @@ function reviewNotes(
       );
     }
   }
-  if (metadataPolicy.modeTransition.direction === "weakening") {
-    notes.push(
-      `Metadata CI mode was relaxed from ${metadataPolicy.modeTransition.from} to ${metadataPolicy.modeTransition.to}; the stricter ${metadataPolicy.configured.effective} endpoint mode governs this comparison.`,
-    );
-  } else if (metadataPolicy.modeTransition.direction === "tightening") {
-    notes.push(
-      `Metadata CI mode was tightened from ${metadataPolicy.modeTransition.from} to ${metadataPolicy.modeTransition.to}; the transition is non-blocking.`,
-    );
-  }
+  addModeNote("Metadata", metadataPolicy);
   if (diagnosticSeverityPolicy.severityChanges.weakenings > 0) {
     notes.push(
       `Diagnostic severity policy matched ${diagnosticSeverityPolicy.severityChanges.weakenings} weakening${diagnosticSeverityPolicy.severityChanges.weakenings === 1 ? "" : "s"}.`,
@@ -712,17 +684,7 @@ function reviewNotes(
       `Diagnostic severity policy matched ${diagnosticSeverityPolicy.severityChanges.reviewRequired} change${diagnosticSeverityPolicy.severityChanges.reviewRequired === 1 ? "" : "s"} requiring review because the built-in severity cannot be resolved to one static value.`,
     );
   }
-  if (diagnosticSeverityPolicy.modeTransition.direction === "weakening") {
-    notes.push(
-      `Diagnostics CI mode was relaxed from ${diagnosticSeverityPolicy.modeTransition.from} to ${diagnosticSeverityPolicy.modeTransition.to}; the stricter ${diagnosticSeverityPolicy.configured.effective} endpoint mode governs this comparison.`,
-    );
-  } else if (
-    diagnosticSeverityPolicy.modeTransition.direction === "tightening"
-  ) {
-    notes.push(
-      `Diagnostics CI mode was tightened from ${diagnosticSeverityPolicy.modeTransition.from} to ${diagnosticSeverityPolicy.modeTransition.to}; the transition is non-blocking.`,
-    );
-  }
+  addModeNote("Diagnostics", diagnosticSeverityPolicy);
   if (executableSurfacePolicy.matchCount > 0) {
     if (executableSurfacePolicy.configured.effective === "off") {
       const suffix =
@@ -762,24 +724,18 @@ function formatCiReportMarkdown(report: CiReportFormatInput): string {
       zeroExecutableSurfaceInventory(),
       zeroExecutableSurfaceInventory(),
     );
-  const qualityDiff = report.diff.qualityPolicy ?? {
-    schemaVersion: QUALITY_POLICY_DIFF_SCHEMA_VERSION,
-    changes: [],
-  };
+  const qualityDiff = report.diff.qualityPolicy;
   const metadataDiff = report.diff.metadataPolicy;
   const diagnosticSeverityDiff = report.diff.diagnosticSeverityPolicy;
-  const skillDiscoveryLines =
-    "skillDiscovery" in report
-      ? [
-          "",
-          ...formatSkillDiscoverySection(
-            report.skillDiscovery,
-            "skillDiscoveryPolicy" in report
-              ? report.skillDiscoveryPolicy
-              : undefined,
-          ),
-        ]
-      : [];
+  const skillDiscoveryLines = report.skillDiscovery
+    ? [
+        "",
+        ...formatSkillDiscoverySection(
+          report.skillDiscovery,
+          report.skillDiscoveryPolicy,
+        ),
+      ]
+    : [];
   const summaryLines = [
     `- Status: ${formatStatus(report.status)}`,
     `- Range: \`${report.from.ref}\` -> \`${report.to.ref}\``,
@@ -818,25 +774,14 @@ function formatCiReportMarkdown(report: CiReportFormatInput): string {
       `- Inspection coverage regressions: ${inspectionCoverage.regressions.length}`,
     );
   }
-  const metadataPolicy =
-    "metadataPolicy" in report ? report.metadataPolicy : undefined;
-  const diagnosticSeverityPolicy =
-    "diagnosticSeverityPolicy" in report
-      ? report.diagnosticSeverityPolicy
-      : undefined;
   const policySections = formatCiPolicySections({
-    securityPolicy:
-      "securityPolicy" in report ? report.securityPolicy : undefined,
-    scanBoundaryPolicy:
-      "scanBoundaryPolicy" in report ? report.scanBoundaryPolicy : undefined,
-    executableSurfacePolicy:
-      "executableSurfacePolicy" in report
-        ? report.executableSurfacePolicy
-        : undefined,
-    qualityPolicy: "qualityPolicy" in report ? report.qualityPolicy : undefined,
-    metadataPolicy,
-    diagnosticSeverityPolicy,
-    qualityChanges: qualityDiff.changes,
+    securityPolicy: report.securityPolicy,
+    scanBoundaryPolicy: report.scanBoundaryPolicy,
+    executableSurfacePolicy: report.executableSurfacePolicy,
+    qualityPolicy: report.qualityPolicy,
+    metadataPolicy: report.metadataPolicy,
+    diagnosticSeverityPolicy: report.diagnosticSeverityPolicy,
+    qualityChanges: qualityDiff?.changes ?? [],
     metadataChanges: metadataDiff?.changes ?? [],
     diagnosticSeverityChanges: diagnosticSeverityDiff?.changes ?? [],
   });
@@ -861,11 +806,11 @@ function formatCiReportMarkdown(report: CiReportFormatInput): string {
     `- Resolved edges: ${report.diff.graph.resolvedEdges.length}`,
     `- Added findings: ${report.diff.findings.added.length}`,
     `- Resolved findings: ${report.diff.findings.removed.length}`,
-    `- Quality token-threshold changes: ${qualityDiff.changes.length}`,
-    ...(metadataPolicy || metadataDiff
+    `- Quality token-threshold changes: ${qualityDiff?.changes.length ?? 0}`,
+    ...(report.metadataPolicy || metadataDiff
       ? [`- Required metadata changes: ${metadataDiff?.changes.length ?? 0}`]
       : []),
-    ...(diagnosticSeverityPolicy || diagnosticSeverityDiff
+    ...(report.diagnosticSeverityPolicy || diagnosticSeverityDiff
       ? [
           `- Diagnostic severity changes: ${diagnosticSeverityDiff?.changes.length ?? 0}`,
         ]
@@ -965,50 +910,8 @@ function formatCiReportMarkdown(report: CiReportFormatInput): string {
 /** Policies already own their matches; display only outcomes that affect status. */
 function formatCiStatusReasons(report: CiReportFormatInput): string[] {
   const reasons = baseCiStatusReasons(report.diff);
-  const policies = [
-    [
-      "Skill Discovery",
-      "skillDiscoveryPolicy",
-      "skillDiscoveryPolicy" in report
-        ? report.skillDiscoveryPolicy
-        : undefined,
-    ],
-    [
-      "Security Policy Relaxation",
-      "securityPolicy",
-      "securityPolicy" in report ? report.securityPolicy : undefined,
-    ],
-    [
-      "Scan Boundary Weakening",
-      "scanBoundaryPolicy",
-      "scanBoundaryPolicy" in report ? report.scanBoundaryPolicy : undefined,
-    ],
-    [
-      "Executable Surface CI Policy",
-      "executableSurfacePolicy",
-      "executableSurfacePolicy" in report
-        ? report.executableSurfacePolicy
-        : undefined,
-    ],
-    [
-      "Quality Policy",
-      "qualityPolicy",
-      "qualityPolicy" in report ? report.qualityPolicy : undefined,
-    ],
-    [
-      "Required Metadata Policy",
-      "metadataPolicy",
-      "metadataPolicy" in report ? report.metadataPolicy : undefined,
-    ],
-    [
-      "Diagnostic Severity Policy",
-      "diagnosticSeverityPolicy",
-      "diagnosticSeverityPolicy" in report
-        ? report.diagnosticSeverityPolicy
-        : undefined,
-    ],
-  ] as const;
-  for (const [label, key, policy] of policies) {
+  for (const [key, label] of POLICY_LABELS) {
+    const policy = report[key];
     if (!policy || policy.outcome === "pass") continue;
     reasons.push({
       status: policy.outcome,
@@ -1062,15 +965,13 @@ function formatChangeOverview(
       "Skill Discovery",
       0,
       0,
-      "skillDiscovery" in report
+      report.skillDiscovery
         ? skillDiscoveryChangeCount(report.skillDiscovery)
         : 0,
     ],
     [
       "Skill Discovery policy matches",
-      "skillDiscoveryPolicy" in report
-        ? report.skillDiscoveryPolicy.matchCount
-        : 0,
+      report.skillDiscoveryPolicy?.matchCount ?? 0,
     ],
   ]);
   const executableChanges = formatChangeGroups([
@@ -1168,19 +1069,11 @@ function formatChangeOverview(
       report.diff.metadataPolicy?.addedRequiredFields.length ?? 0,
       report.diff.metadataPolicy?.removedRequiredFields.length ?? 0,
     ],
-    [
-      "security policy relaxations",
-      "securityPolicy" in report ? report.securityPolicy.matchCount : 0,
-    ],
-    [
-      "scan boundary weakenings",
-      "scanBoundaryPolicy" in report ? report.scanBoundaryPolicy.matchCount : 0,
-    ],
+    ["security policy relaxations", report.securityPolicy?.matchCount ?? 0],
+    ["scan boundary weakenings", report.scanBoundaryPolicy?.matchCount ?? 0],
     [
       "executable-surface CI matches",
-      "executableSurfacePolicy" in report
-        ? report.executableSurfacePolicy.matchCount
-        : 0,
+      report.executableSurfacePolicy?.matchCount ?? 0,
     ],
   ]);
 
