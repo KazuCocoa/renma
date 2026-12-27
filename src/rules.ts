@@ -2090,7 +2090,7 @@ function skillContextReferenceNotDeclaredFindings(
       details: {
         source: operationalMetadata.id ?? document.artifact.path,
         target: referencedPath,
-        referenceKind: "requires_context",
+        referenceKind: "body_reference",
         sourcePath: document.artifact.path,
       },
     }));
