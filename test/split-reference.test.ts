@@ -235,3 +235,32 @@ test("semantic split keeps binary prefixes out of source outlines and nearby con
     assert.match(context.siblingFiles[0].preview, /Related/);
   }
 });
+
+test("semantic split prompt contains a parseable JSON example for native paths", async (t) => {
+  const repo = await RepositoryFixture.create({ testContext: t });
+  const filename = process.platform === "win32" ? "a`b.md" : 'a`"b".md';
+  const source = await repo.write(
+    "skills/demo/references/" + filename,
+    "# Overview\n",
+  );
+  await repo.write("skills/demo/SKILL.md", "# Demo\n");
+  await repo.write(
+    "skills/demo/references/extra.md",
+    "Intro\r# First\rDetails\r## Second\r\nMore",
+  );
+  const args = ["dist-test/src/index.js", "suggest-semantic-split", source];
+  const { stdout } = await execFileAsync(process.execPath, args);
+  const example = stdout.match(/```text\n(\{.*?\})\n```/su);
+  assert.ok(example?.[1]);
+  assert.equal(JSON.parse(example[1]).source, source);
+  assert.match(stdout, /- Outline: ``renma inspect .* --format json``/);
+  const bundle = await execFileAsync(process.execPath, [
+    ...args,
+    "--format",
+    "json",
+  ]);
+  assert.equal(
+    JSON.parse(bundle.stdout).context.siblingFiles[0].preview,
+    "# First\n## Second",
+  );
+});
