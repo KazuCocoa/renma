@@ -1,4 +1,8 @@
 import path from "node:path";
+import {
+  boundedSnippet,
+  normalizeRelativeTarget,
+} from "./executable-dependency-evidence.js";
 
 import type {
   ExecutableDependencyAnalyzer,
@@ -371,25 +375,4 @@ function isStaticRelativeShellPath(value: string): boolean {
     !STATIC_PATH_FORBIDDEN_RE.test(value) &&
     !value.includes("#")
   );
-}
-
-function normalizeRelativeTarget(
-  sourcePath: string,
-  rawSpecifier: string,
-): { path?: string; unsafe: boolean } {
-  const joined = path.posix.join(path.posix.dirname(sourcePath), rawSpecifier);
-  const normalized = path.posix.normalize(joined);
-  if (
-    normalized === ".." ||
-    normalized.startsWith("../") ||
-    path.posix.isAbsolute(normalized)
-  ) {
-    return { unsafe: true };
-  }
-  return { path: normalized, unsafe: false };
-}
-
-function boundedSnippet(value: string): string {
-  const normalized = value.replace(/\s+/gu, " ").trim();
-  return normalized.length <= 240 ? normalized : `${normalized.slice(0, 239)}…`;
 }

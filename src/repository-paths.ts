@@ -1,5 +1,4 @@
 import { compareUtf16CodeUnits } from "./canonical-json.js";
-import path from "node:path";
 import {
   classifyRepositorySkillPath,
   isExcluded,
@@ -15,7 +14,10 @@ import {
 import type { Artifact } from "./types/artifact.js";
 import type { ParsedDocument } from "./types/metadata.js";
 import type { ScanConfig } from "./types/configuration.js";
-import { safeRepositoryPath } from "./repository-boundary.js";
+import {
+  normalizeRepositoryPath,
+  safeRepositoryPath,
+} from "./repository-boundary.js";
 import type { ExecutableDependencyCandidate } from "./executable-dependency-analyzer.js";
 
 export type RepositoryPathState =
@@ -183,22 +185,6 @@ function helperCommandPathCandidates(documents: ParsedDocument[]): string[] {
         : undefined,
     )
     .filter((candidate): candidate is string => candidate !== undefined);
-}
-
-function normalizeRepositoryPath(value: string): string | undefined {
-  const normalized = value.replace(/\\/g, "/").replace(/^\.\//, "");
-
-  if (
-    !normalized ||
-    path.posix.isAbsolute(normalized) ||
-    normalized === ".." ||
-    normalized.startsWith("../") ||
-    normalized.split("/").includes("..")
-  ) {
-    return undefined;
-  }
-
-  return normalized;
 }
 
 async function repositoryPathExists(

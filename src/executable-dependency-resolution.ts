@@ -5,7 +5,10 @@ import type {
   ExecutableDependencyRelation,
 } from "./executable-dependency-analyzer.js";
 import { executableDependencyCandidateOccurrenceKey } from "./executable-dependency-analyzer.js";
-import type { ExecutableSurfaceScope } from "./executable-surface-inventory.js";
+import type {
+  ExecutableSurfaceInvocation,
+  ExecutableSurfaceScope,
+} from "./executable-surface-inventory.js";
 import type { RepositoryPathState } from "./repository-paths.js";
 
 export type ExecutableSurfaceDependencyResolution =
@@ -86,23 +89,26 @@ export function resolveExecutableDependencies(
 export function canonicalExecutableDependencyGraphEdges(
   dependencies: readonly ExecutableSurfaceDependency[],
 ): ExecutableDependencyGraphEdge[] {
+  return canonicalExecutableGraphEdges(dependencies);
+}
+
+/** Count each resolved source/target pair once, independent of declaration order. */
+export function canonicalExecutableGraphEdges(
+  declarations: readonly (
+    ExecutableSurfaceDependency | ExecutableSurfaceInvocation
+  )[],
+): ExecutableDependencyGraphEdge[] {
   const uniqueEdges = new Map<string, ExecutableDependencyGraphEdge>();
-  for (const dependency of dependencies) {
+  for (const { sourcePath, normalizedTarget, resolution } of declarations) {
     if (
-      (dependency.resolution !== "resolved" &&
-        dependency.resolution !== "noncanonical") ||
-      !dependency.normalizedTarget
-    ) {
+      (resolution !== "resolved" && resolution !== "noncanonical") ||
+      !normalizedTarget
+    )
       continue;
-    }
-    const edge = {
-      sourcePath: dependency.sourcePath,
-      normalizedTarget: dependency.normalizedTarget,
-    };
-    uniqueEdges.set(
-      JSON.stringify([edge.sourcePath, edge.normalizedTarget]),
-      edge,
-    );
+    uniqueEdges.set(JSON.stringify([sourcePath, normalizedTarget]), {
+      sourcePath,
+      normalizedTarget,
+    });
   }
   return [...uniqueEdges.values()].sort(
     (left, right) =>

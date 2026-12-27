@@ -157,6 +157,7 @@ const TOP_LEVEL_MODULE_LAYERS: ReadonlyMap<string, LayerClassification> =
         "context-lens.ts",
         "discovery.ts",
         "executable-dependency-analyzer.ts",
+        "executable-dependency-evidence.ts",
         "executable-dependency-js-ts.ts",
         "executable-dependency-python.ts",
         "executable-dependency-shell.ts",

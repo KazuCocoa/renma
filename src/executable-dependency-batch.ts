@@ -1,11 +1,15 @@
+import { BATCH_HELPER_EXTENSION } from "./executable-path-contract.js";
 import path from "node:path";
+import {
+  boundedSnippet,
+  normalizeRelativeTarget,
+} from "./executable-dependency-evidence.js";
 
 import type {
   ExecutableDependencyAnalyzer,
   ExecutableDependencyCandidate,
 } from "./executable-dependency-analyzer.js";
 
-const TARGET_EXTENSION = /\.(?:bat|cmd)$/iu;
 const STATIC_PATH_FORBIDDEN_RE = /[\0\r\n^%!*?\[\]{}()#|;&<>:]/u;
 const SCRIPT_DIRECTORY_ANCHOR = "%~dp0";
 
@@ -196,38 +200,17 @@ function normalizeBatchTarget(
   sourcePath: string,
   value: string,
 ): { path?: string; unsafe: boolean } | undefined {
-  let repositoryRelative: string;
-  if (hasBatchScriptDirectoryAnchor(value)) {
-    const suffix = value.slice(SCRIPT_DIRECTORY_ANCHOR.length);
-    if (!suffix || !isStaticBatchPath(suffix)) return undefined;
-    repositoryRelative = path.posix.join(
-      path.posix.dirname(sourcePath),
-      suffix.replace(/\\/gu, "/"),
-    );
-  } else {
-    const normalizedSeparators = value.replace(/\\/gu, "/");
-    if (
-      (!normalizedSeparators.startsWith("./") &&
-        !normalizedSeparators.startsWith("../")) ||
-      !isStaticBatchPath(value)
-    ) {
-      return undefined;
-    }
-    repositoryRelative = path.posix.join(
-      path.posix.dirname(sourcePath),
-      normalizedSeparators,
-    );
-  }
-  if (!TARGET_EXTENSION.test(value)) return undefined;
-  const normalized = path.posix.normalize(repositoryRelative);
-  if (
-    normalized === ".." ||
-    normalized.startsWith("../") ||
-    path.posix.isAbsolute(normalized)
-  ) {
-    return { unsafe: true };
-  }
-  return { path: normalized, unsafe: false };
+  if (!BATCH_HELPER_EXTENSION.test(value)) return undefined;
+  const anchored = hasBatchScriptDirectoryAnchor(value);
+
+  const relative = anchored
+    ? value.slice(SCRIPT_DIRECTORY_ANCHOR.length)
+    : value;
+  if (!isStaticBatchPath(relative)) return undefined;
+  const target = relative.replace(/\\/gu, "/");
+  if (!anchored && !target.startsWith("./") && !target.startsWith("../"))
+    return undefined;
+  return normalizeRelativeTarget(sourcePath, target);
 }
 
 function hasBatchScriptDirectoryAnchor(value: string): boolean {
@@ -239,9 +222,4 @@ function hasBatchScriptDirectoryAnchor(value: string): boolean {
 
 function isStaticBatchPath(value: string): boolean {
   return value.length > 0 && !STATIC_PATH_FORBIDDEN_RE.test(value);
-}
-
-function boundedSnippet(value: string): string {
-  const normalized = value.replace(/\s+/gu, " ").trim();
-  return normalized.length <= 240 ? normalized : `${normalized.slice(0, 239)}…`;
 }
