@@ -33,7 +33,7 @@ import type { Diagnostic, Finding } from "./types/diagnostics.js";
 import type { SuppressionConfig } from "./types/diagnostics.js";
 import type { ScanResult } from "./types/scan-result.js";
 
-interface ScanBuilderOptions {
+export interface ScanBuilderOptions {
   evaluationDate?: Date | string;
   /** Optional projections may reuse scan evidence without preparing Discovery. */
   includeSkillDiscoveryDiagnostics?: boolean;
