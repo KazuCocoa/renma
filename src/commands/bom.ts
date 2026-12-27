@@ -1,3 +1,5 @@
+import { securitySummaryLines } from "../renderers/security-summary.js";
+import { stableAssets, compareEdgesWithSource } from "../graph-order.js";
 import { compareUtf16CodeUnits } from "../canonical-json.js";
 import packageJson from "../../package.json" with { type: "json" };
 import { graphFromRepositorySnapshot } from "./graph.js";
@@ -223,7 +225,9 @@ export function buildBomReport(
       suppressedFindings: scanResult.suppressedFindings,
     },
   );
-  const dependencies = stableEdges(graphReport.edges).map(toBomDependency);
+  const dependencies = graphReport.edges
+    .toSorted(compareEdgesWithSource)
+    .map(toBomDependency);
   const diagnostics = stableDiagnostics(
     dedupeDiagnostics([
       ...repositoryDiagnosticsWithoutSkillDiscovery(snapshot),
@@ -405,13 +409,7 @@ export function formatBomMarkdown(report: BomReport): string {
         )} | ${escapeTableCell(check.severity)} | ${escapeTableCell(check.summary)} |`,
     ),
     "",
-    "## Security Posture",
-    "",
-    ...formatSecurityPostureMarkdown(report.securityPosture),
-    "",
-    "## Security Policy Inventory",
-    "",
-    ...formatSecurityPolicyInventoryMarkdown(report.securityPolicyInventory),
+    ...securitySummaryLines(report, "bom"),
     "",
     "## Executable Surface Inventory",
     "",
@@ -548,28 +546,6 @@ function toAssetDependent(dependency: BomDependency): BomAssetDependent {
   };
 }
 
-function stableAssets(assets: Asset[]): Asset[] {
-  return [...assets].sort(
-    (left, right) =>
-      compareUtf16CodeUnits(left.kind, right.kind) ||
-      compareUtf16CodeUnits(left.sourcePath, right.sourcePath) ||
-      compareUtf16CodeUnits(left.id, right.id),
-  );
-}
-
-function stableEdges(edges: GraphEdge[]): GraphEdge[] {
-  return [...edges].sort(compareEdges);
-}
-
-function compareEdges(left: GraphEdge, right: GraphEdge): number {
-  return (
-    compareUtf16CodeUnits(left.from, right.from) ||
-    compareUtf16CodeUnits(left.kind, right.kind) ||
-    compareUtf16CodeUnits(left.to, right.to) ||
-    compareUtf16CodeUnits(left.sourcePath, right.sourcePath)
-  );
-}
-
 function stableDiagnostics(diagnostics: Diagnostic[]): Diagnostic[] {
   return [...diagnostics].sort(compareDiagnostics);
 }
@@ -688,85 +664,6 @@ function diagnosticSeverityOrder(severity: Diagnostic["severity"]): number {
   if (severity === "error") return 0;
   if (severity === "warning") return 1;
   return 2;
-}
-
-function formatSecurityPostureMarkdown(
-  securityPosture: SecurityPostureSummary,
-): string[] {
-  const lines = [
-    "| Metric | Value |",
-    "| --- | ---: |",
-    `| Security findings | ${securityPosture.totalSecurityFindings} |`,
-    `| Violations | ${securityPosture.riskClasses.violation} |`,
-    `| Suspicious | ${securityPosture.riskClasses.suspicious} |`,
-    `| Advisory | ${securityPosture.riskClasses.advisory} |`,
-    `| Unclassified security findings | ${securityPosture.riskClasses.unclassified} |`,
-    `| High/critical security findings | ${securityPosture.highOrCritical} |`,
-  ];
-
-  if (securityPosture.totalSecurityFindings === 0) {
-    lines.push("", "No security findings were reported by readiness evidence.");
-    return lines;
-  }
-
-  if (securityPosture.topFindingIds.length > 0) {
-    lines.push(
-      "",
-      "### Top security findings",
-      "",
-      ...securityPosture.topFindingIds.map(
-        (finding) =>
-          `- ${finding.id}: ${finding.count} [${finding.riskClass ?? "unclassified"}, ${finding.maxSeverity}]`,
-      ),
-    );
-  }
-
-  return lines;
-}
-
-function formatSecurityPolicyInventoryMarkdown(
-  inventory: SecurityPolicyInventorySummary,
-): string[] {
-  return [
-    "| Metric | Value |",
-    "| --- | ---: |",
-    `| Policy assets | ${inventory.totalPolicyAssets} |`,
-    `| Assets with local policy metadata | ${inventory.assetsWithLocalPolicyMetadata} |`,
-    `| Assets with inherited policy | ${inventory.assetsWithInheritedPolicy} |`,
-    `| Assets with effective policy | ${inventory.assetsWithEffectivePolicy} |`,
-    `| Assets without effective policy | ${inventory.assetsWithoutEffectivePolicy} |`,
-    `| Effective policy from local metadata | ${inventory.policySources.local} |`,
-    `| Effective policy from security profiles | ${inventory.policySources.security_profile} |`,
-    `| Effective policy from repository config | ${inventory.policySources.repository_config} |`,
-    `| Effective policy from owning Skills | ${inventory.policySources.owning_skill} |`,
-    `| Effective policy from owning Contexts/Lenses | ${inventory.policySources.owning_asset} |`,
-    `| Network allowed | ${inventory.networkAllowed.true} |`,
-    `| Network denied | ${inventory.networkAllowed.false} |`,
-    `| Network unspecified | ${inventory.networkAllowed.unspecified} |`,
-    ...(inventory.externalUploadGovernance
-      ? [
-          `| Upload denied | ${inventory.externalUploadGovernance.denied} |`,
-          `| Upload allowed; approval required | ${inventory.externalUploadGovernance.allowedApprovalRequired} |`,
-          `| Upload allowed; approval not required | ${inventory.externalUploadGovernance.allowedNoApprovalRequired} |`,
-          `| Upload allowed; approval requirement unspecified | ${inventory.externalUploadGovernance.allowedApprovalUnspecified} |`,
-          `| Upload permission unspecified | ${inventory.externalUploadGovernance.unspecified} |`,
-        ]
-      : [
-          `| Upload allowed | ${inventory.externalUploadAllowed.true} |`,
-          `| Upload denied | ${inventory.externalUploadAllowed.false} |`,
-          `| Upload unspecified | ${inventory.externalUploadAllowed.unspecified} |`,
-        ]),
-    `| Secrets allowed | ${inventory.secretsAllowed.true} |`,
-    `| Secrets denied | ${inventory.secretsAllowed.false} |`,
-    `| Secrets unspecified | ${inventory.secretsAllowed.unspecified} |`,
-    `| Human approval required | ${inventory.humanApprovalRequired.true} |`,
-    `| Referenced security profiles | ${inventory.securityProfiles.referenced} |`,
-    `| Missing security profiles | ${inventory.securityProfiles.missing} |`,
-    `| Cyclic security profiles | ${inventory.securityProfiles.cyclic} |`,
-    `| Approved network destinations | ${inventory.approvedNetworkDestinationCount} |`,
-    `| Approved upload destinations | ${inventory.approvedUploadDestinationCount} |`,
-    `| Forbidden inputs | ${inventory.forbiddenInputCount} |`,
-  ];
 }
 
 function formatExecutableSurfaceInventoryMarkdown(

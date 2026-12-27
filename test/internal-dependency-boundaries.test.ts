@@ -201,6 +201,7 @@ const TOP_LEVEL_MODULE_LAYERS: ReadonlyMap<string, LayerClassification> =
       "scan-boundary-diff.ts",
       "scanner.ts",
       "security-diagnostics.ts",
+      "graph-order.ts",
       "graph-report.ts",
       "readiness-report.ts",
       "security-diff.ts",
