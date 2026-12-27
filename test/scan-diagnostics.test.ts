@@ -8,6 +8,7 @@ import {
   createReviewBundles,
 } from "../src/scan-diagnostics.js";
 import {
+  catalogVerificationSteps,
   mustNotChange,
   mustPreserve,
   allowedChange,
@@ -22,6 +23,21 @@ import type {
   Finding,
   ReviewBundle,
 } from "../src/types/diagnostics.js";
+
+test("catalog verification keeps structured commands and plain checks in order", () => {
+  const step = { text: "Run checks.", command: "npm test", expected: "Pass" };
+  const steps = catalogVerificationSteps("Review output.", step);
+  assert.deepEqual(steps, [
+    { text: "Run renma scan.", command: "renma scan" },
+    {
+      text: "Run renma catalog.",
+      command: "renma catalog",
+      expected: "Catalog output resolves relevant assets and dependencies.",
+    },
+    { text: "Review output." },
+    step,
+  ]);
+});
 
 test("repair constraints preserve exact text and can be edited independently", () => {
   for (const [create, kind] of [

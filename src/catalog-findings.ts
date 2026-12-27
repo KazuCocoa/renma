@@ -3,7 +3,7 @@ import {
   mustPreserve,
   catalogVerificationSteps,
   copyFindingGuidance,
-  scanVerificationStep,
+  scanVerificationSteps,
 } from "./finding-guidance.js";
 import {
   DIAGNOSTIC_IDS,
@@ -46,12 +46,9 @@ const STATUS_FINDING = {
       "Keep lifecycle status separate from provenance, delegation, or replacement relationships.",
     ),
   ],
-  verificationSteps: [
-    ...catalogVerificationSteps(),
-    {
-      text: "Run any project-specific validation checks that apply to this repository.",
-    },
-  ],
+  verificationSteps: catalogVerificationSteps(
+    "Run any project-specific validation checks that apply to this repository.",
+  ),
   llmHint:
     "Replace invalid lifecycle status values with supported values. If a file was replaced by a shared context asset, consider a deprecated lifecycle status plus a separate supersession reference. Skills use metadata.renma.status and metadata.renma.superseded-by; non-Skills keep status and superseded_by. Pre-0.16 Skill fields are migration input only.",
 } as const;
@@ -70,10 +67,9 @@ const FRESHNESS_FINDING = {
     mustNotChange("Do not create prompt packages."),
     mustNotChange("Do not silently rewrite metadata during scan."),
   ],
-  verificationSteps: [
-    ...catalogVerificationSteps(),
-    { text: "Confirm freshness metadata reflects human review." },
-  ],
+  verificationSteps: catalogVerificationSteps(
+    "Confirm freshness metadata reflects human review.",
+  ),
   llmHint:
     "Repair only the explicit freshness metadata fields. Do not add modified_at or infer review freshness from Git history.",
 } as const;
@@ -98,12 +94,9 @@ const METADATA_BUDGET_FINDING = {
       "Keep metadata useful for deterministic cataloging, graph checks, readiness checks, and security diagnostics.",
     ),
   ],
-  verificationSteps: [
-    ...catalogVerificationSteps(),
-    {
-      text: "Confirm the frontmatter is shorter and detailed guidance remains preserved outside metadata.",
-    },
-  ],
+  verificationSteps: catalogVerificationSteps(
+    "Confirm the frontmatter is shorter and detailed guidance remains preserved outside metadata.",
+  ),
   llmHint:
     "Shorten metadata without losing knowledge: keep concise routing/index fields in frontmatter, move long prose into body sections or referenced context assets, and preserve existing references.",
 } as const;
@@ -127,12 +120,9 @@ const USAGE_BOUNDARY_FINDING = {
       "Keep metadata compact and preserve detailed guidance outside frontmatter.",
     ),
   ],
-  verificationSteps: [
-    ...catalogVerificationSteps(),
-    {
-      text: "Confirm shared context assets declare compact positive and negative usage boundaries.",
-    },
-  ],
+  verificationSteps: catalogVerificationSteps(
+    "Confirm shared context assets declare compact positive and negative usage boundaries.",
+  ),
   llmHint:
     "Ask the asset owner for concise positive and negative usage boundaries. Do not invent domain exclusions, owners, policies, or runtime routing behavior.",
 } as const;
@@ -152,12 +142,9 @@ const GENERIC_CATALOG_FINDING = {
     mustNotChange("Do not create prompt packages."),
     mustNotChange("Do not silently rewrite metadata during scan."),
   ],
-  verificationSteps: [
-    ...catalogVerificationSteps(),
-    {
-      text: "Run any project-specific validation checks that apply to this repository.",
-    },
-  ],
+  verificationSteps: catalogVerificationSteps(
+    "Run any project-specific validation checks that apply to this repository.",
+  ),
   llmHint:
     "Add or correct asset governance metadata using the repository's existing frontmatter style, then rerun scan and catalog.",
 } as const satisfies CatalogFindingDefinition;
@@ -197,12 +184,9 @@ const CATALOG_FINDING_DEFINITION_LIST = [
       mustNotChange("Do not broaden the exact non-Skill delimiter contract."),
       mustNotChange("Do not guess which duplicate declaration was intended."),
     ],
-    verificationSteps: [
-      scanVerificationStep(),
-      {
-        text: "Confirm the frontmatter parses as one YAML mapping without duplicate operational keys.",
-      },
-    ],
+    verificationSteps: scanVerificationSteps(
+      "Confirm the frontmatter parses as one YAML mapping without duplicate operational keys.",
+    ),
     llmHint:
       "Repair the YAML structure or duplicate declaration only after preserving and confirming the intended metadata value.",
   },

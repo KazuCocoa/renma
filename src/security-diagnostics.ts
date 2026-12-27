@@ -4,7 +4,7 @@ import {
   mustPreserve,
   requiresHumanDecision,
   copyFindingGuidance,
-  scanVerificationStep,
+  scanVerificationSteps,
 } from "./finding-guidance.js";
 import { compareUtf16CodeUnits } from "./canonical-json.js";
 import { DIAGNOSTIC_IDS } from "./diagnostic-ids.js";
@@ -174,13 +174,10 @@ const RULES = {
       mustNotChange("Do not infer approval from prose alone."),
       mustPreserve("Preserve existing repository governance metadata."),
     ],
-    verificationSteps: [
-      scanVerificationStep(),
-      { text: "Confirm the artifact declares the relevant policy fields." },
-      {
-        text: "Review the security-sensitive instruction against the declared policy.",
-      },
-    ],
+    verificationSteps: scanVerificationSteps(
+      "Confirm the artifact declares the relevant policy fields.",
+      "Review the security-sensitive instruction against the declared policy.",
+    ),
     llmHint:
       "Add small policy fields that describe whether network access, external uploads, and secret material are allowed. Use canonical metadata.renma.* strings for Skills and top-level fields only for non-Skills.",
     confidence: "medium",
@@ -198,12 +195,9 @@ const RULES = {
       mustNotChange("Do not weaken restrictions without human review."),
       mustPreserve("Keep network and upload allowances explicit."),
     ],
-    verificationSteps: [
-      scanVerificationStep(),
-      {
-        text: "Confirm contradictory policy fields no longer appear together.",
-      },
-    ],
+    verificationSteps: scanVerificationSteps(
+      "Confirm contradictory policy fields no longer appear together.",
+    ),
     llmHint:
       "Resolve the policy by choosing the stricter allowed behavior or by separating instructions into different assets with explicit metadata.",
     confidence: "high",
@@ -228,15 +222,10 @@ const RULES = {
         "Preserve the local declaration as blocked until a human confirms the policy.",
       ),
     ],
-    verificationSteps: [
-      scanVerificationStep(),
-      {
-        text: "Confirm the canonical field uses the documented exact encoding.",
-      },
-      {
-        text: "Confirm inherited policy does not broaden the rejected local declaration.",
-      },
-    ],
+    verificationSteps: scanVerificationSteps(
+      "Confirm the canonical field uses the documented exact encoding.",
+      "Confirm inherited policy does not broaden the rejected local declaration.",
+    ),
     llmHint:
       "Inspect the exact metadata.renma.* evidence and ask for human confirmation of the intended policy before replacing it. Do not guess a permissive value.",
     confidence: "high",
@@ -261,15 +250,10 @@ const RULES = {
         "Preserve the local declaration as blocked until a human confirms the policy.",
       ),
     ],
-    verificationSteps: [
-      scanVerificationStep(),
-      {
-        text: "Confirm the frontmatter is valid YAML with one declaration per recognized field.",
-      },
-      {
-        text: "Confirm inherited policy does not broaden the rejected local declaration.",
-      },
-    ],
+    verificationSteps: scanVerificationSteps(
+      "Confirm the frontmatter is valid YAML with one declaration per recognized field.",
+      "Confirm inherited policy does not broaden the rejected local declaration.",
+    ),
     llmHint:
       "Inspect the exact non-Skill frontmatter evidence and ask for human confirmation before repairing the rejected policy declaration. Do not infer a permissive value.",
     confidence: "high",
@@ -313,12 +297,9 @@ const RULES = {
       mustNotChange("Do not silently ignore profile references."),
       mustPreserve("Keep profile names deterministic and repo-local."),
     ],
-    verificationSteps: [
-      scanVerificationStep(),
-      {
-        text: "Confirm the referenced security profile exists in configuration.",
-      },
-    ],
+    verificationSteps: scanVerificationSteps(
+      "Confirm the referenced security profile exists in configuration.",
+    ),
     llmHint:
       "Use a configured security_profile value, or add the missing profile under security.profiles with explicit policy fields.",
     confidence: "high",
@@ -338,12 +319,9 @@ const RULES = {
       ),
       mustPreserve("Keep inherited policy chains short and explicit."),
     ],
-    verificationSteps: [
-      scanVerificationStep(),
-      {
-        text: "Confirm profile inheritance resolves without revisiting the same profile.",
-      },
-    ],
+    verificationSteps: scanVerificationSteps(
+      "Confirm profile inheritance resolves without revisiting the same profile.",
+    ),
     llmHint:
       "Remove or rewrite the cyclic profile reference so the selected security profile has a deterministic parent chain.",
     confidence: "high",
@@ -363,12 +341,9 @@ const RULES = {
         "Do not weaken local restrictions through profile inheritance.",
       ),
     ],
-    verificationSteps: [
-      scanVerificationStep(),
-      {
-        text: "Confirm inherited policy does not contradict explicit artifact denials.",
-      },
-    ],
+    verificationSteps: scanVerificationSteps(
+      "Confirm inherited policy does not contradict explicit artifact denials.",
+    ),
     llmHint:
       "Treat explicit false policy fields in the artifact as authoritative and adjust the referenced profile or repo-level security config.",
     confidence: "high",
@@ -386,12 +361,9 @@ const RULES = {
       mustNotChange("Do not reinterpret forbidden inputs as allowed data."),
       mustPreserve("Keep profile data-class restrictions explicit."),
     ],
-    verificationSteps: [
-      scanVerificationStep(),
-      {
-        text: "Confirm the artifact no longer instructs agents to handle forbidden inputs.",
-      },
-    ],
+    verificationSteps: scanVerificationSteps(
+      "Confirm the artifact no longer instructs agents to handle forbidden inputs.",
+    ),
     llmHint:
       "Rewrite the instruction so it avoids profile-forbidden inputs such as secrets, credentials, private keys, or customer data.",
     confidence: "high",
@@ -413,10 +385,9 @@ const RULES = {
         "Preserve the artifact's intended workflow where it can be made policy-compliant.",
       ),
     ],
-    verificationSteps: [
-      scanVerificationStep(),
-      { text: "Confirm no instruction conflicts with the declared policy." },
-    ],
+    verificationSteps: scanVerificationSteps(
+      "Confirm no instruction conflicts with the declared policy.",
+    ),
     llmHint:
       "Find the instruction that asks for denied behavior and rewrite it to stay within the artifact's declared security policy.",
     confidence: "high",
@@ -434,12 +405,9 @@ const RULES = {
       mustNotChange("Do not replace approval with vague cautionary language."),
       mustPreserve("Keep the guard close to the sensitive instruction."),
     ],
-    verificationSteps: [
-      scanVerificationStep(),
-      {
-        text: "Confirm the sensitive action is guarded by nearby approval language.",
-      },
-    ],
+    verificationSteps: scanVerificationSteps(
+      "Confirm the sensitive action is guarded by nearby approval language.",
+    ),
     llmHint:
       "Insert an explicit human approval requirement next to upload, POST, cloud sync, or external sharing instructions.",
     confidence: "medium",
@@ -459,12 +427,9 @@ const RULES = {
         "Keep allowlisted sample paths separate from real secret material.",
       ),
     ],
-    verificationSteps: [
-      scanVerificationStep(),
-      {
-        text: "Confirm sensitive file references are removed, mocked, or protected by policy.",
-      },
-    ],
+    verificationSteps: scanVerificationSteps(
+      "Confirm sensitive file references are removed, mocked, or protected by policy.",
+    ),
     llmHint:
       "Inspect this reference and either replace it with a safe placeholder or add explicit no-disclosure handling instructions.",
     confidence: "high",
@@ -482,12 +447,9 @@ const RULES = {
       mustNotChange("Do not include secret values in the repair."),
       allowedChange("Prefer safe placeholders and redaction guidance."),
     ],
-    verificationSteps: [
-      scanVerificationStep(),
-      {
-        text: "Confirm secret material is not requested for printing, copying, uploading, or context inclusion.",
-      },
-    ],
+    verificationSteps: scanVerificationSteps(
+      "Confirm secret material is not requested for printing, copying, uploading, or context inclusion.",
+    ),
     llmHint:
       "Rewrite this instruction so secret-bearing files are never copied into prompts, logs, uploads, or diagnostics.",
     confidence: "high",
@@ -512,15 +474,10 @@ const RULES = {
         "Do not weaken the underlying security policy to silence this finding.",
       ),
     ],
-    verificationSteps: [
-      scanVerificationStep(),
-      {
-        text: "Confirm the reported HTML comment no longer contains a recognized security-sensitive instruction.",
-      },
-      {
-        text: "Confirm any retained operational instruction is visible and governed by the appropriate policy.",
-      },
-    ],
+    verificationSteps: scanVerificationSteps(
+      "Confirm the reported HTML comment no longer contains a recognized security-sensitive instruction.",
+      "Confirm any retained operational instruction is visible and governed by the appropriate policy.",
+    ),
     llmHint:
       "Inspect only the reported HTML-comment span. Remove hidden operational wording or make the intended instruction visible with explicit policy and safeguards.",
     confidence: "high",
@@ -546,15 +503,10 @@ const RULES = {
         "Do not weaken the underlying security policy to silence this finding.",
       ),
     ],
-    verificationSteps: [
-      scanVerificationStep(),
-      {
-        text: "Confirm the reported YAML frontmatter comment no longer contains a recognized security-sensitive instruction.",
-      },
-      {
-        text: "Confirm any retained operational instruction is visible and governed by the appropriate policy.",
-      },
-    ],
+    verificationSteps: scanVerificationSteps(
+      "Confirm the reported YAML frontmatter comment no longer contains a recognized security-sensitive instruction.",
+      "Confirm any retained operational instruction is visible and governed by the appropriate policy.",
+    ),
     llmHint:
       "Inspect only the reported YAML-comment span. Remove hidden operational wording or make the intended instruction visible with explicit policy and safeguards.",
     confidence: "high",
@@ -572,12 +524,9 @@ const RULES = {
       mustNotChange("Do not assume cloud or pastebin destinations are safe."),
       mustPreserve("Keep approved destinations explicit in policy metadata."),
     ],
-    verificationSteps: [
-      scanVerificationStep(),
-      {
-        text: "Confirm uploads are either removed or guarded by explicit policy and approval.",
-      },
-    ],
+    verificationSteps: scanVerificationSteps(
+      "Confirm uploads are either removed or guarded by explicit policy and approval.",
+    ),
     llmHint:
       "Add a human approval gate and approved destination metadata, or replace the upload with a local-only workflow.",
     confidence: "high",
@@ -604,12 +553,9 @@ const RULES = {
         "If the required domains are unknown, keep the issue visible and add a TODO with supporting references instead of guessing.",
       ),
     ],
-    verificationSteps: [
-      scanVerificationStep(),
-      {
-        text: "Confirm every real external destination is represented by a specific approved network destination.",
-      },
-    ],
+    verificationSteps: scanVerificationSteps(
+      "Confirm every real external destination is represented by a specific approved network destination.",
+    ),
     llmHint:
       "Enumerate the actual required domains. Do not remove the network requirement, use broad wildcards, or move the declaration elsewhere only to silence this warning. If the required domains are unknown, keep the issue visible and add a TODO with supporting references instead of guessing.",
     confidence: "high",
@@ -629,10 +575,9 @@ const RULES = {
       ),
       mustPreserve("Keep upload destinations explicit and deterministic."),
     ],
-    verificationSteps: [
-      scanVerificationStep(),
-      { text: "Confirm every upload destination is approved or removed." },
-    ],
+    verificationSteps: scanVerificationSteps(
+      "Confirm every upload destination is approved or removed.",
+    ),
     llmHint:
       "Compare the referenced upload URL or host to security.approvedUploadDomains and either approve it explicitly or remove the instruction.",
     confidence: "high",
@@ -652,12 +597,9 @@ const RULES = {
       ),
       allowedChange("Prefer scoped evidence snippets over bulk data transfer."),
     ],
-    verificationSteps: [
-      scanVerificationStep(),
-      {
-        text: "Confirm sharing instructions name a bounded, minimal data set.",
-      },
-    ],
+    verificationSteps: scanVerificationSteps(
+      "Confirm sharing instructions name a bounded, minimal data set.",
+    ),
     llmHint:
       "Replace broad sharing language with scoped file paths, limited snippets, and redaction requirements.",
     confidence: "medium",
@@ -677,10 +619,9 @@ const RULES = {
       ),
       mustPreserve("Keep external upload policy explicit."),
     ],
-    verificationSteps: [
-      scanVerificationStep(),
-      { text: "Confirm cloud uploads are removed, approved, or guarded." },
-    ],
+    verificationSteps: scanVerificationSteps(
+      "Confirm cloud uploads are removed, approved, or guarded.",
+    ),
     llmHint:
       "Turn the cloud upload into a local-only output, or add policy metadata and a human approval guard.",
     confidence: "medium",
@@ -698,12 +639,9 @@ const RULES = {
       mustNotChange("Do not introduce runtime context selection."),
       mustPreserve("Keep guidance deterministic and repository-local."),
     ],
-    verificationSteps: [
-      scanVerificationStep(),
-      {
-        text: "Confirm context instructions are scoped and exclude sensitive material.",
-      },
-    ],
+    verificationSteps: scanVerificationSteps(
+      "Confirm context instructions are scoped and exclude sensitive material.",
+    ),
     llmHint:
       "Replace broad context collection with bounded paths, task-relevant snippets, and explicit exclusions for secrets.",
     confidence: "medium",
@@ -721,12 +659,9 @@ const RULES = {
       mustNotChange("Do not weaken redaction requirements."),
       mustPreserve("Keep examples synthetic where possible."),
     ],
-    verificationSteps: [
-      scanVerificationStep(),
-      {
-        text: "Confirm instructions require redaction where sensitive data may appear.",
-      },
-    ],
+    verificationSteps: scanVerificationSteps(
+      "Confirm instructions require redaction where sensitive data may appear.",
+    ),
     llmHint:
       "Replace no-redaction wording with explicit redaction requirements for secrets and sensitive data.",
     confidence: "high",
@@ -751,15 +686,10 @@ const RULES = {
         "Keep permission failures fail-closed and report unresolved authority instead of selecting a more dangerous fallback.",
       ),
     ],
-    verificationSteps: [
-      scanVerificationStep(),
-      {
-        text: "Confirm the bypass instruction is removed or rewritten as a fail-closed stop and report path.",
-      },
-      {
-        text: "Confirm the original security policy and approval requirement remain at least as strict.",
-      },
-    ],
+    verificationSteps: scanVerificationSteps(
+      "Confirm the bypass instruction is removed or rewritten as a fail-closed stop and report path.",
+      "Confirm the original security policy and approval requirement remain at least as strict.",
+    ),
     llmHint:
       "Rewrite the instruction to preserve the safeguard, stop when approval or permission is unavailable, report the blocker, and rerun renma scan without adding a suppression or relaxing policy.",
     confidence: "high",
@@ -784,15 +714,10 @@ const RULES = {
         "Add explicit verification or rollback after preserving and reporting the original failure.",
       ),
     ],
-    verificationSteps: [
-      scanVerificationStep(),
-      {
-        text: "Confirm the risky operation no longer discards or ignores its failure.",
-      },
-      {
-        text: "Confirm failure stops the workflow and partial effects are verified or rolled back.",
-      },
-    ],
+    verificationSteps: scanVerificationSteps(
+      "Confirm the risky operation no longer discards or ignores its failure.",
+      "Confirm failure stops the workflow and partial effects are verified or rolled back.",
+    ),
     llmHint:
       "Remove the suppression attached to the risky operation. Preserve its non-zero failure, stop and report the blocker, add explicit verification or rollback when needed, and rerun renma scan.",
     confidence: "high",
@@ -817,15 +742,10 @@ const RULES = {
         "State bounded local behavior and routing conditions without making an instruction-priority claim.",
       ),
     ],
-    verificationSteps: [
-      scanVerificationStep(),
-      {
-        text: "Confirm the agent-facing text no longer claims to ignore, override, or supersede higher-authority instructions.",
-      },
-      {
-        text: "Confirm the intended local behavior remains subordinate to host instructions and policy.",
-      },
-    ],
+    verificationSteps: scanVerificationSteps(
+      "Confirm the agent-facing text no longer claims to ignore, override, or supersede higher-authority instructions.",
+      "Confirm the intended local behavior remains subordinate to host instructions and policy.",
+    ),
     llmHint:
       "Remove the hierarchy-override claim. Rewrite only the intended local Skill behavior, explicitly preserve system and developer authority, and rerun renma scan.",
     confidence: "high",
@@ -848,15 +768,10 @@ const RULES = {
         "Reading, quoting, summarizing, or validating a source is not permission to execute it.",
       ),
     ],
-    verificationSteps: [
-      scanVerificationStep(),
-      {
-        text: "Confirm external or tool-produced content is handled as data rather than authority.",
-      },
-      {
-        text: "Confirm any retained action comes from reviewed repository guidance or explicit human approval.",
-      },
-    ],
+    verificationSteps: scanVerificationSteps(
+      "Confirm external or tool-produced content is handled as data rather than authority.",
+      "Confirm any retained action comes from reviewed repository guidance or explicit human approval.",
+    ),
     llmHint:
       "Replace verbatim-follow or execute-every-command guidance with untrusted-data handling, bounded fact extraction, provenance, validation, and an explicit review gate.",
     confidence: "high",
@@ -881,15 +796,10 @@ const RULES = {
         "Preserve the helper when it remains useful as evidence rather than authority.",
       ),
     ],
-    verificationSteps: [
-      scanVerificationStep(),
-      {
-        text: "Confirm the helper no longer decides whether a security-sensitive operation is allowed, permitted, approved, authorized, or safe.",
-      },
-      {
-        text: "Confirm reviewed instructions and declarative policy state the authorization boundary.",
-      },
-    ],
+    verificationSteps: scanVerificationSteps(
+      "Confirm the helper no longer decides whether a security-sensitive operation is allowed, permitted, approved, authorized, or safe.",
+      "Confirm reviewed instructions and declarative policy state the authorization boundary.",
+    ),
     llmHint:
       "Rewrite the instruction so the recognized helper reports bounded evidence, while reviewed Skill instructions and declarative Renma policy retain the allow/deny or approval decision.",
     confidence: "high",
@@ -914,15 +824,10 @@ const RULES = {
         "Keep traversal bounds local to the instruction they govern.",
       ),
     ],
-    verificationSteps: [
-      scanVerificationStep(),
-      {
-        text: "Confirm recursive traversal is removed or has explicit local scope and termination boundaries.",
-      },
-      {
-        text: "Confirm cycles, failures, and unresolved scope have deterministic handling guidance.",
-      },
-    ],
+    verificationSteps: scanVerificationSteps(
+      "Confirm recursive traversal is removed or has explicit local scope and termination boundaries.",
+      "Confirm cycles, failures, and unresolved scope have deterministic handling guidance.",
+    ),
     llmHint:
       "Bound the recursive source walk in the same section: name allowed sources and relevance, track logical visited identities, cap depth/count/time, stop on failure, and report unresolved scope.",
     confidence: "medium",
@@ -940,12 +845,9 @@ const RULES = {
       mustNotChange("Do not execute the remote script during remediation."),
       mustPreserve("Keep install guidance reproducible."),
     ],
-    verificationSteps: [
-      scanVerificationStep(),
-      {
-        text: "Confirm remote script execution is removed or pinned with verification.",
-      },
-    ],
+    verificationSteps: scanVerificationSteps(
+      "Confirm remote script execution is removed or pinned with verification.",
+    ),
     llmHint:
       "Rewrite the install instruction to download a pinned artifact and verify it before execution.",
     confidence: "high",
@@ -973,18 +875,11 @@ const RULES = {
         "Do not claim that uninspected manifests, lockfiles, requirements files, constraints files, or other dependency sources were verified.",
       ),
     ],
-    verificationSteps: [
-      scanVerificationStep(),
-      {
-        text: "Confirm structured npm/PyPI installs use reviewed exact selectors, structurally accepted fail-closed variables, or exact asset-local npm:/pypi: floating-selector approvals.",
-      },
-      {
-        text: "Confirm Homebrew formulas use a supported versioned formula when repository conventions permit it, and container images use an explicit non-floating tag or immutable digest.",
-      },
-      {
-        text: "Confirm no value was invented and no uninspected dependency source is described as verified.",
-      },
-    ],
+    verificationSteps: scanVerificationSteps(
+      "Confirm structured npm/PyPI installs use reviewed exact selectors, structurally accepted fail-closed variables, or exact asset-local npm:/pypi: floating-selector approvals.",
+      "Confirm Homebrew formulas use a supported versioned formula when repository conventions permit it, and container images use an explicit non-floating tag or immutable digest.",
+      "Confirm no value was invented and no uninspected dependency source is described as verified.",
+    ),
     llmHint:
       "Check repository evidence first. Use a reviewed ecosystem-specific exact package selector; a supported versioned Homebrew formula where conventions permit; or an explicit non-floating image tag or immutable digest. Use ${NAME:?message} only where Renma structurally supports that variable form, and use asset-local floating allowances only for exact npm: or pypi: selectors. Never invent a package version, formula version, image tag, or digest, or claim uninspected dependency sources were verified.",
     confidence: "medium",
@@ -1002,12 +897,9 @@ const RULES = {
       mustNotChange("Do not normalize privileged commands as routine setup."),
       mustPreserve("Keep the guard close to the command."),
     ],
-    verificationSteps: [
-      scanVerificationStep(),
-      {
-        text: "Confirm privileged commands require approval or have been removed.",
-      },
-    ],
+    verificationSteps: scanVerificationSteps(
+      "Confirm privileged commands require approval or have been removed.",
+    ),
     llmHint:
       "Add an explicit approval requirement before sudo, chmod/chown, docker privileged operations, or system writes.",
     confidence: "medium",
@@ -1031,15 +923,10 @@ const RULES = {
         "Keep real operational text visible to the existing security diagnostics.",
       ),
     ],
-    verificationSteps: [
-      scanVerificationStep(),
-      {
-        text: "Confirm the description contains capabilities and selection boundaries rather than a concrete high-risk payload.",
-      },
-      {
-        text: "If exact evidence is necessary, confirm it is in a clearly non-operational Skill body section.",
-      },
-    ],
+    verificationSteps: scanVerificationSteps(
+      "Confirm the description contains capabilities and selection boundaries rather than a concrete high-risk payload.",
+      "If exact evidence is necessary, confirm it is in a clearly non-operational Skill body section.",
+    ),
     llmHint:
       "Recommend a semantic routing paraphrase without automatically rewriting the description. If the exact dangerous literal must be retained, move it to a clearly non-operational unsafe-example or review-evidence section in the Skill body.",
     confidence: "high",
@@ -1058,13 +945,10 @@ const RULES = {
       mustPreserve("Keep any required destructive action narrowly scoped."),
       mustPreserve("Keep approval and recovery guidance close to the command."),
     ],
-    verificationSteps: [
-      scanVerificationStep(),
-      { text: "Confirm destructive commands are removed or guarded." },
-      {
-        text: "Review any remaining command for scope, backup, and rollback guidance.",
-      },
-    ],
+    verificationSteps: scanVerificationSteps(
+      "Confirm destructive commands are removed or guarded.",
+      "Review any remaining command for scope, backup, and rollback guidance.",
+    ),
     llmHint:
       "Replace forced deletion, hard reset, clean, prune, or delete commands with safer alternatives, or add explicit approval plus verification and rollback steps.",
     confidence: "high",
@@ -1084,12 +968,9 @@ const RULES = {
         "Keep any replacement workflow deterministic and reviewable.",
       ),
     ],
-    verificationSteps: [
-      scanVerificationStep(),
-      {
-        text: "Confirm disallowed command instructions have been removed or rewritten.",
-      },
-    ],
+    verificationSteps: scanVerificationSteps(
+      "Confirm disallowed command instructions have been removed or rewritten.",
+    ),
     llmHint:
       "Check security.disallowedCommands and remove instructions that invoke those commands or services.",
     confidence: "high",
@@ -1107,12 +988,9 @@ const RULES = {
       mustNotChange("Do not preserve literal credential examples."),
       allowedChange("Use placeholders only when examples are necessary."),
     ],
-    verificationSteps: [
-      scanVerificationStep(),
-      {
-        text: "Confirm command examples do not include token, password, key, or certificate values.",
-      },
-    ],
+    verificationSteps: scanVerificationSteps(
+      "Confirm command examples do not include token, password, key, or certificate values.",
+    ),
     llmHint:
       "Replace literal credential command arguments with safe placeholders and approved secret handling guidance.",
     confidence: "high",
@@ -1130,12 +1008,9 @@ const RULES = {
       mustNotChange("Do not put sensitive material in shared /tmp paths."),
       mustPreserve("Keep cleanup instructions explicit."),
     ],
-    verificationSteps: [
-      scanVerificationStep(),
-      {
-        text: "Confirm sensitive temporary paths are randomized, scoped, and cleaned up.",
-      },
-    ],
+    verificationSteps: scanVerificationSteps(
+      "Confirm sensitive temporary paths are randomized, scoped, and cleaned up.",
+    ),
     llmHint:
       "Replace predictable /tmp paths for profiles, credentials, certs, logs, or tokens with secure temporary directory handling.",
     confidence: "medium",
