@@ -934,6 +934,34 @@ test("JS and TypeScript collector excludes only pure inline type-only named clau
   assert.deepEqual(first, second);
 });
 
+test("a default binding named type is a runtime import, even before a named or namespace clause", () => {
+  const content = [
+    'import type from "./default.js";',
+    'import type, { value } from "./named.js";',
+    'import type /* default */ , * as ns from "./namespace.js";',
+    'import type from from "./type-named-from.js";',
+    'import type Foo from "./type-only.js";',
+    'import type * as Types from "./types.js";',
+    'export type { Foo } from "./export-types.js";',
+  ].join("\n");
+  const candidates = JS_TS_EXECUTABLE_DEPENDENCY_ANALYZER.collect({
+    path: "tools/check.ts",
+    content,
+  });
+  assert.deepEqual(
+    candidates.map(({ line, relation, rawSpecifier }) => [
+      line,
+      relation,
+      rawSpecifier,
+    ]),
+    [
+      [1, "static-import", "./default.js"],
+      [2, "static-import", "./named.js"],
+      [3, "static-import", "./namespace.js"],
+    ],
+  );
+});
+
 test("JS and TypeScript normalization rejects repository escape without substitution", () => {
   const candidates = JS_TS_EXECUTABLE_DEPENDENCY_ANALYZER.collect({
     path: "tools/check.mjs",
