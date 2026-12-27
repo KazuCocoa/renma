@@ -254,7 +254,7 @@ test("Skill declarations reject wrong source and target kinds", async (t) => {
   await fixture.contextLens("lenses/d.md", { id: "lens.d" });
   await fixture.write(
     "contexts/wrong.md",
-    "---\nid: context.wrong\nrequires_skill:\n  - skill.a\n---\n# Wrong\n",
+    "---\nid: context.wrong\nrequires_skill:\n  - skill.a\noptional_skill:\n  - skill.missing\n---\n# Wrong\n",
   );
   const { catalog } = await collectRepositorySnapshot(fixture.root);
   assert.deepEqual(
@@ -263,10 +263,30 @@ test("Skill declarations reject wrong source and target kinds", async (t) => {
     ),
     ["skill", "skill"],
   );
-  const mismatch = resolveDeclaredComposition(catalog, "context.wrong")
-    .kindMismatches[0]!;
+  const mismatch = resolveDeclaredComposition(
+    catalog,
+    "context.wrong",
+  ).kindMismatches.find((item) => item.relationship === "requires_skill")!;
   assert.equal(mismatch.expectedSourceKind, "skill");
   assert.equal(mismatch.evidence?.startLine, 4);
+
+  const findings = declaredCompositionFindings(catalog, "2026-09-20").filter(
+    (item) =>
+      item.id === "META-DEPENDENCY-SOURCE-KIND-MISMATCH" &&
+      item.details?.sourceId === "context.wrong",
+  );
+  for (const declaration of ["requires_skill", "optional_skill"]) {
+    const finding = findings.find(
+      (item) => item.details?.relationshipKind === declaration,
+    );
+    assert.ok(finding);
+    assert.ok(
+      finding.remediation.includes(
+        "Move " + declaration + " to the intended Skill",
+      ),
+    );
+    assert.doesNotMatch(JSON.stringify(finding), /applies_to|Context Lens/);
+  }
 });
 
 for (const status of [
