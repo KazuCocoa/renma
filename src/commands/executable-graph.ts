@@ -5,12 +5,11 @@ import path from "node:path";
 import { CliUserError } from "../cli-errors.js";
 import type { SkillParentIndex } from "../catalog.js";
 import { logicalSkillDirectory } from "../discovery.js";
-import { canonicalExecutableDependencyGraphEdges } from "../executable-dependency-resolution.js";
-import {
-  canonicalExecutableInvocationGraphEdges,
-  type ExecutableSurfaceEntry,
-  type ExecutableSurfaceInventory,
-  type ExecutableSurfaceInvocation,
+import { countedExecutableGraphEdges } from "../executable-dependency-resolution.js";
+import type {
+  ExecutableSurfaceEntry,
+  ExecutableSurfaceInventory,
+  ExecutableSurfaceInvocation,
 } from "../executable-surface-inventory.js";
 import { unownedOwnership } from "../model.js";
 import {
@@ -27,12 +26,6 @@ import type {
   GraphNode,
   GraphReport,
 } from "../graph-report.js";
-
-interface ResolvedExecutableEvidence {
-  sourcePath: string;
-  normalizedTarget?: string;
-  resolution: string;
-}
 
 /** Project repository evidence into the executable-specific graph view. */
 export function executableGraphReport(
@@ -68,13 +61,6 @@ export function executableGraphReport(
       surfaceNode(surface, catalogNodesBySourcePath),
     ]),
   );
-  const invocationEvidenceCounts = resolvedEvidenceCounts(
-    inventory.invocations,
-  );
-  const dependencyEvidenceCounts = resolvedEvidenceCounts(
-    inventory.dependencies,
-  );
-
   const sourceNode = (sourcePath: string): GraphNode | undefined => {
     const surface = surfaceNodesByPath.get(sourcePath);
     if (surface) return surface;
@@ -87,55 +73,36 @@ export function executableGraphReport(
     return skillsBySourcePath.get(parents[0]!.sourcePath);
   };
 
-  const invocationEdges = canonicalExecutableInvocationGraphEdges(
-    inventory.invocations,
-  ).flatMap((edge): GraphEdge[] => {
-    const source = sourceNode(edge.sourcePath);
-    const target = surfacesByPath.get(edge.normalizedTarget);
-    if (!source || !target) return [];
-    return [
-      {
-        from: source.id,
-        to: target.path,
+  function resolvedEdges(
+    declaration: "executable-invocation" | "executable-dependency",
+  ): GraphEdge[] {
+    const invocation = declaration === "executable-invocation";
+    const rows = invocation ? inventory.invocations : inventory.dependencies;
+    const edges: GraphEdge[] = [];
+    for (const {
+      sourcePath,
+      normalizedTarget,
+      evidenceCount,
+    } of countedExecutableGraphEdges(rows)) {
+      const from = invocation
+        ? sourceNode(sourcePath)?.id
+        : surfacesByPath.get(sourcePath)?.path;
+      if (from === undefined || !surfacesByPath.has(normalizedTarget)) continue;
+      edges.push({
+        from,
+        to: normalizedTarget,
         kind: "invokes",
-        declaration: "executable-invocation",
-        sourcePath: edge.sourcePath,
+        declaration,
+        sourcePath,
         resolved: true,
-        targetId: target.path,
+        targetId: normalizedTarget,
         targetKind: "script",
-        targetPath: target.path,
-        evidenceCount:
-          invocationEvidenceCounts.get(
-            executableEvidenceKey(edge.sourcePath, edge.normalizedTarget),
-          ) ?? 0,
-      },
-    ];
-  });
-
-  const dependencyEdges = canonicalExecutableDependencyGraphEdges(
-    inventory.dependencies,
-  ).flatMap((edge): GraphEdge[] => {
-    const source = surfacesByPath.get(edge.sourcePath);
-    const target = surfacesByPath.get(edge.normalizedTarget);
-    if (!source || !target) return [];
-    return [
-      {
-        from: source.path,
-        to: target.path,
-        kind: "invokes",
-        declaration: "executable-dependency",
-        sourcePath: source.path,
-        resolved: true,
-        targetId: target.path,
-        targetKind: "script",
-        targetPath: target.path,
-        evidenceCount:
-          dependencyEvidenceCounts.get(
-            executableEvidenceKey(edge.sourcePath, edge.normalizedTarget),
-          ) ?? 0,
-      },
-    ];
-  });
+        targetPath: normalizedTarget,
+        evidenceCount,
+      });
+    }
+    return edges;
+  }
 
   // Structural placement is independent of invocation evidence. The inventory's
   // parent fields are previously resolved path boundaries, not ownership.
@@ -230,8 +197,8 @@ export function executableGraphReport(
     [
       ...containmentEdges,
       ...referenceEdges,
-      ...invocationEdges,
-      ...dependencyEdges,
+      ...resolvedEdges("executable-invocation"),
+      ...resolvedEdges("executable-dependency"),
       ...externalInvocationEdges.values(),
     ],
     origin,
@@ -468,34 +435,6 @@ export function formatExecutableGraphMermaid(report: GraphReport): string {
     "  %% Solid edges are labeled static references or invocation relationships. Dotted contains edges are deterministic structural placement only; none authorizes execution or exclusive use.",
   );
   return `${lines.join("\n")}\n`;
-}
-
-function resolvedEvidenceCounts(
-  evidenceRows: readonly ResolvedExecutableEvidence[],
-): ReadonlyMap<string, number> {
-  const counts = new Map<string, number>();
-  for (const evidence of evidenceRows) {
-    if (
-      (evidence.resolution !== "resolved" &&
-        evidence.resolution !== "noncanonical") ||
-      evidence.normalizedTarget === undefined
-    ) {
-      continue;
-    }
-    const key = executableEvidenceKey(
-      evidence.sourcePath,
-      evidence.normalizedTarget,
-    );
-    counts.set(key, (counts.get(key) ?? 0) + 1);
-  }
-  return counts;
-}
-
-function executableEvidenceKey(
-  sourcePath: string,
-  normalizedTarget: string,
-): string {
-  return JSON.stringify([sourcePath, normalizedTarget]);
 }
 
 function normalizedExternalExecutableTarget(

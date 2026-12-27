@@ -94,21 +94,40 @@ export function canonicalExecutableDependencyGraphEdges(
 
 /** Count each resolved source/target pair once, independent of declaration order. */
 export function canonicalExecutableGraphEdges(
-  declarations: readonly (
-    ExecutableSurfaceDependency | ExecutableSurfaceInvocation
-  )[],
+  declarations: readonly ExecutableDeclaration[],
 ): ExecutableDependencyGraphEdge[] {
-  const uniqueEdges = new Map<string, ExecutableDependencyGraphEdge>();
-  for (const { sourcePath, normalizedTarget, resolution } of declarations) {
-    if (
-      (resolution !== "resolved" && resolution !== "noncanonical") ||
-      !normalizedTarget
-    )
-      continue;
-    uniqueEdges.set(JSON.stringify([sourcePath, normalizedTarget]), {
-      sourcePath,
-      normalizedTarget,
-    });
+  return countedExecutableGraphEdges(declarations).map(
+    ({ sourcePath, normalizedTarget }) => ({ sourcePath, normalizedTarget }),
+  );
+}
+
+type ExecutableDeclaration =
+  ExecutableSurfaceDependency | ExecutableSurfaceInvocation;
+
+export function resolvedExecutableTarget(
+  row: Pick<ExecutableDeclaration, "resolution" | "normalizedTarget">,
+): string | undefined {
+  return row.resolution === "resolved" || row.resolution === "noncanonical"
+    ? row.normalizedTarget
+    : undefined;
+}
+
+export function countedExecutableGraphEdges(
+  declarations: readonly ExecutableDeclaration[],
+) {
+  const uniqueEdges = new Map<
+    string,
+    ExecutableDependencyGraphEdge & { evidenceCount: number }
+  >();
+  for (const row of declarations) {
+    const normalizedTarget = resolvedExecutableTarget(row);
+    if (!normalizedTarget) continue;
+    const { sourcePath } = row;
+    const key = JSON.stringify([sourcePath, normalizedTarget]);
+    const edge = uniqueEdges.get(key);
+    if (edge) edge.evidenceCount++;
+    else
+      uniqueEdges.set(key, { sourcePath, normalizedTarget, evidenceCount: 1 });
   }
   return [...uniqueEdges.values()].sort(
     (left, right) =>

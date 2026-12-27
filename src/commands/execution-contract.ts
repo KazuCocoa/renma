@@ -10,11 +10,10 @@ import {
 import { CliUserError } from "../cli-errors.js";
 import type { ConfigOverrides } from "../config.js";
 import {
-  canonicalExecutableDependencyGraphEdges,
+  resolvedExecutableTarget,
   type ExecutableSurfaceDependency,
 } from "../executable-dependency-resolution.js";
 import {
-  canonicalExecutableInvocationGraphEdges,
   EXECUTABLE_SURFACE_INVENTORY_SCHEMA,
   type ExecutableSurfaceEntry,
   type ExecutableSurfaceInvocation,
@@ -175,11 +174,6 @@ interface ExecutionContractDependencyEvidence {
   occurrenceOrdinal: number;
 }
 
-interface CanonicalExecutableEvidenceKeys {
-  invocation: ReadonlySet<string>;
-  dependency: ReadonlySet<string>;
-}
-
 /** Collect once, then build every contract field from the same snapshot. */
 async function executionContract(
   targetPath: string,
@@ -256,38 +250,26 @@ export function buildExecutionContract(
     ]),
   );
 
-  const relevantInvocations =
-    focusedExecutableGraph.executable?.invocationEvidence ?? [];
-  const relevantDependencies =
-    snapshot.executableSurfaceInventory.dependencies.filter((dependency) =>
-      reachableScriptPaths.has(dependency.sourcePath),
-    );
-  const canonicalEvidenceKeys = canonicalExecutableEvidenceKeys(
-    relevantInvocations,
-    relevantDependencies,
-  );
+  const relevantInvocations = (
+    focusedExecutableGraph.executable?.invocationEvidence ?? []
+  ).map(projectInvocationEvidence);
+  const relevantDependencies = snapshot.executableSurfaceInventory.dependencies
+    .filter((row) => reachableScriptPaths.has(row.sourcePath))
+    .map(projectDependencyEvidence);
+  const evidence = [...relevantInvocations, ...relevantDependencies];
   const relationships = projectRelationships(
     subject,
     resolvedInvokes,
     depths,
     surfacesByPath,
-    relevantInvocations,
-    relevantDependencies,
-    canonicalEvidenceKeys,
+    evidence,
   );
-  const topologicalEvidenceKeys = new Set(
-    relationships.flatMap((relationship) =>
-      relationship.evidence.map(executionEvidenceKey),
-    ),
+  const topological = relationships.flatMap(
+    (relationship) => relationship.evidence,
   );
-  const unresolvedEvidence = [
-    ...relevantInvocations.map(projectInvocationEvidence),
-    ...relevantDependencies.map(projectDependencyEvidence),
-  ]
-    .filter(
-      (evidence) =>
-        !topologicalEvidenceKeys.has(executionEvidenceKey(evidence)),
-    )
+  const linked = new Set(topological);
+  const unresolvedEvidence = evidence
+    .filter((row) => !linked.has(row))
     .sort(compareExecutionEvidence);
   const structuralRelationships = projectStructuralRelationships(
     subject,
@@ -319,20 +301,11 @@ export function buildExecutionContract(
           relevantPaths.has(diagnostic.evidence.path)),
     )
     .sort(compareExecutionDiagnostics);
-  const topologicalInvocationEvidenceCount = relationships.reduce(
-    (count, relationship) =>
-      count +
-      relationship.evidence.filter((evidence) => evidence.type === "invocation")
-        .length,
-    0,
-  );
-  const topologicalDependencyEvidenceCount = relationships.reduce(
-    (count, relationship) =>
-      count +
-      relationship.evidence.filter((evidence) => evidence.type === "dependency")
-        .length,
-    0,
-  );
+  const topologicalInvocationEvidenceCount = topological.filter(
+    (row) => row.type === "invocation",
+  ).length;
+  const topologicalDependencyEvidenceCount =
+    topological.length - topologicalInvocationEvidenceCount;
   const executableEvidence: ExecutionContractReport["executableEvidence"] = {
     inventorySchema: snapshot.executableSurfaceInventory.schema,
     surfaces,
@@ -529,42 +502,21 @@ function projectRelationships(
   edges: readonly GraphEdge[],
   depths: ReadonlyMap<string, number>,
   surfacesByPath: ReadonlyMap<string, ExecutableSurfaceEntry>,
-  invocations: readonly ExecutableSurfaceInvocation[],
-  dependencies: readonly ExecutableSurfaceDependency[],
-  canonicalEvidenceKeys: CanonicalExecutableEvidenceKeys,
+  rows: readonly ExecutionContractEvidence[],
 ): ExecutionContractRelationship[] {
+  // Only resolved occurrences can support an edge, even when other rows share its endpoints.
+  const byTarget = Map.groupBy(rows, resolvedExecutableTarget);
   return edges
     .filter((edge) => depths.has(edge.from) && surfacesByPath.has(edge.to))
     .map((edge): ExecutionContractRelationship => {
       const sourceDepth = depths.get(edge.from)!;
       const targetDepth = depths.get(edge.targetId ?? edge.to)!;
       const target = surfacesByPath.get(edge.to)!;
-      const evidence =
+      const evidence = (byTarget.get(edge.to) ?? []).filter((row) =>
         sourceDepth === 0
-          ? invocations
-              .filter(
-                (invocation) =>
-                  canonicalEvidenceKeys.invocation.has(
-                    executableEvidenceKey(
-                      invocation.sourcePath,
-                      invocation.normalizedTarget,
-                    ),
-                  ) && invocation.normalizedTarget === edge.to,
-              )
-              .map(projectInvocationEvidence)
-          : dependencies
-              .filter(
-                (dependency) =>
-                  dependency.sourcePath === edge.from &&
-                  canonicalEvidenceKeys.dependency.has(
-                    executableEvidenceKey(
-                      dependency.sourcePath,
-                      dependency.normalizedTarget,
-                    ),
-                  ) &&
-                  dependency.normalizedTarget === edge.to,
-              )
-              .map(projectDependencyEvidence);
+          ? row.type === "invocation"
+          : row.type === "dependency" && row.sourcePath === edge.from,
+      );
       return {
         from:
           sourceDepth === 0
@@ -709,10 +661,6 @@ function projectDependencyEvidence(
   };
 }
 
-function executionEvidenceKey(evidence: ExecutionContractEvidence): string {
-  return JSON.stringify(evidence);
-}
-
 function calculateExecutionContractEvidenceDigest(input: {
   subject: ExecutionContractSubject;
   executableEvidence: ExecutionContractReport["executableEvidence"];
@@ -740,31 +688,6 @@ function calculateExecutionContractEvidenceDigest(input: {
     scope: EXECUTION_CONTRACT_EVIDENCE_DIGEST_SCOPE,
     calculatedBy: "renma",
   };
-}
-
-function canonicalExecutableEvidenceKeys(
-  invocations: readonly ExecutableSurfaceInvocation[],
-  dependencies: readonly ExecutableSurfaceDependency[],
-): CanonicalExecutableEvidenceKeys {
-  return {
-    invocation: new Set(
-      canonicalExecutableInvocationGraphEdges(invocations).map((edge) =>
-        executableEvidenceKey(edge.sourcePath, edge.normalizedTarget),
-      ),
-    ),
-    dependency: new Set(
-      canonicalExecutableDependencyGraphEdges(dependencies).map((edge) =>
-        executableEvidenceKey(edge.sourcePath, edge.normalizedTarget),
-      ),
-    ),
-  };
-}
-
-function executableEvidenceKey(
-  sourcePath: string,
-  normalizedTarget: string | undefined,
-): string {
-  return JSON.stringify([sourcePath, normalizedTarget]);
 }
 
 function normalizeSourcePath(value: string): string {
