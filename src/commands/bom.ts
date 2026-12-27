@@ -27,6 +27,10 @@ import {
   repositoryDiagnosticsWithoutSkillDiscovery,
   type RepositorySnapshot,
 } from "../repository-evidence.js";
+import {
+  singleLine,
+  tableText as escapeTableCell,
+} from "../renderers/graph-format.js";
 import { formatJsonDocument } from "../report.js";
 import type { SecurityPolicyInventorySummary } from "../security-policy-inventory.js";
 import type { SecurityPostureSummary } from "../security-posture.js";
@@ -856,12 +860,4 @@ function dependencyResolutionSummary(
 function shortHash(hash: string): string {
   if (!hash.startsWith("sha256:")) return hash;
   return `sha256:${hash.slice("sha256:".length, "sha256:".length + 12)}`;
-}
-
-function escapeTableCell(value: string): string {
-  return singleLine(value).replace(/\|/g, "\\|");
-}
-
-function singleLine(value: string): string {
-  return value.replace(/\r?\n/g, " ");
 }

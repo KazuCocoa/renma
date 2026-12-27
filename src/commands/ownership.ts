@@ -10,7 +10,7 @@ import {
 import { formatVersionedJsonDocument } from "../report.js";
 import type { Diagnostic } from "../types/diagnostics.js";
 import type { AssetOwnership } from "../types/governance.js";
-import { tableText } from "../renderers/graph-format.js";
+import { singleLine, tableText } from "../renderers/graph-format.js";
 import { formatMarkdownInlineCode } from "../renderers/markdown-inline-code.js";
 
 type OwnershipFormat = "json" | "markdown";
@@ -165,7 +165,7 @@ export function formatOwnershipMarkdown(report: OwnershipReport): string {
     `- Coverage: ${report.coveragePercent}%`,
     ...(report.ownerFilter
       ? [
-          `- Owner filter: ${report.ownerFilter}`,
+          `- Owner filter: ${singleLine(report.ownerFilter)}`,
           `- Matched assets: ${report.matchedAssets ?? 0}`,
         ]
       : []),
@@ -182,7 +182,7 @@ export function formatOwnershipMarkdown(report: OwnershipReport): string {
   ];
 
   if (report.ownerFilter) {
-    lines.push(`## Owner: ${report.ownerFilter}`, "");
+    lines.push(`## Owner: ${singleLine(report.ownerFilter)}`, "");
     const owner = report.owners.find(
       (summary) => summary.owner === report.ownerFilter,
     );
@@ -222,7 +222,7 @@ function appendOwners(lines: string[], owners: OwnershipOwnerSummary[]): void {
 
   for (const [index, owner] of owners.entries()) {
     if (index > 0) lines.push("");
-    lines.push(`### ${owner.owner}`, "");
+    lines.push(`### ${singleLine(owner.owner)}`, "");
     lines.push(`- Total assets: ${owner.totalAssets}`);
     lines.push("");
     lines.push("| Kind | Total |");
