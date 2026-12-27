@@ -1,13 +1,48 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import {
-  buildSecurityDiffSummary,
-  zeroSecurityPolicyInventoryDelta,
-} from "../src/security-diff.js";
+import { buildSecurityDiffSummary } from "../src/security-diff.js";
 import { zeroSecurityPolicyInventorySummary } from "../src/security-policy-inventory.js";
 import { zeroSecurityPostureSummary } from "../src/security-posture.js";
 import type { SecurityPolicyInventorySummary } from "../src/security-policy-inventory.js";
+
+const emptyBooleanCounts = { true: 0, false: 0, unspecified: 0 };
+const emptyPolicyDelta = {
+  totalPolicyAssets: 0,
+  assetsWithLocalPolicyMetadata: 0,
+  assetsWithInheritedPolicy: 0,
+  assetsWithEffectivePolicy: 0,
+  assetsWithoutEffectivePolicy: 0,
+  policySources: {
+    local: 0,
+    security_profile: 0,
+    repository_config: 0,
+    owning_skill: 0,
+    owning_asset: 0,
+  },
+  networkAllowed: emptyBooleanCounts,
+  externalUploadAllowed: emptyBooleanCounts,
+  externalUploadGovernance: {
+    denied: 0,
+    allowedApprovalRequired: 0,
+    allowedNoApprovalRequired: 0,
+    allowedApprovalUnspecified: 0,
+    unspecified: 0,
+  },
+  secretsAllowed: emptyBooleanCounts,
+  humanApprovalRequired: emptyBooleanCounts,
+  approvedNetworkDestinationCount: 0,
+  approvedUploadDestinationCount: 0,
+  forbiddenInputCount: 0,
+  disallowedCommandCount: 0,
+  securityProfiles: {
+    referenced: 0,
+    resolved: 0,
+    missing: 0,
+    cyclic: 0,
+    none: 0,
+  },
+};
 
 test("empty security diff returns zero posture and policy deltas", () => {
   const summary = buildSecurityDiffSummary({
@@ -17,7 +52,7 @@ test("empty security diff returns zero posture and policy deltas", () => {
 
   assert.deepEqual(summary.posture.added, zeroSecurityPostureSummary());
   assert.deepEqual(summary.posture.resolved, zeroSecurityPostureSummary());
-  assert.deepEqual(summary.policyInventory, zeroSecurityPolicyInventoryDelta());
+  assert.deepEqual(summary.policyInventory, emptyPolicyDelta);
 });
 
 test("added and removed findings are summarized separately", () => {
@@ -90,7 +125,7 @@ test("missing inventories are treated as zero", () => {
       toPolicyInventory: target,
     }).policyInventory,
     {
-      ...zeroSecurityPolicyInventoryDelta(),
+      ...emptyPolicyDelta,
       totalPolicyAssets: 2,
       assetsWithLocalPolicyMetadata: 1,
       securityProfiles: {
