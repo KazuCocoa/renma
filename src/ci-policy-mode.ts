@@ -1,4 +1,4 @@
-type CiPolicyMode = "off" | "warn" | "fail";
+export type CiPolicyMode = "off" | "warn" | "fail";
 
 const MODE_RANK: Record<CiPolicyMode, number> = {
   off: 0,
@@ -17,12 +17,30 @@ export function stricterCiMode(
   return MODE_RANK[from] >= MODE_RANK[to] ? from : to;
 }
 
-export function ciModeTransitionDirection(
-  from: CiPolicyMode,
-  to: CiPolicyMode,
-): "unchanged" | "weakening" | "tightening" {
-  if (from === to) return "unchanged";
-  return MODE_RANK[from] > MODE_RANK[to] ? "weakening" : "tightening";
+export interface CiModeEndpoints {
+  from: CiPolicyMode;
+  to: CiPolicyMode;
+}
+
+export interface CiModeTransition extends CiModeEndpoints {
+  direction: "unchanged" | "weakening" | "tightening";
+}
+
+export function effectiveCiMode({ from, to }: CiModeEndpoints): CiPolicyMode {
+  return stricterCiMode(from, to);
+}
+
+export function ciModeTransition(
+  configured: CiModeEndpoints,
+): CiModeTransition {
+  const { from, to } = configured;
+  const direction =
+    from === to
+      ? "unchanged"
+      : MODE_RANK[from] > MODE_RANK[to]
+        ? "weakening"
+        : "tightening";
+  return { ...configured, direction };
 }
 
 export function ciPolicyOutcome(

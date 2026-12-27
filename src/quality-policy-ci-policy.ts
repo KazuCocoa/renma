@@ -1,7 +1,9 @@
 import {
-  ciModeTransitionDirection,
+  ciModeTransition,
   ciPolicyOutcome,
-  stricterCiMode,
+  effectiveCiMode,
+  type CiModeEndpoints,
+  type CiModeTransition,
 } from "./ci-policy-mode.js";
 import type {
   QualityPolicyDiff,
@@ -17,19 +19,10 @@ export const QUALITY_POLICY_CI_MATCH_IDS = {
   THRESHOLD_INCREASED: "quality_policy_ci.threshold_increased",
 } as const;
 
-export interface QualityPolicyCiConfiguration {
-  from: QualityCiPolicyMode;
-  to: QualityCiPolicyMode;
-}
-
+export type QualityPolicyCiConfiguration = CiModeEndpoints;
 export type QualityPolicyCiModeTransitionDirection =
-  "unchanged" | "weakening" | "tightening";
-
-export interface QualityPolicyCiModeTransition {
-  from: QualityCiPolicyMode;
-  to: QualityCiPolicyMode;
-  direction: QualityPolicyCiModeTransitionDirection;
-}
+  CiModeTransition["direction"];
+export type QualityPolicyCiModeTransition = CiModeTransition;
 
 export interface QualityPolicyCiModeRelaxedMatch {
   id: typeof QUALITY_POLICY_CI_MATCH_IDS.CI_POLICY_RELAXED;
@@ -62,30 +55,18 @@ export interface QualityPolicyCiEvaluation {
   matches: QualityPolicyCiMatch[];
 }
 
-/** Select the stricter archived-ref mode so the target cannot disable review. */
-export function effectiveQualityPolicyCiPolicy(
-  configured: QualityPolicyCiConfiguration,
-): QualityCiPolicyMode {
-  return stricterCiMode(configured.from, configured.to);
-}
-
-/** Classify the archived CI-mode transition independently from threshold changes. */
-export function qualityPolicyCiModeTransition(
-  configured: QualityPolicyCiConfiguration,
-): QualityPolicyCiModeTransition {
-  return {
-    ...configured,
-    direction: ciModeTransitionDirection(configured.from, configured.to),
-  };
-}
+export {
+  effectiveCiMode as effectiveQualityPolicyCiPolicy,
+  ciModeTransition as qualityPolicyCiModeTransition,
+};
 
 /** Gate numeric threshold increases and CI-mode weakening as independent evidence. */
 export function evaluateQualityPolicyCiPolicy(
   diff: Pick<QualityPolicyDiff, "changes">,
   configured: QualityPolicyCiConfiguration,
 ): QualityPolicyCiEvaluation {
-  const effective = effectiveQualityPolicyCiPolicy(configured);
-  const modeTransition = qualityPolicyCiModeTransition(configured);
+  const effective = effectiveCiMode(configured);
+  const modeTransition = ciModeTransition(configured);
   const thresholdMatches = diff.changes
     .filter((change) => change.direction === "weakening")
     .map((change): QualityPolicyThresholdIncreasedMatch => ({

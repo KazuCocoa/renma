@@ -1,7 +1,9 @@
 import {
-  ciModeTransitionDirection,
+  ciModeTransition,
   ciPolicyOutcome,
-  stricterCiMode,
+  effectiveCiMode,
+  type CiModeEndpoints,
+  type CiModeTransition,
 } from "./ci-policy-mode.js";
 import type {
   DiagnosticSeverityPolicyChange,
@@ -19,19 +21,10 @@ export const DIAGNOSTIC_SEVERITY_CI_MATCH_IDS = {
     "diagnostic_severity_ci.severity_policy_review_required",
 } as const;
 
-export interface DiagnosticSeverityCiConfiguration {
-  from: DiagnosticsCiPolicyMode;
-  to: DiagnosticsCiPolicyMode;
-}
-
+export type DiagnosticSeverityCiConfiguration = CiModeEndpoints;
 export type DiagnosticSeverityCiModeTransitionDirection =
-  "unchanged" | "weakening" | "tightening";
-
-export interface DiagnosticSeverityCiModeTransition {
-  from: DiagnosticsCiPolicyMode;
-  to: DiagnosticsCiPolicyMode;
-  direction: DiagnosticSeverityCiModeTransitionDirection;
-}
+  CiModeTransition["direction"];
+export type DiagnosticSeverityCiModeTransition = CiModeTransition;
 
 export type DiagnosticSeverityCiMatch =
   | {
@@ -71,29 +64,18 @@ export interface DiagnosticSeverityCiEvaluation {
   matches: DiagnosticSeverityCiMatch[];
 }
 
-/** Select the stricter endpoint so a target cannot disable review. */
-export function effectiveDiagnosticSeverityCiPolicy(
-  configured: DiagnosticSeverityCiConfiguration,
-): DiagnosticsCiPolicyMode {
-  return stricterCiMode(configured.from, configured.to);
-}
-
-export function diagnosticSeverityCiModeTransition(
-  configured: DiagnosticSeverityCiConfiguration,
-): DiagnosticSeverityCiModeTransition {
-  return {
-    ...configured,
-    direction: ciModeTransitionDirection(configured.from, configured.to),
-  };
-}
+export {
+  effectiveCiMode as effectiveDiagnosticSeverityCiPolicy,
+  ciModeTransition as diagnosticSeverityCiModeTransition,
+};
 
 /** Gate severity-policy weakening and CI-mode weakening independently. */
 export function evaluateDiagnosticSeverityCiPolicy(
   diff: Pick<DiagnosticSeverityPolicyDiff, "changes">,
   configured: DiagnosticSeverityCiConfiguration,
 ): DiagnosticSeverityCiEvaluation {
-  const effective = effectiveDiagnosticSeverityCiPolicy(configured);
-  const modeTransition = diagnosticSeverityCiModeTransition(configured);
+  const effective = effectiveCiMode(configured);
+  const modeTransition = ciModeTransition(configured);
   const modeMatches: DiagnosticSeverityCiMatch[] =
     modeTransition.direction === "weakening"
       ? [

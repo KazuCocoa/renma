@@ -1,7 +1,9 @@
 import {
-  ciModeTransitionDirection,
+  ciModeTransition,
   ciPolicyOutcome,
-  stricterCiMode,
+  effectiveCiMode,
+  type CiModeEndpoints,
+  type CiModeTransition,
 } from "./ci-policy-mode.js";
 import type {
   MetadataPolicyDiff,
@@ -17,19 +19,10 @@ export const METADATA_POLICY_CI_MATCH_IDS = {
   REQUIRED_FIELD_REMOVED: "metadata_policy_ci.required_field_removed",
 } as const;
 
-export interface MetadataPolicyCiConfiguration {
-  from: MetadataCiPolicyMode;
-  to: MetadataCiPolicyMode;
-}
-
+export type MetadataPolicyCiConfiguration = CiModeEndpoints;
 export type MetadataPolicyCiModeTransitionDirection =
-  "unchanged" | "weakening" | "tightening";
-
-export interface MetadataPolicyCiModeTransition {
-  from: MetadataCiPolicyMode;
-  to: MetadataCiPolicyMode;
-  direction: MetadataPolicyCiModeTransitionDirection;
-}
+  CiModeTransition["direction"];
+export type MetadataPolicyCiModeTransition = CiModeTransition;
 
 export type MetadataPolicyCiMatch =
   | {
@@ -58,29 +51,18 @@ export interface MetadataPolicyCiEvaluation {
   matches: MetadataPolicyCiMatch[];
 }
 
-/** Select the stricter archived endpoint so a target cannot disable review. */
-export function effectiveMetadataPolicyCiPolicy(
-  configured: MetadataPolicyCiConfiguration,
-): MetadataCiPolicyMode {
-  return stricterCiMode(configured.from, configured.to);
-}
-
-export function metadataPolicyCiModeTransition(
-  configured: MetadataPolicyCiConfiguration,
-): MetadataPolicyCiModeTransition {
-  return {
-    ...configured,
-    direction: ciModeTransitionDirection(configured.from, configured.to),
-  };
-}
+export {
+  effectiveCiMode as effectiveMetadataPolicyCiPolicy,
+  ciModeTransition as metadataPolicyCiModeTransition,
+};
 
 /** Gate required-field removal and CI-mode weakening as independent evidence. */
 export function evaluateMetadataPolicyCiPolicy(
   diff: Pick<MetadataPolicyDiff, "changes">,
   configured: MetadataPolicyCiConfiguration,
 ): MetadataPolicyCiEvaluation {
-  const effective = effectiveMetadataPolicyCiPolicy(configured);
-  const modeTransition = metadataPolicyCiModeTransition(configured);
+  const effective = effectiveCiMode(configured);
+  const modeTransition = ciModeTransition(configured);
   const modeMatches: MetadataPolicyCiMatch[] =
     modeTransition.direction === "weakening"
       ? [
