@@ -9,8 +9,28 @@ import {
 } from "../src/helper-command-evidence.js";
 import { parseDocument } from "../src/markdown.js";
 import type { Catalog } from "../src/model.js";
-import { collectRepositoryPaths } from "../src/repository-paths.js";
+import {
+  collectRepositoryPaths,
+  repositoryPathCandidates,
+} from "../src/repository-paths.js";
 import type { Artifact } from "../src/types/artifact.js";
+
+test("only incomplete directories in the same Skill affect basename candidates", () => {
+  const skill = parseDocument(
+    artifactFixture(".", "skills/demo/SKILL.md", "Read [guide](guide.md)."),
+  );
+  const candidates = (directory: string) =>
+    repositoryPathCandidates(
+      [skill],
+      { entries: [], assets: [], dependencies: [] },
+      [],
+      [directory],
+    );
+  assert.deepEqual(candidates("skills/other/examples"), [
+    "skills/demo/guide.md",
+  ]);
+  assert.deepEqual(candidates("skills/demo/examples"), []);
+});
 
 test("collectRepositoryPaths normalizes repo paths without resolving traversal outside the snapshot root", async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "renma-paths-"));

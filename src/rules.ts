@@ -45,6 +45,7 @@ import type { ScanConfig } from "./types/configuration.js";
 import type { RepositoryPathState } from "./repository-paths.js";
 import {
   decodePath,
+  indexSkillSupport,
   localSupportReachabilityDepth,
   staticSupportReferences,
 } from "./static-support.js";
@@ -2665,40 +2666,24 @@ function skillLocalSupportReachabilityFindings(
   const skills = documents.filter(
     (document) => document.artifact.kind === "skill",
   );
+  const supportFor = indexSkillSupport(
+    documents.filter((document) =>
+      ["profile", "reference", "example", "script", "asset"].includes(
+        document.artifact.kind,
+      ),
+    ),
+    (document) => document.artifact.path,
+    repositoryPaths,
+    incompleteSupportDirectories,
+  );
   return skills.flatMap((skill) => {
     const skillDir = logicalSkillDirectory(skill.artifact.path);
     if (!skillDir) return [];
-    const localSupportDocs = documents.filter((document) => {
-      if (
-        !["profile", "reference", "example", "script", "asset"].includes(
-          document.artifact.kind,
-        )
-      ) {
-        return false;
-      }
-      const classified = classifyRepositorySkillPath(document.artifact.path);
-      return (
-        classified?.kind === "support" && classified.skillDirectory === skillDir
-      );
-    });
-    const localSupportPaths = repositoryPaths
-      ? [...repositoryPaths].filter((candidate) => {
-          const classified = classifyRepositorySkillPath(candidate);
-          return (
-            classified?.kind === "support" &&
-            classified.skillDirectory === skillDir
-          );
-        })
-      : localSupportDocs.map((document) => document.artifact.path);
-    const localIncompleteDirectories = [...incompleteSupportDirectories].filter(
-      (candidate) => {
-        const classified = classifyRepositorySkillPath(candidate);
-        return (
-          classified?.kind === "support" &&
-          classified.skillDirectory === skillDir
-        );
-      },
-    );
+    const {
+      items: localSupportDocs,
+      candidatePaths: localSupportPaths,
+      incompleteDirectories: localIncompleteDirectories,
+    } = supportFor(skillDir);
     const findings: Finding[] = [];
     const text = skill.artifact.content.toLowerCase();
     const hasLocalSupportGuidance =
