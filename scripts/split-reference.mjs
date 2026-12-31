@@ -29,10 +29,18 @@ try {
     (_, index) =>
       `${partPrefix}${String(index + 1).padStart(2, "0")}${extension}`,
   );
+  const existingParts = await findExistingParts(partPrefix, extension);
   if (options.force) {
     await checkForcedOutputs(options.inputPath, writtenPaths);
+    const planned = new Set(writtenPaths.map((file) => path.basename(file)));
+    const surplus = existingParts.filter((name) => !planned.has(name));
+    if (surplus.length) {
+      throw new Error(
+        `Move or remove surplus part files before retrying: ${surplus.join(", ")}`,
+      );
+    }
   } else {
-    await ensureNoExistingParts(partPrefix, extension, writtenPaths);
+    ensureNoExistingParts(existingParts);
   }
   await mkdir(outputDir, { recursive: true });
   for (const [index, part] of parts.entries()) {
@@ -155,29 +163,36 @@ async function checkForcedOutputs(inputPath, paths) {
   }
 }
 
-async function ensureNoExistingParts(partPrefix, extension, paths) {
+async function findExistingParts(partPrefix, extension) {
   const existing = await readdir(path.dirname(partPrefix)).catch((error) => {
     if (error && error.code === "ENOENT") return [];
     throw error;
   });
-  if (existing.length === 0) return;
+  const prefix = path.basename(partPrefix);
   const pattern = new RegExp(
-    `^${escapeRegExp(path.basename(partPrefix))}\\d{2,}${escapeRegExp(extension)}$`,
+    `^${escapeRegExp(prefix.normalize("NFC"))}(\\d{2,})${escapeRegExp(extension.normalize("NFC"))}$`,
+    "iu",
   );
-  const collisions = existing.filter((fileName) => pattern.test(fileName));
-  // Directory entries can have a different spelling on case-insensitive
-  // filesystems. Ask the filesystem about each planned name before writing.
-  if (!collisions.length) {
-    for (const file of paths) {
+  const matches = new Set();
+  for (const name of existing) {
+    const match = pattern.exec(name.normalize("NFC"));
+    if (!match) continue;
+    const expected = prefix + match[1] + extension;
+    // Let the filesystem decide whether a different spelling names a part.
+    if (name !== expected) {
       try {
-        await lstat(file);
-        collisions.push(path.basename(file));
-        break;
+        await lstat(path.join(path.dirname(partPrefix), expected));
       } catch (error) {
-        if (error.code !== "ENOENT") throw error;
+        if (error.code === "ENOENT") continue;
+        throw error;
       }
     }
+    matches.add(expected);
   }
+  return [...matches].sort();
+}
+
+function ensureNoExistingParts(collisions) {
   if (collisions.length) {
     throw new Error(
       `Refusing to overwrite existing part files without --force: ${collisions.join(", ")}`,
@@ -213,7 +228,7 @@ Options:
   --out-dir <path>           Directory for part files. Defaults to input file directory.
   --part-size-bytes <bytes>  Approximate max bytes per part. Defaults to ${DEFAULT_MAX_BYTES}.
   --prefix <name>            Output file prefix. Defaults to input basename.
-  --force                    Overwrite existing matching part files.
+  --force                    Overwrite planned parts only. Surplus parts must be moved or removed first.
   -h, --help                 Show help.
 `);
 }

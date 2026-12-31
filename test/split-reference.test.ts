@@ -211,6 +211,48 @@ test("split-reference respects the output filesystem's case sensitivity", async 
   assert.equal(await repo.read("GUIDE-02.md"), "preserve");
 });
 
+test("forced splits reject surplus parts before changing any output", async (t) => {
+  const repo = await RepositoryFixture.create({ testContext: t });
+  const source = await repo.write("guide.md", "a\nb\nc\n");
+  const args = [
+    "scripts/split-reference.mjs",
+    source,
+    "--prefix",
+    "./guide",
+    "--part-size-bytes",
+    "2",
+  ];
+  await execFileAsync(process.execPath, args);
+  await repo.write("guide.md", "z\n");
+  await assert.rejects(
+    execFileAsync(process.execPath, [...args, "--force"]),
+    /surplus part files.*guide-02.md, guide-03.md/,
+  );
+  assert.equal(await repo.read("guide-01.md"), "a\n");
+  assert.equal(await repo.read("guide-02.md"), "b\n");
+  assert.equal(await repo.read("guide-03.md"), "c\n");
+});
+
+test("forced splits respect filesystem aliases for surplus parts", async (t) => {
+  const repo = await RepositoryFixture.create({ testContext: t });
+  const source = await repo.write("guide.md", "new");
+  await repo.write("GUIDE-100.md", "preserve");
+  const aliases = existsSync(repo.resolve("guide-100.md"));
+  const split = execFileAsync(process.execPath, [
+    "scripts/split-reference.mjs",
+    source,
+    "--force",
+  ]);
+  if (aliases) {
+    await assert.rejects(split, /surplus part files.*guide-100.md/);
+    await assert.rejects(repo.read("guide-01.md"), { code: "ENOENT" });
+  } else {
+    await split;
+    assert.equal(await repo.read("guide-01.md"), "new");
+  }
+  assert.equal(await repo.read("GUIDE-100.md"), "preserve");
+});
+
 test("forced splits preflight every part before replacing any file", async (t) => {
   const repo = await RepositoryFixture.create({ testContext: t });
   const source = await repo.write("guide-02.md", "a\nb\n");
