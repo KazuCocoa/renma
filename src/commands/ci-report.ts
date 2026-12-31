@@ -1244,6 +1244,26 @@ function formatGraphChanges(graph: CiCompatibleDiffReport["graph"]): string[] {
     ...formatCiListSection("Added edges", graph.addedEdges, formatEdge),
     "",
     ...formatCiListSection("Removed edges", graph.removedEdges, formatEdge),
+    ...(graph.newUnresolvedEdges.length
+      ? [
+          "",
+          ...formatCiListSection(
+            "New unresolved edges",
+            graph.newUnresolvedEdges,
+            formatEdge,
+          ),
+        ]
+      : []),
+    ...(graph.resolvedEdges.length
+      ? [
+          "",
+          ...formatCiListSection(
+            "Resolved edges",
+            graph.resolvedEdges,
+            formatEdge,
+          ),
+        ]
+      : []),
   ];
 }
 

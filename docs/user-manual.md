@@ -2632,10 +2632,9 @@ asset ID, both `diff` and `ci-report` record the old edge in `removedEdges`
 and the new one in `addedEdges`. Both edges are resolved, so this change
 alone leaves the graph resolution percentage unchanged.
 
-The Markdown Graph section lists added, removed, newly unresolved, and
-resolved edges. Each group shows up to ten entries. JSON retains all edges.
-When a path resolves to a different asset ID, the old and new IDs appear
-under removed and added edges respectively.
+The Markdown Graph section in `diff` and Graph Changes section in `ci-report`
+list added, removed, newly unresolved, and resolved edges. Each group shows
+up to ten entries. JSON retains all edges.
 
 Readiness check changes use `absent` for a check missing at either endpoint.
 For example, replacing the last scaffold marker changes
