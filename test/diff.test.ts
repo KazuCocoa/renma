@@ -17,6 +17,7 @@ import {
   formatCiReport,
 } from "../src/commands/ci-report.js";
 import { buildDiffReport, diff, formatDiff } from "../src/commands/diff.js";
+import { RENMA_SCAFFOLD_PLACEHOLDERS } from "../src/scaffold-placeholders.js";
 import { RepositoryFixture } from "./repository-fixture.js";
 import { ConfigError } from "../src/config.js";
 import { DIAGNOSTIC_IDS } from "../src/diagnostic-ids.js";
@@ -1124,6 +1125,47 @@ test("moving a source with an existing unresolved required edge stays PASS", () 
   assert.deepEqual(report.graph.removedEdges, []);
   assert.deepEqual(report.graph.newUnresolvedEdges, []);
   assert.equal(buildCiReportFromDiff(report).status, "pass");
+});
+
+test("diff and CI report the removal of the last scaffold marker", async (t) => {
+  const repo = await RepositoryFixture.create({ testContext: t });
+  await repo.initializeGit();
+  for (const body of [
+    RENMA_SCAFFOLD_PLACEHOLDERS.context.summary,
+    "Review release notes.",
+  ]) {
+    await repo.context("contexts/shared.md", {
+      id: "context.shared",
+      owner: "docs",
+      body,
+    });
+    await repo.git(["add", "."]);
+    await repo.git(["commit", "-m", body]);
+  }
+  const options = { fromRef: "HEAD~1", toRef: "HEAD" };
+  const id = "assets.scaffold_completeness";
+  const report = await diff(repo.root, options);
+  const ci = await ciReport(repo.root, options);
+  for (const { readiness } of [report, ci.diff]) {
+    assert.deepEqual(
+      readiness.checkChanges.find((change) => change.id === id),
+      {
+        id,
+        title: "Renma scaffold completeness",
+        fromStatus: "fail",
+        toStatus: "absent",
+        fromSeverity: "error",
+        toSeverity: "absent",
+        summaryChanged: true,
+      },
+    );
+  }
+  const reverse = await diff(repo.root, { fromRef: "HEAD", toRef: "HEAD~1" });
+  const added = reverse.readiness.checkChanges.find(
+    (change) => change.id === id,
+  );
+  assert.equal(added?.fromStatus, "absent");
+  assert.equal(added?.toStatus, "fail");
 });
 
 test("diff and CI report a new target ID behind an unchanged path declaration", async (t) => {

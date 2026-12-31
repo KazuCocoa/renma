@@ -17,7 +17,10 @@ import {
   formatSignedNumber,
 } from "../renderers/diff-format.js";
 import { formatWritableByEvidence } from "../renderers/writable-by.js";
-import { compareUtf16CodeUnits } from "../canonical-json.js";
+import {
+  compareUtf16CodeUnits,
+  sortedUniqueStrings,
+} from "../canonical-json.js";
 import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
@@ -1260,31 +1263,33 @@ function checkChanges(
   fromChecks: unknown[],
   toChecks: unknown[],
 ): ReadinessCheckChange[] {
-  const fromById = new Map(
-    fromChecks.map((check) => [stringField(check, "id"), check] as const),
-  );
-  return toChecks
-    .flatMap((check) => {
-      const id = stringField(check, "id");
+  const byId = (checks: unknown[]) =>
+    new Map(checks.map((check) => [stringField(check, "id"), check] as const));
+  const fromById = byId(fromChecks);
+  const toById = byId(toChecks);
+  return sortedUniqueStrings([...fromById.keys(), ...toById.keys()]).flatMap(
+    (id) => {
       const previous = fromById.get(id);
+      const current = toById.get(id);
       const change = {
         id,
-        title: stringField(check, "title"),
+        title: stringField(current ?? previous, "title"),
         fromStatus: previous ? stringField(previous, "status") : "absent",
-        toStatus: stringField(check, "status"),
+        toStatus: current ? stringField(current, "status") : "absent",
         fromSeverity: previous ? stringField(previous, "severity") : "absent",
-        toSeverity: stringField(check, "severity"),
+        toSeverity: current ? stringField(current, "severity") : "absent",
         summaryChanged:
           !previous ||
-          stringField(previous, "summary") !== stringField(check, "summary"),
+          !current ||
+          stringField(previous, "summary") !== stringField(current, "summary"),
       };
       return change.fromStatus === change.toStatus &&
         change.fromSeverity === change.toSeverity &&
         !change.summaryChanged
         ? []
         : [change];
-    })
-    .sort(compareBy((change) => change.id));
+    },
+  );
 }
 
 function assetId(node: unknown): string {

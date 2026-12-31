@@ -2632,6 +2632,10 @@ asset ID, both `diff` and `ci-report` record the old edge in `removedEdges`
 and the new one in `addedEdges`. Both edges are resolved, so this change
 alone leaves the graph resolution percentage unchanged.
 
+Readiness check changes use `absent` for a check missing at either endpoint.
+For example, replacing the last scaffold marker changes
+`assets.scaffold_completeness` from `fail` to `absent`.
+
 Asset comparison also uses the canonical catalog content hash. Newly generated
 JSON includes endpoint `contentHash`, a `contentChanged` boolean on changed
 asset rows, and `summary.contentChangedAssets`; `changedFields` remains limited
