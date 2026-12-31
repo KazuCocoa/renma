@@ -24,7 +24,6 @@ import {
   type DiffReport,
   type DiffReportWithoutSkillDiscovery,
   type DiffFormat,
-  type EdgeDelta,
 } from "./diff.js";
 import {
   summarizeSecurityPosture,
@@ -51,6 +50,7 @@ import {
 } from "../security-policy-ci-policy.js";
 import {
   formatAssetValue,
+  formatEdge,
   formatSignedNumber as formatDelta,
 } from "../renderers/diff-format.js";
 import { formatMarkdownInlineCode } from "../renderers/markdown-inline-code.js";
@@ -1245,10 +1245,6 @@ function formatGraphChanges(graph: CiCompatibleDiffReport["graph"]): string[] {
     "",
     ...formatCiListSection("Removed edges", graph.removedEdges, formatEdge),
   ];
-}
-
-function formatEdge(edge: EdgeDelta): string {
-  return `- \`${edge.source}\` --${edge.kind}--> \`${edge.target}\` (${edge.resolved ? "resolved" : "unresolved"})`;
 }
 
 function formatReadinessCheckChanges(

@@ -13,6 +13,7 @@ import { formatSecurityChanges } from "../renderers/security-diff.js";
 import {
   DIFF_DETAIL_LIMIT,
   formatAssetValue,
+  formatEdge,
   formatPolicyOverflow,
   formatSignedNumber,
 } from "../renderers/diff-format.js";
@@ -939,10 +940,7 @@ function formatDiffMarkdown(report: DiffReportFormatInput): string {
     "",
     "## Graph",
     "",
-    `- Added edges: ${report.graph.addedEdges.length}`,
-    `- Removed edges: ${report.graph.removedEdges.length}`,
-    `- New unresolved edges: ${report.graph.newUnresolvedEdges.length}`,
-    `- Resolved edges: ${report.graph.resolvedEdges.length}`,
+    ...formatGraphChanges(report.graph),
     "",
     "## Readiness checks",
     "",
@@ -962,16 +960,6 @@ function formatDiffMarkdown(report: DiffReportFormatInput): string {
 
   lines.push("", ...formatExecutableSurfaceChanges(report.executableSurface));
 
-  if (report.graph.newUnresolvedEdges.length > 0) {
-    lines.push("", "### New unresolved edges", "");
-    lines.push(
-      ...markdownList(
-        report.graph.newUnresolvedEdges,
-        (edge) => `${edge.source} --${edge.kind}--> ${edge.target}`,
-      ),
-    );
-  }
-
   lines.push("", "## Security Changes", "");
   lines.push(...formatSecurityChanges(report.security));
 
@@ -981,6 +969,27 @@ function formatDiffMarkdown(report: DiffReportFormatInput): string {
   }
 
   return `${lines.join("\n")}\n`;
+}
+
+function formatGraphChanges(graph: DiffReport["graph"]): string[] {
+  const groups = [
+    ["Added edges", graph.addedEdges],
+    ["Removed edges", graph.removedEdges],
+    ["New unresolved edges", graph.newUnresolvedEdges],
+    ["Resolved edges", graph.resolvedEdges],
+  ] as const;
+  const lines = groups.map(([title, edges]) => `- ${title}: ${edges.length}`);
+  for (const [title, edges] of groups) {
+    if (!edges.length) continue;
+    lines.push(
+      "",
+      `### ${title}`,
+      "",
+      ...edges.slice(0, DIFF_DETAIL_LIMIT).map(formatEdge),
+      ...formatPolicyOverflow(edges.length, 0),
+    );
+  }
+  return lines;
 }
 
 function neutralSkillDiscoveryDiff(): SkillDiscoveryDiff {

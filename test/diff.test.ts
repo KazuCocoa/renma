@@ -1197,12 +1197,72 @@ test("diff and CI report a new target ID behind an unchanged path declaration", 
     assert.deepEqual(graph.resolvedEdges, []);
   }
   assert.equal(report.summary.graphResolutionDelta, 0);
-  const markdown = formatCiReport(ci, "markdown");
-  for (const id of ["context.before", "context.after"]) {
-    assert.ok(
-      markdown.includes("`skill.demo` --requires--> `" + id + "` (resolved)"),
-    );
+  for (const markdown of [
+    formatDiff(report, "markdown"),
+    formatCiReport(ci, "markdown"),
+  ]) {
+    for (const id of ["context.before", "context.after"]) {
+      assert.ok(
+        markdown.includes("`skill.demo` --requires--> `" + id + "` (resolved)"),
+      );
+    }
   }
+});
+
+test("Markdown keeps unresolved dependencies in Graph and preserves literal targets", () => {
+  const target = "contexts/a`b.md";
+  const report = buildDiffReport(
+    "/repo",
+    snapshot("base", {}),
+    snapshot("head", {
+      edges: [
+        graphEdge(
+          "skill.demo",
+          target,
+          "requires",
+          "skills/demo/SKILL.md",
+          false,
+        ),
+      ],
+    }),
+  );
+  const markdown = formatDiff(report, "markdown");
+  const graph = markdown.slice(
+    markdown.indexOf("## Graph\n"),
+    markdown.indexOf("## Readiness checks"),
+  );
+  assert.match(graph, /^### New unresolved edges$/m);
+  const label = "`skill.demo` --requires--> ``contexts/a`b.md`` (unresolved)";
+  assert.ok(graph.includes(label));
+  assert.ok(
+    formatCiReport(buildCiReportFromDiff(report), "markdown").includes(label),
+  );
+});
+
+test("diff bounds graph details without truncating JSON", () => {
+  const edges = Array.from({ length: 12 }, (_, index) =>
+    graphEdge(
+      "skill.demo",
+      "context." + String(index).padStart(2, "0"),
+      "requires",
+      "skills/demo/SKILL.md",
+      true,
+    ),
+  );
+  const report = buildDiffReport(
+    "/repo",
+    snapshot("base", {}),
+    snapshot("head", { edges }),
+  );
+  const markdown = formatDiff(report, "markdown");
+  assert.match(markdown, /Added edges: 12/);
+  assert.match(markdown, /2 more not shown/);
+  assert.match(markdown, /context\.09/);
+  assert.doesNotMatch(markdown, /context\.10/);
+  assert.equal(
+    JSON.parse(formatDiff(report, "json")).graph.addedEdges.length,
+    12,
+  );
 });
 
 test("path declaration resolution is a resolved edge transition", () => {
