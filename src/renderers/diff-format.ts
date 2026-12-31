@@ -23,3 +23,12 @@ export function formatAssetValue(value: unknown): string {
     ? formatMarkdownInlineCode(text)
     : "(none)";
 }
+
+export function formatEdge(edge: {
+  source: string;
+  kind: string;
+  target: string;
+  resolved: boolean;
+}): string {
+  return `- ${formatMarkdownInlineCode(edge.source)} --${edge.kind}--> ${formatMarkdownInlineCode(edge.target)} (${edge.resolved ? "resolved" : "unresolved"})`;
+}
