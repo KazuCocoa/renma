@@ -782,8 +782,8 @@ test("formatCiReport surfaces a net-zero graph replacement before details", () =
   ];
   compatible.graph.resolvedEdges = [
     {
-      source: "skill.old",
-      target: "context.current",
+      source: "skill.recovered",
+      target: "context.recovered",
       kind: "requires",
       resolved: true,
     },
@@ -800,6 +800,20 @@ test("formatCiReport surfaces a net-zero graph replacement before details", () =
   assert.match(
     visible,
     /- Changes: graph edges \+1\/-1; graph unresolved \+1; graph resolved \+1/,
+  );
+  const graph = markdown.slice(
+    markdown.indexOf("## Graph Changes"),
+    markdown.indexOf("## Readiness Check Changes"),
+  );
+  assert.ok(
+    graph.includes(
+      "### New unresolved edges\n\n- `skill.new` --optional--> `context.missing` (unresolved)",
+    ),
+  );
+  assert.ok(
+    graph.includes(
+      "### Resolved edges\n\n- `skill.recovered` --requires--> `context.recovered` (resolved)",
+    ),
   );
   assert.doesNotMatch(visible, /- Graph resolution:/);
 });
