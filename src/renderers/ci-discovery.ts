@@ -2,6 +2,8 @@ import type { SkillDiscoveryDiff } from "../skill-discovery-diff.js";
 import {
   appendDiscoveryDetails,
   formatDiscoveryChanges,
+  formatDiscoveryRouteIdentity,
+  formatDiscoverySkill,
 } from "./discovery-diff.js";
 import type {
   SkillDiscoveryCiPolicyEvaluation,
@@ -70,10 +72,10 @@ function formatSkillDiscoveryPolicyMatch(
   match: SkillDiscoveryCiPolicyMatch,
 ): string {
   if (match.skill) {
-    return `${match.id}: ${match.skill.id} (\`${match.skill.path}\`)`;
+    return `${match.id}: ${formatDiscoverySkill(match.skill)}`;
   }
   if (match.route) {
-    return `${match.id}: \`${match.route.sourcePath}\` -> \`${match.route.normalizedTarget}\``;
+    return `${match.id}: ${formatDiscoveryRouteIdentity(match.route)}`;
   }
   if (match.fromState !== undefined && match.toState !== undefined) {
     return `${match.id}: ${match.fromState} -> ${match.toState}`;
