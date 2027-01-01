@@ -1175,19 +1175,19 @@ function formatAssetDetails(asset: AssetDelta): string[] {
   const lifecycleEvidence =
     asset.statusReason !== undefined || asset.statusChangedAt !== undefined
       ? [
-          `  - Status reason: ${formatPlainValue(asset.statusReason)}`,
-          `  - Status changed at: ${formatPlainValue(asset.statusChangedAt)}`,
+          `  - Status reason: ${formatAssetDetail(asset.statusReason)}`,
+          `  - Status changed at: ${formatAssetDetail(asset.statusChangedAt)}`,
         ]
       : [];
   return [
     `- ${formatMarkdownInlineCode(asset.id)}`,
     `  - Path: ${formatAssetValue(asset.path)}`,
-    `  - Kind: ${formatPlainValue(asset.kind)}`,
-    `  - Status: ${formatPlainValue(asset.status)}`,
+    `  - Kind: ${formatAssetDetail(asset.kind)}`,
+    `  - Status: ${formatAssetDetail(asset.status)}`,
     ...lifecycleEvidence,
     ...formatWritableByEvidence(asset, undefined, MAX_LIST_ITEMS),
-    `  - Declared owner: ${formatPlainValue(asset.declaredOwner)}`,
-    `  - Effective owner: ${formatPlainValue(asset.effectiveOwner)}`,
+    `  - Declared owner: ${formatAssetDetail(asset.declaredOwner)}`,
+    `  - Effective owner: ${formatAssetDetail(asset.effectiveOwner)}`,
     ...(asset.ownership
       ? [
           `  - Ownership resolution: ${asset.ownership.source}`,
@@ -1282,8 +1282,11 @@ function formatCheckState(status: string, severity?: string): string {
   return severity ? `${status}/${severity}` : status;
 }
 
-function formatPlainValue(value: unknown): string {
-  return typeof value === "string" && value.length > 0 ? value : "(none)";
+function formatAssetDetail(value: unknown): string {
+  // Keep simple labels readable and render free-form metadata literally.
+  return typeof value === "string" && /^[\p{L}\p{N} .:-]+$/u.test(value)
+    ? value
+    : formatAssetValue(value);
 }
 
 function formatSecurityPostureSection(report: CiReport["securityPosture"]) {
@@ -1351,7 +1354,7 @@ function formatFinding(finding: ReportFinding): string {
     requiredField && expectedKey
       ? `; required ${formatMarkdownInlineCode(requiredField)} as ${formatMarkdownInlineCode(expectedKey)} by ${formatMarkdownInlineCode(REQUIRED_METADATA_CONFIGURATION_KEY)}${presence ? ` (${presence})` : ""}`
       : "";
-  return `- ${finding.severity.toUpperCase()}${risk} \`${finding.id}\` \`${location}\` — ${finding.title}${policyEvidence}`;
+  return `- ${finding.severity.toUpperCase()}${risk} ${formatMarkdownInlineCode(finding.id)} ${formatMarkdownInlineCode(location)} — ${finding.title}${policyEvidence}`;
 }
 
 function reportDetailString(
