@@ -259,8 +259,8 @@ test("suppression remains a scoped exception after severity override", async (t)
       {
         id: HIGH_ID,
         paths: ["skills/demo/**"],
-        reason: "Temporary migration exception",
-        expires: "2026-12-31",
+        reason: "Scoped migration exception",
+        expires: "never",
       },
     ],
   });
@@ -275,7 +275,7 @@ test("suppression remains a scoped exception after severity override", async (t)
   );
   assert.equal(suppressed?.finding.severity, "critical");
   assert.equal(suppressed?.finding.details?.defaultSeverity, "high");
-  assert.equal(suppressed?.suppression.reason, "Temporary migration exception");
+  assert.equal(suppressed?.suppression.reason, "Scoped migration exception");
 });
 
 test("diagnostic severity policy diff compares effective severities for add and removal", () => {
