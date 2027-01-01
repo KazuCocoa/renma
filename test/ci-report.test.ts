@@ -600,6 +600,32 @@ test("formatCiReport truncates severity changes at ten rows with separated impac
   );
 });
 
+test("CI Markdown keeps finding paths and asset metadata on one line", () => {
+  const report = sampleReport();
+  const path = "docs/a`b\n## Report.md";
+  report.diff.findings.added[0]!.evidence = { path, startLine: 12 };
+  report.diff.catalog.addedAssets = [
+    {
+      id: "context.demo",
+      declaredOwner: "[docs](team)",
+      effectiveOwner: "team\n## Owner",
+      statusReason: "Moved `docs`\n## Reason",
+    },
+  ];
+  const markdown = formatCiReport(report, "markdown");
+  assert.ok(markdown.includes("``docs/a`b\\n## Report.md:L12``"));
+  assert.ok(markdown.includes("Status reason: ``Moved `docs`\\n## Reason``"));
+  assert.ok(markdown.includes("Declared owner: `[docs](team)`"));
+  assert.ok(markdown.includes("Effective owner: `team\\n## Owner`"));
+  assert.doesNotMatch(markdown, /^## (Report\.md|Owner|Reason)/m);
+  const json = JSON.parse(formatCiReport(report, "json"));
+  assert.equal(json.diff.findings.added[0].evidence.path, path);
+  assert.deepEqual(
+    json.diff.catalog.addedAssets,
+    report.diff.catalog.addedAssets,
+  );
+});
+
 test("formatCiReport renders deterministic markdown review artifact", () => {
   const report = sampleReport();
   report.diff.findings.added.push(
