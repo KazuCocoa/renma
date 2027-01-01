@@ -3,8 +3,10 @@ import type {
   SkillDiscoveryDiff,
   SkillDiscoveryDiffSkill,
   SkillDiscoveryRouteChange,
+  SkillDiscoveryRouteDiffIdentity,
   SkillDiscoveryRouteDiffState,
 } from "../skill-discovery-diff.js";
+import { formatMarkdownInlineCode } from "./markdown-inline-code.js";
 import { DIFF_DETAIL_LIMIT, formatPolicyOverflow } from "./diff-format.js";
 
 export function formatDiscoveryChanges(
@@ -76,16 +78,22 @@ export function appendDiscoveryDetails<T>(
   lines.push(...formatPolicyOverflow(items.length, 0));
 }
 
-function formatDiscoverySkill(skill: SkillDiscoveryDiffSkill): string {
-  return `${skill.id} (\`${skill.path}\`)`;
+export function formatDiscoverySkill(skill: SkillDiscoveryDiffSkill): string {
+  return `${skill.id} (${formatMarkdownInlineCode(skill.path)})`;
+}
+
+export function formatDiscoveryRouteIdentity(
+  route: SkillDiscoveryRouteDiffIdentity,
+): string {
+  return `${formatMarkdownInlineCode(route.sourcePath)} -> ${formatMarkdownInlineCode(route.normalizedTarget)}`;
 }
 
 function formatDiscoveryRoute(route: SkillDiscoveryRouteDiffState): string {
-  return `\`${route.sourcePath}\` -> \`${route.normalizedTarget}\` (${route.resolution}, ${route.usable ? "usable" : "unusable"}, ${route.declarationCount} declaration${route.declarationCount === 1 ? "" : "s"})`;
+  return `${formatDiscoveryRouteIdentity(route)} (${route.resolution}, ${route.usable ? "usable" : "unusable"}, ${route.declarationCount} declaration${route.declarationCount === 1 ? "" : "s"})`;
 }
 
 function formatDiscoveryRouteChange(change: SkillDiscoveryRouteChange): string {
-  return `\`${change.identity.sourcePath}\` -> \`${change.identity.normalizedTarget}\`: ${change.changedFields.join(", ")}`;
+  return `${formatDiscoveryRouteIdentity(change.identity)}: ${change.changedFields.join(", ")}`;
 }
 
 function formatDiscoveryCycle(cycle: SkillDiscoveryCycleDiff): string {

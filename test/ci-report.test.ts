@@ -2069,6 +2069,35 @@ test("formatCiReport caps Skill Discovery detail lists", () => {
   assert.equal(report.skillDiscovery.publishedEntrypoints.added.length, 12);
 });
 
+test("Discovery paths stay literal in CI details and policy matches", () => {
+  const discovery = representativeSkillDiscoveryDiff();
+  const path = "skills/a`b\n## Split/SKILL.md";
+  discovery.reachability.newlyNotReached[0]!.path = path;
+  const change = discovery.routes.changed[0]!;
+  const identity = { sourcePath: path, normalizedTarget: "skill.`target" };
+  Object.assign(change.identity, identity);
+  Object.assign(change.from, identity);
+  Object.assign(change.to, identity);
+  const diff = completeDiffReport(discovery);
+  const report = buildCiReportFromDiff(diff, { from: "warn", to: "warn" });
+  const ci = formatCiReport(report, "markdown");
+  const sections = ci.split("### CI review policy matches");
+  assert.equal(sections.length, 2);
+  for (const section of sections) {
+    assert.ok(
+      section.includes("skill.orphan (``skills/a`b\\n## Split/SKILL.md``)"),
+    );
+    assert.ok(
+      section.includes(
+        "``skills/a`b\\n## Split/SKILL.md`` -> ``skill.`target``",
+      ),
+    );
+    assert.doesNotMatch(section, /^## Split/m);
+  }
+  const json = JSON.parse(formatCiReport(report, "json"));
+  assert.deepEqual(json.skillDiscovery.routes.changed[0].identity, identity);
+});
+
 test("formatCiReport caps policy matches without truncating JSON", () => {
   const discovery = neutralSkillDiscoveryDiff();
   discovery.adoption = {
